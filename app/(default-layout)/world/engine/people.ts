@@ -6,20 +6,29 @@
 // ../talk holds the words), and passes remarks in a bubble over his head when
 // the page behind which he sits changes.
 //
+// He is a person. When a world's tower answers somebody (towerAnswers) he
+// turns into his sona where he sits, in a flare of white, and is his sona in
+// every world from then until the page is next loaded.
+//
 // The visitor looks out of their own eyes, so their character is hardly ever
 // seen: a little of their own front when they look down, all of them at the
 // wheel of something from the camera behind it, and in a mirror. While only the
 // page is up they stand where the camera stands, for the mirror's sake.
 import { type Object3D, Vector3 } from 'three';
-import { chooseLook, chosenLook } from '../cast/looks';
+import { chooseLook, chosenLook, usualLook } from '../cast/looks';
 import { SCRIPTS } from '../talk';
 import type { Engine, Interactable, Level, Spot } from './engine';
 import { Figure, type Look } from './figure';
 import { G } from './font';
 import { EDGE, type Hud, INK } from './hud';
 import type { Plane } from './plane';
-import { rad } from './math';
+import { clamp, rad, smooth } from './math';
 import { type Script, blip, parseScript, pauseAfter, pickOne } from './talk';
+
+/** Turning into another look: seconds to burn out to white, to stay there, and to cool again. */
+const RISE = 0.75;
+const HOLD = 0.14;
+const COOL = 1.0;
 
 /** The site's owner, somewhere in a world. */
 class Host {
@@ -35,9 +44,13 @@ class Host {
   private at = { x: 0, y: 0 };
   private count = 0;
   private lie = new Vector3();
+  /** turning into another of his looks (see turnInto): the look, and how far through (negative: not begun) */
+  private turning: { look: Look; t: number; changed: boolean } | null = null;
+  /** seconds until he says something about having changed */
+  private sayIn = -1;
 
-  constructor(private engine: Engine, readonly spot: Spot, private script: Script) {
-    const fig = (this.figure = new Figure(engine, chosenLook('will')));
+  constructor(private engine: Engine, readonly spot: Spot, private script: Script, look: Look) {
+    const fig = (this.figure = new Figure(engine, look));
     (spot.parent ?? engine.scene).add(fig.object);
     fig.object.position.set(spot.at[0], spot.at[1], spot.at[2]);
     fig.object.rotation.y = -rad(spot.yaw);
@@ -109,6 +122,64 @@ class Host {
     this.remark('hello');
   }
 
+  /** Be dressed in another of his looks, at once (the debug menu). */
+  dress(look: Look) {
+    this.turning = null;
+    this.sayIn = -1;
+    this.figure.flare = 0;
+    this.figure.setLook(look);
+  }
+
+  /** Turn into another of his looks in front of whoever is watching: after `wait` seconds he burns out
+   *  to white, changes under it, and cools into what he now is. Then he has something to say about it. */
+  turnInto(look: Look, wait: number) {
+    if (this.turning?.look === look || (!this.turning && this.figure.look === look)) return;
+    this.turning = { look, t: -wait, changed: false };
+  }
+
+  /** How loud something he does is from where the visitor is: never quite nothing. */
+  private near() {
+    return clamp(1.15 - this.engine.camera.position.distanceTo(this.face) / 60, 0.22, 1);
+  }
+
+  private turn(dt: number) {
+    const tn = this.turning;
+    const fig = this.figure;
+    const a = this.engine.audio;
+    if (tn) {
+      const before = tn.t;
+      tn.t += dt;
+      if (before < 0 && tn.t >= 0) {
+        // something rising, as he goes
+        const g = this.near();
+        a.tone({ f: [a.hz(-12), a.hz(12)], dur: RISE + 0.5, type: 'sine', gain: 0.07 * g, attack: RISE * 0.9, send: 0.8 });
+        a.noise({ dur: RISE + 0.3, gain: 0.03 * g, type: 'bandpass', f: [600, 5200], q: 1.4, attack: RISE * 0.9, send: 0.6 });
+        fig.express('surprised', RISE + HOLD + COOL);
+      }
+      if (tn.t < RISE) fig.flare = smooth(0, 1, tn.t / RISE);
+      else {
+        if (!tn.changed) {
+          tn.changed = true;
+          fig.setLook(tn.look);
+          fig.express('surprised', HOLD + COOL * 0.8);
+          const g = this.near();
+          [12, 19, 24].forEach((n, i) => a.chime(n, { at: i * 0.11, gain: 0.11 * g, decay: 3.2 }));
+        }
+        const c = (tn.t - RISE - HOLD) / COOL;
+        fig.flare = 1 - smooth(0, 1, c);
+        if (c >= 1) {
+          fig.flare = 0;
+          this.turning = null;
+          this.sayIn = 0.5;
+        }
+      }
+    }
+    if (this.sayIn >= 0 && (this.sayIn -= dt) < 0) {
+      fig.express('happy', 3);
+      if (!this.engine.talk.open) this.remark('answered');
+    }
+  }
+
   say(text: string) {
     if (this.engine.talk.open) return;
     this.bubble = { text, shown: 0, clock: 0.1, t: 0, life: Math.max(3.4, 2.2 + text.length * 0.075) };
@@ -118,6 +189,7 @@ class Host {
     const e = this.engine;
     const fig = this.figure;
     this.place();
+    this.turn(dt);
     const cam = e.camera.position;
     const dist = cam.distanceTo(this.face);
     const walking = e.exploring;
@@ -208,6 +280,10 @@ export class People {
   will: Host | null = null;
   /** the visitor's own character */
   readonly you: Figure;
+  /** A tower has answered somebody on this visit (see towerAnswers): Will is his sona from then on. */
+  answered = false;
+  /** a look of Will's tried on from the debug menu: it lasts until the tower answers, or the page is left */
+  private tried: Look | null = null;
   private level: Level | null = null;
   private scripts = new Map<string, Script>();
   private path = '';
@@ -217,7 +293,7 @@ export class People {
   private stood = { level: null as Level | null, x: 1e9, z: 1e9, cy: 1e9, y: -1e9 };
 
   constructor(private engine: Engine) {
-    this.you = new Figure(engine, chosenLook('visitor'));
+    this.you = new Figure(engine, chosenLook());
     this.home = engine.scene;
     this.home.add(this.you.object);
     this.you.object.visible = false;
@@ -235,22 +311,43 @@ export class People {
         script = parseScript(SCRIPTS[level.id] ?? '');
         this.scripts.set(level.id, script);
       }
-      this.will = new Host(this.engine, spot, script);
+      this.will = new Host(this.engine, spot, script, this.willsLook);
     }
     // opened on a project's page: he remarks on it once the opening has had its say
     if (this.path) this.route(this.path, 7);
   }
 
-  /** Dress a character in another of their looks (the debug menu): it is remembered in this browser. */
+  /** What Will looks like just now: a person, or his sona once a tower has answered; or what the debug menu has him in. */
+  private get willsLook(): Look {
+    return this.tried ?? usualLook('will', this.answered);
+  }
+
+  /** A world's tower has answered somebody: the level calls this at the moment it does. Will turns into
+   *  his sona where he sits, as the tower's light comes round, and is his sona in every world after that
+   *  until the page is next loaded. (With the world's motion off he simply is.) */
+  towerAnswers() {
+    this.answered = true;
+    this.tried = null;
+    const look = this.willsLook;
+    if (this.engine.settings.motion) this.will?.turnInto(look, 1.15);
+    else this.will?.dress(look);
+  }
+
+  /** Dress a character in another of their looks (the debug menu). Will's lasts for the visit, or until
+   *  a tower answers; the visitor's own is remembered in this browser. */
   wear(look: Look) {
-    chooseLook(look.role, look.id);
-    if (look.role === 'will') this.will?.figure.setLook(look);
-    else this.you.setLook(look);
+    if (look.role === 'will') {
+      this.tried = look;
+      this.will?.dress(look);
+    } else {
+      chooseLook(look.id);
+      this.you.setLook(look);
+    }
   }
 
   /** What a character is wearing now. */
   wearing(role: Look['role']): string {
-    return (role === 'will' ? this.will?.figure.look.id : this.you.look.id) ?? chosenLook(role).id;
+    return role === 'will' ? this.will?.figure.look.id ?? this.willsLook.id : this.you.look.id;
   }
 
   /** Everything here that can be pointed at or used, on top of the level's own. */

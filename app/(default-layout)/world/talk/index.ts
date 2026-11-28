@@ -36,6 +36,8 @@
 //                      project's page: one line of it is picked
 //   project:the-slug   the same, for one project (the slug is the end of that
 //                      page's address)
+//   answered           what he says when a tower has answered somebody and he has
+//                      just turned into his sona: one line of it is picked
 //
 // The letters are the world's own pixel font: capitals, figures and plain
 // punctuation. Anything else (an accent, an emoji) comes out as "?".

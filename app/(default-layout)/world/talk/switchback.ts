@@ -40,6 +40,11 @@ Up to the Relay. It's quiet up there. Good sky.
 # bye
 [wave] Mind the ice! | [wave] Drive safe. Or don't, I'm in the back.
 -> end
+
+// ---- when the tower has answered somebody, and he has turned into his sona ----
+
+# answered
+[happy] Fur. In this weather. Good call. | [surprised] Whoa. | [happy] Oh, *much* warmer.
 `;
 
 export default words;

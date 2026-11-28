@@ -735,6 +735,9 @@ export class Figure {
   faceAs: Partial<FaceState> | null = null;
   /** for a reference sheet: draw only these joints' parts (a hand by itself, the console in its paws) */
   only: string[] | null = null;
+  /** How far it is burnt out to white, 0..1. Somebody changing from one look to another does it under
+   *  this (people.ts): at 1 nothing of the model shows but its shape, and whatever on it glows. */
+  flare = 0;
 
   private current: Look;
   private rig!: Rig;
@@ -931,6 +934,7 @@ export class Figure {
     const dz = e[14] - cam.position.z;
     const far = Math.hypot(dx, dy, dz);
     this.layers();
+    if (this.flare !== this.flared) this.burn();
     this.tick(dt);
     // nothing is worked out for a figure nobody could see (a mirror may still show one that is behind the eye)
     cam.getWorldDirection(A);
@@ -954,6 +958,9 @@ export class Figure {
   private make() {
     const rig = (this.rig = new Rig(this.current));
     this.mat = psxMaterial(this.engine.shared, { map: rig.atlas.texture, vertexColors: true, emissive: hex(this.current.glow ?? '#ffffff'), baked: true });
+    // (what the texture gives way to when the model is burnt out: see burn)
+    this.mat.uniforms.uTexAvg.value.setScalar(1);
+    this.flared = 0;
     this.body = new Mesh(rig.geometry, this.mat);
     this.top = new Mesh(rig.geometry, [HIDDEN, this.mat]);
     for (const mesh of [this.body, this.top]) {
@@ -979,6 +986,19 @@ export class Figure {
     this.top.removeFromParent();
     this.rig.dispose();
     this.mat.dispose();
+  }
+
+  private flared = 0;
+
+  /** Burn the model out toward white (see `flare`). Its colours are driven up until they clip, the dark
+   *  ones last; near the top the texture gives way to plain white, so that nothing of what it was, or
+   *  is about to be, shows through. What glows on it (a visor's eyes) is the last thing left. */
+  private burn() {
+    const k = (this.flared = clamp(this.flare));
+    const u = this.mat.uniforms;
+    u.uTint.value.setScalar(1 + k * k * k * 90);
+    const blank = k > 0.9;
+    u.uTexFade.value.set(blank ? -2 : 1e8, blank ? -1 : 2e8);
   }
 
   private shownAs = '';

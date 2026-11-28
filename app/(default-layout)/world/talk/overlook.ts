@@ -51,6 +51,11 @@ You'll like it.
 [wave] Mind the cliff! | [wave] Come back whenever. | Watch out for the owl. He judges.
 -> end
 
+// ---- what he says when the tower has answered somebody, and he has turned into his sona ----
+
+# answered
+[happy] There I am. | [surprised] Oh! It answered you. | [happy] Much better. Thanks.
+
 // ---- what he says when somebody opens a project's page ----
 
 # project

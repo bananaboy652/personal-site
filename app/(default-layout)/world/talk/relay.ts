@@ -39,6 +39,11 @@ Runs the station. I just lie here.
 (He lifts a hand.) | [sleepy] Mm. Night.
 -> end
 
+// ---- when the tower has answered somebody, and he has turned into his sona ----
+
+# answered
+[happy] Oh. Hello, me. | It never does that when I ask. | [happy] That's better. Warmer, too.
+
 // ---- lying beside him ----
 
 # stars

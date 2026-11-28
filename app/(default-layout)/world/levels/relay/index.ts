@@ -266,8 +266,12 @@ const BIKE: [number, number] = [GATEWAY[1] + 7.2, FENCE[3] + 0.35];
 const WILL: [number, number] = [1.17, -10.0];
 const BESIDE: [number, number] = [2.37, -10.0];
 const CAT_HOME: [number, number] = [0.62, -9.15];
-/** where somebody lying down takes up room: the two of them, head to foot, and the cat */
-const lain = (x: number, z: number) => (x > WILL[0] - 1.05 && x < BESIDE[0] + 1.05 && z > WILL[1] - 1.5 && z < WILL[1] + 1.35) || Math.hypot(x - CAT_HOME[0], z - CAT_HOME[1]) < 0.45;
+/** A storm lantern stands in the grass at his other hand, turned low. Somebody in dark clothes on a dark
+ *  hill is found by it from the tor; it is not enough light to spoil the sky. */
+const LANTERN: [number, number] = [0.16, -10.35];
+/** where somebody lying down takes up room: the two of them, head to foot, the cat, and the lantern */
+const lain = (x: number, z: number) =>
+  (x > WILL[0] - 1.05 && x < BESIDE[0] + 1.05 && z > WILL[1] - 1.5 && z < WILL[1] + 1.35) || Math.hypot(x - CAT_HOME[0], z - CAT_HOME[1]) < 0.45 || Math.hypot(x - LANTERN[0], z - LANTERN[1]) < 0.4;
 /** how long the beacon takes to come round */
 const BEAT = 4.8;
 const SODIUM: RGB = [1.0, 0.56, 0.2];
@@ -470,6 +474,9 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   private buzz = 0;
   private hornFlash = 0;
   private headGlow = 0;
+  private lanternAt = new Vector3();
+  private lanternGlow = 0;
+  private lanternHalo = 0;
   private lampHalo = 0;
   private windowGlow = 0;
   private paneMat!: ShaderMaterial;
@@ -506,6 +513,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.buildStation();
     this.buildLamp();
     this.buildOnFoot();
+    this.buildLantern();
     this.cast = {
       will: { at: [WILL[0], this.land.ground(WILL[0], WILL[1]), WILL[1]], yaw: 0, pose: 'starfish', beside: [BESIDE[0], this.land.ground(BESIDE[0], BESIDE[1]), BESIDE[1]] },
     };
@@ -724,6 +732,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     const audio = this.engine.audio;
     audio.tone({ f: [audio.hz(-24), audio.hz(-12)], dur: 2.6, type: 'sine', gain: 0.16, attack: 0.9, send: 0.9 });
     this.engine.hud.toast('The tower answers', 3);
+    this.engine.people.towerAnswers();
     [0, 7, 12, 14].forEach((s, i) => audio.chime(s, { at: 0.3 + i * 0.18, gain: 0.12, decay: 3.4 }));
     this.ripple(1.2, true, false, false);
   }
@@ -1172,6 +1181,26 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     for (let i = 0; i < 6; i++) this.moths.push({ id: this.glows.add(0, -999, 0, 0.05, [0, 0, 0]), a: this.r() * TAU, r: 0.3 + this.r() * 0.7, h: this.r() * 0.8 - 0.5, w: 1.6 + this.r() * 2.6 });
   }
 
+  /** The storm lantern in the grass beside where Will lies: a font, a glass with a low flame in it, a
+   *  cap, and a wire to carry it by. */
+  private buildLantern() {
+    const [x, z] = LANTERN;
+    const y = this.land.ground(x, z);
+    const b = new Builder();
+    const dark: RGB = [0.2, 0.19, 0.18];
+    const brass: RGB = [0.62, 0.5, 0.26];
+    b.translate(x, y - 0.01, z).rotateY(0.5);
+    b.prism(0.085, 0.07, 0.06, 8, { color: dark, colorTop: brass, capTop: true });
+    b.push().translate(0, 0.06, 0).prism(0.048, 0.06, 0.13, 8, { color: [4.2, 2.5, 0.9], colorTop: [3.0, 1.5, 0.45] }).pop();
+    b.push().translate(0, 0.19, 0).prism(0.076, 0.028, 0.06, 8, { color: brass, colorTop: dark, capTop: true, capBottom: true }).pop();
+    for (const sx of [-1, 1]) strut(b, [sx * 0.082, 0.03, 0], [sx * 0.082, 0.285, 0], 0.012, dark);
+    strut(b, [-0.082, 0.285, 0], [0.082, 0.285, 0], 0.012, dark);
+    this.mesh(b, this.mats.paint);
+    this.lanternAt.set(x, y + 0.12, z);
+    this.lanternGlow = this.glows.add(x, y + 0.125, z, 0.42, [0, 0, 0]);
+    this.lanternHalo = this.glows.add(x, y + 0.2, z, 2.4, [0, 0, 0]);
+  }
+
   /** The signal lamp on the hut's roof: a stand, a yoke that turns, a drum that tips, a beam. */
   private buildLamp() {
     const shared = this.engine.shared;
@@ -1349,6 +1378,14 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       // the doorway's own light on its stones
       pointLight(u, 3, this.gateAt.x, this.gateAt.y, this.gateAt.z, 8, 0.12 + this.gate.energy * 0.4, 0.34 + this.gate.energy * 0.6, 0.4 + this.gate.energy * 0.6);
     }
+    // The lantern by Will: a low flame that never quite holds still. It has the second of the two cones of
+    // light, opened right out and hung a little over the lantern, whenever nothing is being driven (a
+    // vehicle's own lamp has that cone while it is).
+    const fl = 0.9 + 0.1 * noise2(time * 5.1, 3.3, 21) - 0.06 * smooth(0.78, 1, noise2(time * 13, 0.7, 4));
+    const la = this.lanternAt;
+    this.glows.setColor(this.lanternGlow, 1.5 * fl, 0.86 * fl, 0.3 * fl);
+    this.glows.setColor(this.lanternHalo, 0.2 * fl, 0.1 * fl, 0.03 * fl);
+    if (!e.explore.vehicle) spotLight(u, 1, this.tmp.set(la.x, la.y + 0.5, la.z), this.tmp2.set(0, -1, 0), 179, 4.8, 1.9 * fl, 1.12 * fl, 0.48 * fl);
     // the beacon washes the head of the mast
     const p = this.pulse;
     pointLight(u, 1, MAST[0], YARD + BEACON_Y - 0.6, MAST[1], 19, 1.5 * p, 0.12 * p, 0.08 * p);

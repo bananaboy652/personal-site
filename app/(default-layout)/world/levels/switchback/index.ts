@@ -735,6 +735,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     a.tone({ f: [a.hz(-24), a.hz(-12)], dur: 2.4, type: 'sine', gain: 0.13, attack: 0.9, send: 0.9 });
     [0, 7, 14, 19].forEach((s, i) => a.chime(s, { at: 0.6 + i * 0.24, gain: 0.1, decay: 4 }));
     this.engine.hud.toast('The tower answers', 3.5);
+    this.engine.people.towerAnswers();
   }
 
   /** The tower answering something of its own accord (a train's lights going by under it): the same

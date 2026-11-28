@@ -615,6 +615,7 @@ export default class Overlook implements Level {
     const audio = this.engine.audio;
     for (let i = 0; i < 3; i++) audio.tone({ f: audio.hz(-12), dur: 0.5, type: 'sine', gain: 0.12, at: 0.3 + i * 0.7, attack: 0.05, send: 0.9 });
     this.engine.hud.toast('The tower answers', 3);
+    this.engine.people.towerAnswers();
     this.closeRing();
   }
 
