@@ -3,12 +3,17 @@
 //
 // They are taken in development and on preview deployments, which only the
 // site's owner can open, and never on the live site: there this address does
-// not exist. Reading them back is for whoever is fixing what they are about:
-//   GET /api/world-notes                 the ids of the notes that are kept, oldest first
+// not exist. In development they are files in a folder beside the site; on a
+// preview they go to a private Vercel Blob store ("world-notes", connected to
+// the preview and development environments only).
+//
+// Reading them back is for whoever is fixing what they are about:
+//   GET /api/world-notes?list            the ids of the notes that are kept, oldest first
 //   GET /api/world-notes?id=ID           one note, as JSON
 //   GET /api/world-notes?id=ID&shot      its picture, a PNG
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { get, list, put } from '@vercel/blob';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,11 +41,39 @@ const disk: Shelf = {
   shot: (id) => fs.readFile(path.join(DIR, `${id}.png`)).catch(() => null),
 };
 
+/** On a preview deployment: a private Blob store. (Every write and every listing is counted against a
+ *  small monthly allowance on a free plan, so nothing here lists the store unless it is asked to.) */
+const blob: Shelf = {
+  async put(id, note, shot) {
+    // (the picture first, so that a note that can be listed always has its picture)
+    if (shot) await put(`notes/${id}.png`, Buffer.from(shot), { access: 'private', allowOverwrite: true, contentType: 'image/png' });
+    await put(`notes/${id}.json`, note, { access: 'private', allowOverwrite: true, contentType: 'application/json' });
+  },
+  async list() {
+    const ids: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await list({ prefix: 'notes/', cursor });
+      for (const b of page.blobs) if (b.pathname.endsWith('.json')) ids.push(b.pathname.slice('notes/'.length, -'.json'.length));
+      cursor = page.hasMore ? page.cursor : undefined;
+    } while (cursor);
+    return ids.sort();
+  },
+  async note(id) {
+    const r = await get(`notes/${id}.json`, { access: 'private', useCache: false });
+    return r?.stream ? new Response(r.stream).text() : null;
+  },
+  async shot(id) {
+    const r = await get(`notes/${id}.png`, { access: 'private', useCache: false });
+    return r?.stream ? new Uint8Array(await new Response(r.stream).arrayBuffer()) : null;
+  },
+};
+
 /** Whether notes are taken here at all. */
 const taken = () => process.env.NODE_ENV === 'development' || process.env.VERCEL_ENV === 'preview';
 
-/** Where they go. (A preview deployment has nowhere to put them until it is given a store.) */
-const shelf = (): Shelf | null => (process.env.NODE_ENV === 'development' ? disk : null);
+/** Where they go: the folder in development, the store on a preview (if it has been given one). */
+const shelf = (): Shelf | null => (process.env.NODE_ENV === 'development' ? disk : process.env.BLOB_READ_WRITE_TOKEN ? blob : null);
 
 const ID = /^\d{8}T\d{6}-[a-z0-9]{3,8}$/;
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -53,7 +86,9 @@ export async function GET(request: Request) {
   if (!s) return Response.json({ on: false, why: 'nowhere to keep notes yet' });
   const q = new URL(request.url).searchParams;
   const id = q.get('id');
-  if (!id) return Response.json({ on: true, notes: await s.list() });
+  // (asked on its own, it only says that notes are taken: the browser asks this before it sends one.
+  // The list is given when it is asked for.)
+  if (!id) return Response.json(q.has('list') ? { on: true, notes: await s.list() } : { on: true });
   if (!ID.test(id)) return gone();
   if (q.has('shot')) {
     const shot = await s.shot(id);
