@@ -1,16 +1,19 @@
-// The site's owner: a white protogen fox boy. White fur with purple stripes,
-// big paws with purple beans, a big tail, big dark cargos and a T-shirt. His
-// head is shaped as a fox's or a cat's is (a round skull, a distinct snout),
-// and his face is a visor: a bubbly shell of dark glass over the whole front of
-// the head, snout and all, on which his eyes glow as pixel shapes.
+// The site's owner as his sona: a white protogen fox boy. White fur with purple
+// stripes, big paws with purple beans, a big tail. His head is shaped as a
+// fox's or a cat's is (a round skull, a distinct snout), and his face is a
+// visor: a bubbly shell of dark glass over the whole front of the head, snout
+// and all, on which his eyes glow as pixel shapes.
 //
 // There are three of him to choose between. They are the same body with
 // different numbers: how long the snout is, how the ears stand, where the
-// stripes go, what the visor shows, what he is wearing. The one he wears on
-// the site is C (cast/looks.ts says so); the others are kept for the debug menu.
+// stripes go, what the visor shows. The one he wears on the site is C
+// (cast/looks.ts says so); the others are kept for the debug menu. What he is
+// dressed in is the same whichever is picked: cast/outfit.ts. (cast/human.ts
+// is him as a person, in the same clothes.)
 import type { Atlas, FaceState, Kit, Look, Rect, Ring, V3 } from '../engine/figure';
 import { type RGB, hash2 } from '../engine/math';
-import { type Build, Z_LOFT, along, arms, beans, feet, handheld, hands, legs, mix, mul, patches, playScreen, rgb, seat, skeleton, spike, tail, up } from './body';
+import { type Build, Z_LOFT, along, arms, beans, feet, handheld, hands, mix, mul, patches, playScreen, rgb, skeleton, spike, tail, up } from './body';
+import { OUTFIT, cargos, paintOutfit, shirt, sleeves } from './outfit';
 
 interface Sona {
   id: string;
@@ -24,14 +27,8 @@ interface Sona {
   glass: string;
   sheen: string;
   glow: string;
-  tee: string;
-  mark: string;
-  markShape: 'heart' | 'star' | 'moon';
-  cargo: string;
-  belt: string;
   /** the ear piece's casing */
   piece: string;
-  console: string;
   /** the head: how big it is against the body, how long and how wide the snout is (1 = a fox's), how full the skull, how big the cheek ruff */
   head: number;
   snout: number;
@@ -54,9 +51,6 @@ interface Sona {
   crest: boolean;
   /** how the eyes are drawn */
   eyes: 'oval' | 'slant' | 'round';
-  /** the T-shirt: how long its sleeves are (0..1) and how loose it hangs */
-  sleeve: number;
-  loose: number;
 }
 
 const BUILD: Build = {
@@ -168,8 +162,6 @@ function build(kit: Kit, s: Sona) {
   const stripe = rgb(s.stripe);
   const bean = rgb(s.bean);
   const claw = rgb(s.claw);
-  const tee = rgb(s.tee);
-  const cargo = rgb(s.cargo);
   const shade = mul(fur, 0.86);
   beans(A, 'palm', fur, bean);
   beans(A, 'sole', fur, bean);
@@ -188,51 +180,20 @@ function build(kit: Kit, s: Sona) {
     if (d > 1.9 && d < 2.9) return [1, 1, 1, 0];
     return d < 3.9 ? [p[0], p[1], p[2], 1] : [p[0] * 0.7, p[1] * 0.7, p[2] * 0.75, 1];
   });
-  // the mark on the shirt
-  const mk = rgb(s.mark);
-  const shape: Record<string, string[]> = {
-    heart: ['................', '................', '...###....###...', '..#####..#####..', '.##############.', '.##############.', '.##############.', '.##############.', '..############..', '...##########...', '....########....', '.....######.....', '......####......', '.......##.......', '................', '................'],
-    star: ['................', '.......##.......', '.......##.......', '......####......', '......####......', '.##############.', '..############..', '...##########...', '....########....', '....########....', '...####..####...', '...###....###...', '..##........##..', '................', '................', '................'],
-    moon: ['................', '.....#####......', '...#######......', '..######........', '..#####.........', '.#####..........', '.#####..........', '.#####..........', '.#####..........', '..#####.........', '..######......#.', '...########.###.', '.....########...', '................', '................', '................'],
-  };
-  A.paint('mark', (x, y) => {
-    const on = shape[s.markShape][y]?.[x] === '#';
-    const n = 0.93 + (y % 2) * 0.04;
-    return on ? [mk[0], mk[1], mk[2]] : [tee[0] * n, tee[1] * n, tee[2] * n];
-  });
+  paintOutfit(A);
   drawVisor(A, s, { face: 'neutral', blink: false, mouth: 0, look: [0, 0] });
   playScreen(A, 0);
   const U = (n: string, inset?: number): Rect => A.uv(n, inset);
   const furUv = U('fur');
-  const knit = U('knit');
-  const cloth = U('cloth');
 
-  /* hips and legs: big dark cargos */
-  seat(kit, b, cargo, 1.22, cloth, rgb(s.belt));
-  legs(kit, b, { cloth: cargo, bag: 1.22, clothUv: cloth, pocketUv: U('pocket', 0.3), hem: 0.93, slouch: true, fur, furUv });
+  /* his cargos, and big bare paws out of them */
+  cargos(kit, b, fur, furUv);
   feet(kit, b, { fur, claw, bean, palm: U('palm', 0.3), sole: U('sole', 0.3), furUv });
 
-  /* the chest: a T-shirt over a slim build, the hem hanging loose over the cargos */
+  /* his T-shirt */
+  shirt(kit, b);
   const c = kit.on('chest');
-  const L = s.loose;
-  const cw = b.shoulder;
   const ch = b.chest;
-  c.loft(
-    [
-      up(-0.075, cw * 0.84 * L, 0.098 * L, mul(tee, 0.78)),
-      up(-0.03, cw * 0.82 * L, 0.096 * L, tee),
-      up(0.06, cw * 0.76 * L, 0.088 * L, tee),
-      up(ch * 0.52, cw * 0.88, 0.096, tee),
-      up(ch * 0.75, cw * 1.0, 0.094, tee),
-      up(ch * 0.9, cw * 0.72, 0.076, mul(tee, 0.94)),
-      up(ch * 0.97, 0.064, 0.058, mul(tee, 0.8)),
-    ],
-    { sides: 8, uv: knit, start: 'flat', end: 'flat', sq: 2.3 },
-  );
-  // its mark, on the chest
-  const mz = -0.098;
-  const mw = 0.05;
-  c.quad([mw, ch * 0.42, mz], [-mw, ch * 0.42, mz], [-mw, ch * 0.74, mz + 0.004], [mw, ch * 0.74, mz + 0.004], [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1], U('mark', 0.2));
   // the neck, and a ruff of fur at the throat and nape
   c.loft([up(ch * 0.92, 0.05, 0.048, shade), up(ch + 0.05, 0.048, 0.046, fur)], { sides: 6, uv: furUv });
   for (let i = 0; i < 5; i++) {
@@ -247,7 +208,7 @@ function build(kit: Kit, s: Sona) {
   }
 
   /* arms: short sleeves, fur, a band or two of purple, big paws */
-  arms(kit, b, { fur, sleeve: s.sleeve, cloth: tee, loose: 1.08 * L, bands: s.bands, band: stripe, thick: 0.039, knit, furUv });
+  arms(kit, b, { fur, ...sleeves(kit), bands: s.bands, band: stripe, thick: 0.039, furUv });
   hands(kit, b, { fur, claw, bean, palm: U('palm', 0.3), sole: U('sole', 0.3), furUv });
 
   /* the tail: a big brush, ringed, purple at the tip */
@@ -261,7 +222,7 @@ function build(kit: Kit, s: Sona) {
   ears(kit, s, { fur, stripe, furUv, earin: U('earin', 0.4) });
 
   /* what he plays on */
-  handheld(kit, rgb(s.console), stripe);
+  handheld(kit, rgb(OUTFIT.console), stripe);
 }
 
 interface HeadCols {
@@ -418,55 +379,45 @@ function ears(kit: Kit, s: Sona, c: { fur: RGB; stripe: RGB; furUv: Rect; earin:
 const A: Sona = {
   id: 'will-a',
   name: 'A · As drawn',
-  note: 'The reference drawing made solid: a fox, tall ears, a ringed brush, charcoal tee with a purple heart, deep green cargos.',
+  note: 'The reference drawing made solid: a fox, tall ears, a ringed brush with a purple tip, a band on each forearm; small upright eyes in violet.',
   fur: '#f1eff6', stripe: '#8a5ad8', bean: '#a070ea', claw: '#fffdf6',
   glass: '#12142a', sheen: '#4a4f86', glow: '#9a92ff',
-  tee: '#34353d', mark: '#9a66e6', markShape: 'heart',
-  cargo: '#3d5c44', belt: '#22302a',
-  piece: '#a9aebb', console: '#2a2c36',
+  piece: '#a9aebb',
   head: 1.2, snout: 1, snoutW: 1, skull: 1, cheek: 1,
   earH: 1, earW: 1, earSet: 1,
   brush: 1, tailLen: 1,
   rings: [0.3, 0.52, 0.72], tip: 0.14, bands: [[0.62, 0.78]], cheekStripe: false, crest: false,
   eyes: 'oval',
-  sleeve: 1, loose: 1,
 };
 
 const B: Sona = {
   ...A,
   id: 'will-b',
   name: 'B · Wolf cut',
-  note: 'More wolf: a longer, broader snout, a heavy cheek ruff, ears set wide; slanted eyes in pink-violet; striped cheeks and forearms; plum tee with a moon, navy-teal cargos.',
+  note: 'More wolf: a longer, broader snout, a heavy cheek ruff, ears set wide; slanted eyes in pink-violet; striped cheeks, forearms and crest.',
   stripe: '#7b4fd0', bean: '#9468e4',
   glass: '#16122e', sheen: '#5a4a96', glow: '#d48bff',
-  tee: '#3b2f45', mark: '#e9d9a6', markShape: 'moon',
-  cargo: '#2f4a5c', belt: '#1c2c36',
-  piece: '#8f93a8', console: '#33303f',
+  piece: '#8f93a8',
   snout: 1.28, snoutW: 1.16, skull: 1.02, cheek: 1.45,
   earH: 0.92, earW: 1.12, earSet: 1.12,
   brush: 1.08, tailLen: 1.06,
   rings: [0.24, 0.4, 0.56, 0.72], tip: 0.1, bands: [[0.3, 0.42], [0.58, 0.72]], cheekStripe: true, crest: true,
   eyes: 'slant',
-  sleeve: 0.85, loose: 1.06,
 };
 
 const C: Sona = {
   ...A,
   id: 'will-c',
   name: 'C · Soft cat',
-  note: 'More cat: a short round snout on a fuller skull, shorter wider ears, a huge soft brush with a long purple tip; round eyes in pale lilac; an oversized slate tee with a star, navy cargos.',
+  note: 'The one he wears. More cat: a short round snout on a fuller skull, shorter wider ears, a huge soft brush with a long purple tip; round eyes in pale lilac.',
   stripe: '#9b6ee2', bean: '#b48af2',
   glass: '#141a2c', sheen: '#4f6390', glow: '#cfc4ff',
-  tee: '#3a4658', mark: '#f0c95a', markShape: 'star',
-  // (the same navy as B's)
-  cargo: '#2f4a5c', belt: '#1c2c36',
-  piece: '#b9b2c6', console: '#3a3142',
+  piece: '#b9b2c6',
   snout: 0.72, snoutW: 1.1, skull: 1.07, cheek: 0.8,
   earH: 0.78, earW: 1.25, earSet: 1.05,
   brush: 1.22, tailLen: 0.96,
   rings: [0.5], tip: 0.3, bands: [], cheekStripe: false, crest: false,
   eyes: 'round',
-  sleeve: 1.0, loose: 1.16,
 };
 
 const look = (s: Sona): Look => ({
@@ -477,7 +428,7 @@ const look = (s: Sona): Look => ({
   eyeHeight: 1.52,
   glow: s.glow,
   shine: 9,
-  palette: [['fur', s.fur], ['stripes', s.stripe], ['beans', s.bean], ['visor', s.glass], ['eyes', s.glow], ['tee', s.tee], ['mark', s.mark], ['cargos', s.cargo], ['ear piece', s.piece]],
+  palette: [['fur', s.fur], ['stripes', s.stripe], ['beans', s.bean], ['visor', s.glass], ['eyes', s.glow], ['ear piece', s.piece], ['tee', OUTFIT.tee], ['mark', OUTFIT.mark], ['cargos', OUTFIT.cargo]],
   build: (kit) => build(kit, s),
   face: (atlas, f) => drawVisor(atlas, s, f),
   screen: playScreen,
