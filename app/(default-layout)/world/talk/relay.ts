@@ -2,7 +2,7 @@
 // How to write this is explained in index.ts.
 const words = `
 # hello
-(He lifts a paw without looking away from the sky.) | Shh. Stars. | [happy] Oh, hi. Lie down, it's better.
+(He lifts a hand without looking away from the sky.) | Shh. Stars. | [happy] Oh, hi. Lie down, it's better.
 
 # start
 Hey.
@@ -36,7 +36,7 @@ Nobody's cat. Everybody's cat.
 Runs the station. I just lie here.
 
 # bye
-(He lifts a paw.) | [sleepy] Mm. Night.
+(He lifts a hand.) | [sleepy] Mm. Night.
 -> end
 
 // ---- lying beside him ----
@@ -51,7 +51,7 @@ Good, isn't it.
 
 # long
 [sleepy] Since the blue went out of it.
-I'll go in when my tail goes numb.
+I'll go in when my back goes numb.
 
 # moving
 A satellite. Somebody's weather, or somebody's telly.

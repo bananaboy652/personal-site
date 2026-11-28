@@ -2,10 +2,12 @@
 // to choose between. WORN names the one a visitor sees; another can be chosen
 // from the debug menu, which is remembered in this browser only.
 import type { Look } from '../engine/figure';
+import { HUMAN } from './human';
 import { VISITOR } from './visitor';
 import { WILL } from './will';
 
-export const LOOKS: Look[] = [...WILL, ...VISITOR];
+// (Will's: three of his sona, then him as a person. What he wears is one thing for all of them: outfit.ts.)
+export const LOOKS: Look[] = [...WILL, ...HUMAN, ...VISITOR];
 
 /** What each character wears on the site. To change Will's outfit for everybody, change it here. */
 const WORN: Record<Look['role'], string> = { will: 'will-c', visitor: 'visitor-a' };

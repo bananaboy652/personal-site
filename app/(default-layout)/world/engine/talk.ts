@@ -451,34 +451,58 @@ export class Talk {
     }
   }
 
-  /** The speaker's visor, small, pulling whatever face goes with the line: the same pixels its eyes
-   *  are made of in the world. Returns how wide it came out (nothing, for somebody with no visor). */
+  /** The speaker's face, small, pulling whatever face goes with the line: a visor with the same pixels
+   *  its eyes are made of in the world, or (somebody with no visor) their own face under their hair.
+   *  Returns how wide it came out (nothing, for somebody whose look says neither). */
   private portrait(hud: Hud, x: number, y: number): number {
-    const glow = this.speaker.figure?.look.glow;
-    if (!glow) return 0;
+    const look = this.speaker.figure?.look;
+    if (!look?.glow && !look?.skin) return 0;
     const u = hud.unit;
     const W = 21 * u;
     const H = 17 * u;
     hud.panel(x, y, W, H);
-    // the visor: dark glass with its corners off, and a little of the sky on its brow
-    const glass: RGBA = [0.06, 0.07, 0.16, 1];
-    hud.rect(x + 4 * u, y + 3 * u, 13 * u, 11 * u, glass);
-    hud.rect(x + 3 * u, y + 4 * u, 15 * u, 9 * u, glass);
-    hud.rect(x + 5 * u, y + 4 * u, 4 * u, u, [0.3, 0.33, 0.5, 0.7]);
-    const c = hex(glow);
-    const ink: RGBA = [c[0], c[1], c[2], 1];
     const writing = !this.choosing && this.shown < this.text.length && !this.saying?.aside;
     const face: Face = this.saying?.face ?? 'neutral';
     const blink = hud.time % 3.7 < 0.13;
-    const eye = (ex: number, rows: string[]) => {
-      rows.forEach((row, ry) => {
-        for (let i = 0; i < 3; i++) if (row[i] === '#') hud.rect(ex + i * u, y + (6 + ry) * u, u, u, ink);
-      });
+    const talking = writing && Math.floor(hud.time * 9) % 2 === 0;
+    const eyes = (ink: RGBA) => {
+      const eye = (ex: number, rows: string[]) => {
+        rows.forEach((row, ry) => {
+          for (let i = 0; i < 3; i++) if (row[i] === '#') hud.rect(ex + i * u, y + (6 + ry) * u, u, u, ink);
+        });
+      };
+      eye(x + 6 * u, blink ? EYES.shut : EYES[face]);
+      eye(x + 12 * u, blink || face === 'wink' ? EYES.shut : EYES[face]);
     };
-    eye(x + 6 * u, blink ? EYES.shut : EYES[face]);
-    eye(x + 12 * u, blink || face === 'wink' ? EYES.shut : EYES[face]);
-    // (a visor has no mouth to move: a little bar under the eyes flickers as it speaks)
-    if (writing && Math.floor(hud.time * 9) % 2 === 0) hud.rect(x + 9 * u, y + 11 * u, 3 * u, u, [c[0], c[1], c[2], 0.8]);
+    if (look.glow) {
+      // the visor: dark glass with its corners off, and a little of the sky on its brow
+      const glass: RGBA = [0.06, 0.07, 0.16, 1];
+      hud.rect(x + 4 * u, y + 3 * u, 13 * u, 11 * u, glass);
+      hud.rect(x + 3 * u, y + 4 * u, 15 * u, 9 * u, glass);
+      hud.rect(x + 5 * u, y + 4 * u, 4 * u, u, [0.3, 0.33, 0.5, 0.7]);
+      const c = hex(look.glow);
+      eyes([c[0], c[1], c[2], 1]);
+      // (a visor has no mouth to move: a little bar under the eyes flickers as it speaks)
+      if (talking) hud.rect(x + 9 * u, y + 11 * u, 3 * u, u, [c[0], c[1], c[2], 0.8]);
+      return W;
+    }
+    // a face: skin with its corners off, hair over the top of it that falls across the brow to one side
+    const sk = hex(look.skin ?? '#f0c5a6');
+    const hr = hex(look.hair ?? '#6c3a31');
+    const skin: RGBA = [sk[0], sk[1], sk[2], 1];
+    const hair: RGBA = [hr[0], hr[1], hr[2], 1];
+    hud.rect(x + 5 * u, y + 4 * u, 11 * u, 10 * u, skin);
+    hud.rect(x + 4 * u, y + 5 * u, 13 * u, 7 * u, skin);
+    hud.rect(x + 4 * u, y + 2 * u, 13 * u, 3 * u, hair);
+    hud.rect(x + 3 * u, y + 3 * u, 15 * u, 2 * u, hair);
+    hud.rect(x + 3 * u, y + 5 * u, 2 * u, 3 * u, hair);
+    hud.rect(x + 16 * u, y + 5 * u, 2 * u, 4 * u, hair);
+    hud.rect(x + 9 * u, y + 5 * u, 7 * u, u, hair);
+    hud.rect(x + 13 * u, y + 6 * u, 3 * u, u, hair);
+    hud.rect(x + 10 * u, y + u, u, u, hair);
+    eyes([0.16, 0.11, 0.11, 1]);
+    // the mouth: a line that opens as he speaks
+    hud.rect(x + 9 * u, y + 11 * u, 3 * u, talking ? 2 * u : u, [0.55, 0.26, 0.25, 1]);
     return W;
   }
 

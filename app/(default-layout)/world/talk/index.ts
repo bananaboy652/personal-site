@@ -10,7 +10,7 @@
 //   It is *very* haunted.        Stars round words light them up.
 //   [wave] Hello hello.          In square brackets, at the start of a line:
 //                                something he does as he says it (wave nod shake
-//                                shrug laugh think) or a face for his visor
+//                                shrug laugh think) or a face for him to pull
 //                                (happy focus surprised sleepy wink neutral).
 //   (He pokes the fire.)         In round brackets: something that happens, not
 //                                something said.

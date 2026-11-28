@@ -153,6 +153,8 @@ export interface ArmStyle {
   thick: number;
   knit?: Rect;
   furUv?: Rect;
+  /** a bare arm with no coat on it: the forearm narrows to the wrist where a furred one fluffs out */
+  bare?: boolean;
 }
 
 /** Both arms: an upper arm with its sleeve, a forearm that fluffs out toward the wrist. */
@@ -186,7 +188,7 @@ export function arms(kit: Kit, b: Build, st: ArmStyle) {
       // fur, fluffing out toward the wrist, with its bands
       const rings: Ring[] = [];
       const at = (k: number, r: number, c: RGB) => rings.push(up(-F * k, r, r, c));
-      const prof = (k: number) => t * lerp(0.92, 1.32, Math.pow(k, 1.5)) * (k > 0.93 ? 0.86 : 1);
+      const prof = (k: number) => (st.bare ? t * lerp(0.96, 0.7, k) : t * lerp(0.92, 1.32, Math.pow(k, 1.5)) * (k > 0.93 ? 0.86 : 1));
       const bands = st.bands ?? [];
       const stops = new Set<number>([-0.04, 0.45, 0.9, 1.04]);
       for (const [p, q] of bands) {

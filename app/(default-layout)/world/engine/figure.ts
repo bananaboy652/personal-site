@@ -89,6 +89,10 @@ export interface Look {
   glow?: string;
   /** how much of the light of a screen its face catches, against fur and cloth (a glass visor: a lot; default the same) */
   shine?: number;
+  /** somebody with a plain face and no visor: the colours of their skin and hair, as '#rrggbb' (a small
+   *  picture of them is drawn from these when they talk) */
+  skin?: string;
+  hair?: string;
   /** its colours, for the reference sheet: [what, '#rrggbb'] */
   palette?: [string, string][];
   /** Make the body: joints, the shapes on them, the texture. */
