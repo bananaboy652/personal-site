@@ -223,6 +223,45 @@ interface Pose {
 
 const deg = (r: number) => (r * 180) / Math.PI;
 
+/** Where the view is and what is going on, in plain numbers and words: enough to stand in the same place
+ *  again. A note left from inside the world carries one (see notes.ts). */
+export interface Where {
+  /** which world, and which of its views the page is asking for */
+  world: string;
+  view: string;
+  /** what the visitor is doing: only the page is up, on foot, at a wheel, flying, lying down, at a telescope, or the debug camera */
+  mode: 'page' | 'walk' | 'drive' | 'fly' | 'lie' | 'scope' | 'free';
+  /** the eye: x, y, z, then yaw, pitch and the lens in degrees (the same six numbers ?cam= takes) */
+  eye: number[];
+  /** on foot or at a wheel: where the walker is (x, y, z, yaw, pitch) */
+  feet?: number[];
+  /** what is being driven, where it is, which way it points, how fast, and whether the view is from its seat */
+  riding?: { kind: string; at: number[]; heading: number; speed: number; seat: boolean };
+  /** the world's own clock in seconds, its hour or weather, and how far down the page has been scrolled (0..1) */
+  time: number;
+  mood?: string;
+  scroll: number;
+  /** a conversation is open; and what the thing in front of the visitor offers ("Talk to Will") */
+  talking: boolean;
+  offered?: string;
+  /** what Will and the visitor's own character are wearing, and whether a tower has answered */
+  will: string;
+  you: string;
+  answered: boolean;
+  /** the frame: its width and height in its own pixels, and how many screen pixels each is drawn as */
+  frame: number[];
+  lines: number;
+  fps: number;
+  draws: number;
+  tris: number;
+  motion: boolean;
+  touch: boolean;
+  upright: boolean;
+  /** the part of the frame the page leaves clear (x0, y0, x1, y1 as shares of it), and the page's panels the same way */
+  clear: number[];
+  panels: number[][];
+}
+
 export class Engine {
   readonly renderer: WebGLRenderer;
   readonly scene = new Scene();
@@ -257,6 +296,8 @@ export class Engine {
   onExplore: ((on: boolean) => void) | null = null;
   /** the sound was switched on or off (the radio, a key, or the page's own button) */
   onSound: (() => void) | null = null;
+  /** the frame has changed size (whoever lays the page's panels over it should measure again) */
+  onResize: (() => void) | null = null;
   /** mirrors that work (see mirror.ts): each adds itself, and is drawn into before the frame is */
   readonly mirrors = new Set<Mirror>();
   /** whoever is walking about */
@@ -271,6 +312,9 @@ export class Engine {
   onFirstFrame: (() => void) | null = null;
   /** the debug fly-about camera */
   readonly free = { on: false, x: 0, y: 2, z: 0, yaw: 0, pitch: 0, fov: 50, f: 0, r: 0, u: 0, fast: false };
+  /** Held still: nothing moves and no time passes, but the picture stays up (somebody is writing a note
+   *  about exactly this moment: see notes.ts). The sound goes on. */
+  held = false;
 
   private target: WebGLRenderTarget;
   private postScene = new Scene();
@@ -425,6 +469,7 @@ export class Engine {
     }
     this.hud.centred = portrait;
     this.applySettings();
+    this.onResize?.();
   }
 
   applySettings() {
@@ -1121,10 +1166,15 @@ export class Engine {
     // tick when motion is off (the world is frozen then; this only keeps
     // resizes and clicks showing up).
     const still = !this.settings.motion;
-    const minGap = still && !this.explore.on ? 250 : this.scroll.target >= 1 && !this.scope.on && !this.explore.on ? 31 : 0;
+    const minGap = this.held || (still && !this.explore.on) ? 250 : this.scroll.target >= 1 && !this.scope.on && !this.explore.on ? 31 : 0;
     if (now - this.last < minGap) return;
     const dt = Math.min((now - this.last) / 1000, 0.1);
     this.last = now;
+    if (this.held) {
+      // (the same moment, drawn again now and then: a window that is resized while it is held keeps its picture)
+      this.step(0, 0);
+      return;
+    }
     const t0 = performance.now();
     this.step(still && this.frames > 2 && !this.explore.on ? 0 : dt, dt);
     this.account(dt, performance.now() - t0, minGap > 0);
@@ -1208,6 +1258,50 @@ export class Engine {
   snapshot(): string {
     this.step(0);
     return this.canvas.toDataURL('image/png');
+  }
+
+  /** The frame as it stands this moment, as a PNG at its own (small) size: the world and everything
+   *  written over it. The picture is taken before this returns; the file arrives a little later. */
+  capture(): Promise<Blob | null> {
+    this.step(0, 0);
+    return new Promise((done) => this.canvas.toBlob(done, 'image/png'));
+  }
+
+  /** Where the view is and what is going on (see Where). */
+  where(): Where {
+    const c = this.camera;
+    const ex = this.explore;
+    const pl = this.player;
+    const v = ex.vehicle;
+    const n = (x: number, places = 2) => +x.toFixed(places);
+    const hov = this.hovered;
+    const s = this.hud.safe;
+    return {
+      world: this.level?.id ?? '',
+      view: this.shotName,
+      mode: this.free.on ? 'free' : this.scope.on ? 'scope' : !ex.on ? 'page' : v ? (v.o.kind === 'plane' ? 'fly' : 'drive') : this.lying.on ? 'lie' : 'walk',
+      eye: [n(c.position.x), n(c.position.y), n(c.position.z), n(-deg(c.rotation.y), 1), n(deg(c.rotation.x), 1), n(c.fov, 1)],
+      feet: ex.on ? [n(pl.x), n(pl.y), n(pl.z), n(pl.yaw, 1), n(pl.pitch, 1)] : undefined,
+      riding: v ? { kind: v.o.kind, at: [n(v.x), n(v.y), n(v.z)], heading: n(v.heading, 1), speed: n(v.speed, 1), seat: ex.seat } : undefined,
+      time: n(this.time, 1),
+      mood: this.level?.mood,
+      scroll: n(this.scroll.page, 3),
+      talking: this.talk.open,
+      offered: hov ? `${typeof hov.label === 'function' ? hov.label() : hov.label}` : undefined,
+      will: this.people.wearing('will'),
+      you: this.people.wearing('visitor'),
+      answered: this.people.answered,
+      frame: [this.stats.w, this.stats.h, this.stats.scale],
+      lines: this.settings.lines,
+      fps: Math.round(this.stats.fps),
+      draws: this.stats.calls,
+      tris: this.stats.tris,
+      motion: this.settings.motion,
+      touch: this.touch,
+      upright: this.portrait,
+      clear: [n(s.x0, 3), n(s.y0, 3), n(s.x1, 3), n(s.y1, 3)],
+      panels: this.panels.map((r) => [n(r.x0, 3), n(r.y0, 3), n(r.x1, 3), n(r.y1, 3)]),
+    };
   }
 }
 

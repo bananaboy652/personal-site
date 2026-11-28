@@ -37,9 +37,9 @@ const AW = COLS * CELL;
 const AH = ROWS * CELL;
 
 /** what the touch buttons say */
-const TOUCH: Record<string, string> = { back: 'Back', full: 'Full screen', out: 'Get out', view: 'View', horn: 'Horn' };
+const TOUCH: Record<string, string> = { back: 'Back', full: 'Full screen', note: 'Note', out: 'Get out', view: 'View', horn: 'Horn' };
 
-export type TouchSpot = 'back' | 'full' | 'out' | 'view' | 'horn' | 'jump' | 'stick' | 'throttle';
+export type TouchSpot = 'back' | 'full' | 'note' | 'out' | 'view' | 'horn' | 'jump' | 'stick' | 'throttle';
 interface Rect { x: number; y: number; w: number; h: number }
 
 export class Hud {
@@ -68,6 +68,8 @@ export class Hud {
   menu: Menu | null = null;
   /** the browser can fill the screen: offer it to somebody walking about by touch */
   canFull = false;
+  /** notes can be left from inside the world here (notes.ts): a button for thumbs, and N among the keys */
+  canNote = false;
   /** the pointer is over one of this layer's own buttons or menu rows */
   hot = false;
 
@@ -375,7 +377,7 @@ export class Hud {
           ? ['W S throttle    A D bank    Space climb    Shift dive', 'Hold S: brakes    H horn    V view    E get out, once stopped', 'Arrow keys: a stick, for those who want one    Esc back']
           : ex.vehicle
             ? ['W drive    S brake, then back up    A D steer    Space handbrake', 'H horn    E get out    V view    F full screen    Esc back']
-            : ['W A S D move    Shift run    Space jump    E use', 'F full screen    H these keys    Esc back'];
+            : ['W A S D move    Shift run    Space jump    E use', `F full screen    ${this.canNote ? 'N note    ' : ''}H these keys    Esc back`];
       const bw = Math.max(...lines.map((l) => this.measure(l))) + 16 * u;
       const bh = (lines.length * 10 + 7) * u;
       const x = Math.round(cx - bw / 2);
@@ -494,7 +496,9 @@ export class Hud {
     };
     const left = Math.round(s.x0 * this.w + 2 * u);
     const bw = label('back', left);
-    const fw = this.canFull ? label('full', left + bw + 5 * u) + 5 * u : 0;
+    let fw = this.canFull ? label('full', left + bw + 5 * u) + 5 * u : 0;
+    // (for whoever is building the place: leave a note about what is on the screen)
+    if (this.canNote) fw += label('note', left + bw + 5 * u + fw) + 5 * u;
     this.thumbRows = 1;
     // Lying on your back, the whole screen is sky: one button to get up, and nothing else in the way.
     // (A tap is still "use", which is talking to whoever lies beside you; a drag still looks about.)
@@ -585,7 +589,7 @@ export class Hud {
   /** Which of the thumb controls, if any, is at this spot of the frame. */
   touchSpot(x: number, y: number): TouchSpot | null {
     const g = this.css(10);
-    for (const name of ['back', 'full', 'out', 'view', 'horn'] as const) {
+    for (const name of ['back', 'full', 'note', 'out', 'view', 'horn'] as const) {
       const r = this.spots[name];
       if (r && x >= r.x - g && x < r.x + r.w + g && y >= r.y - g && y < r.y + r.h + g) return name;
     }

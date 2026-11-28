@@ -44,6 +44,9 @@ export default function World() {
       }
       runtime.current = made;
       (window as unknown as { __world?: unknown }).__world = made;
+      // (on a preview deployment or in development, notes can be left from inside the world with N:
+      // notes.ts. next.config.mjs says where this is so; on the live site it never is.)
+      if (process.env.NEXT_PUBLIC_WORLD_NOTES === '1') made.notes.allow(process.env.NEXT_PUBLIC_WORLD_BUILD ?? '');
       const rt = made;
       made.onChange = () => {
         root.dataset.world = rt.live ? 'live' : 'still';
@@ -90,7 +93,7 @@ export default function World() {
 
   return (
     <>
-      <div ref={host} className={styles.host} aria-hidden="true" data-world="">
+      <div ref={host} className={styles.host} aria-hidden="true" data-world="" data-world-notes={process.env.NEXT_PUBLIC_WORLD_NOTES === '1' ? '' : undefined}>
         <canvas ref={canvas} className={live ? `${styles.canvas} ${styles.live}` : styles.canvas} />
         {!away && <div className={styles.scrim} />}
       </div>
@@ -246,6 +249,18 @@ function Panel({ rt, onClose, onBare }: { rt: Runtime; onClose: () => void; onBa
           <Opt key={label} on={false} label={label} pick={run} />
         ))}
       </div>
+      {/* notes left from inside the world (N), where they can be: how many have gone, and any that wait here */}
+      {rt.notes.can && (
+        <div className={styles.row}>
+          <div className={styles.rowLabel}>Notes</div>
+          <Opt on={rt.notes.on} label={rt.notes.on ? 'N: on' : 'Off'} pick={() => { rt.notes.setOn(!rt.notes.on); redraw(); }} />
+          {rt.notes.waiting > 0 && <Opt on={false} label={`Send ${rt.notes.waiting} waiting`} pick={() => void rt.notes.flush().then(redraw)} />}
+          {rt.notes.waiting > 0 && (
+            <Opt on={false} label="Copy their words" pick={() => void rt.notes.copy().then((n) => engine.hud.toast(n < 0 ? 'Could not copy' : `${n} note${n === 1 ? '' : 's'} copied`, 2))} />
+          )}
+          <span className={styles.rowNote}>{rt.notes.status}</span>
+        </div>
+      )}
       <div className={styles.row}>
         <div className={styles.rowLabel}>Sound</div>
         <Opt on={engine.audio.wanted} label={engine.audio.wanted ? 'On' : 'Off'} pick={() => { rt.toggleSound(); redraw(); }} />

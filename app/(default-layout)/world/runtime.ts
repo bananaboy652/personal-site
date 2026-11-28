@@ -7,6 +7,7 @@
 import { DEFAULTS, Engine, type IntroKind, type Level, type Settings, stageShare } from './engine/engine';
 import { clamp } from './engine/math';
 import { store } from './engine/store';
+import { Notes } from './notes';
 import type { TouchSpot } from './engine/hud';
 import { WORLDS, worldForPath, worldOf } from './engine/worlds';
 
@@ -58,6 +59,8 @@ const LOOK = 0.11;
 
 export class Runtime {
   readonly engine: Engine;
+  /** notes left from inside the world, where the page allows them (notes.ts) */
+  readonly notes: Notes;
   level: Level | null = null;
   world = 'overlook';
   /** the first frame has been drawn */
@@ -111,9 +114,15 @@ export class Runtime {
     // sound is on unless it was switched off on an earlier visit (it starts at the first click, tap or key)
     e.audio.wanted = store.sound;
     e.onSound = () => this.onChange?.();
+    // (the frame can change size without the window doing so: a page that was laid out before it was shown)
+    e.onResize = () => {
+      if (!this.framing) this.framing = requestAnimationFrame(this.frame);
+    };
     e.hud.canFull = document.fullscreenEnabled;
     // a phone is a finger from the start, before anything has been touched: its buttons are drawn to suit
     e.touch = window.matchMedia('(pointer: coarse)').matches && !window.matchMedia('(any-pointer: fine)').matches;
+    this.notes = new Notes(e);
+    this.notes.onChange = () => this.onChange?.();
     this.listen();
   }
 
@@ -501,6 +510,8 @@ export class Runtime {
     on(window, 'pointerdown', (ev: PointerEvent) => {
       e.touch = ev.pointerType === 'touch';
       wake();
+      // (while a note is being written the world is held: nothing in it is touched, pressed or looked round)
+      if (this.notes.writing) return;
       if (e.exploring && e.touch) {
         const hud = e.hud;
         const [fx, fy] = e.frameXY(ev.clientX, ev.clientY);
@@ -559,6 +570,7 @@ export class Runtime {
         e.audio.ui('pick');
         if (t.spot === 'back') this.exitExplore();
         else if (t.spot === 'full') this.fullscreen();
+        else if (t.spot === 'note') this.notes.open();
         else if (t.spot === 'out') {
           if (e.resting) e.rise();
           else e.leave();
@@ -582,6 +594,7 @@ export class Runtime {
     on(window, 'pointercancel', up);
     on(window, 'pointermove', (ev: PointerEvent) => {
       e.touch = ev.pointerType === 'touch';
+      if (this.notes.writing) return;
       const t = this.touches.get(ev.pointerId);
       if (t && e.exploring) {
         const dx = ev.clientX - t.x;
@@ -605,13 +618,18 @@ export class Runtime {
     on(document, 'pointerlockchange', () => {
       const had = this.locked;
       this.locked = !!document.pointerLockElement;
-      // Escape lets go of the mouse; take that as stepping back out
-      if (had && !this.locked && e.exploring) this.exitExplore();
+      // Escape lets go of the mouse; take that as stepping back out. (In the middle of a note it is
+      // the note that Escape drops, and the visitor stays where they are: the next click takes the
+      // mouse again. Losing the mouse to another window drops nothing.)
+      if (had && !this.locked && e.exploring) {
+        if (!this.notes.writing) this.exitExplore();
+        else if (document.hasFocus()) this.notes.drop();
+      }
     });
     on(document, 'fullscreenchange', () => this.later(() => this.frame(), 80));
     on(document.documentElement, 'pointerleave', () => e.clearPointer());
     on(window, 'click', (ev: MouseEvent) => {
-      if (this.stepping) return;
+      if (this.stepping || this.notes.writing) return;
       if (e.exploring) {
         if (e.touch) return;                          // taps are handled as touches
         if (!this.locked && !document.pointerLockElement) this.lock();
@@ -642,7 +660,13 @@ export class Runtime {
       if (ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement || ev.metaKey || ev.ctrlKey || ev.altKey) return;
       wake();
       const f = e.free;
-      if (ev.key === '`') this.onDebugKey?.();
+      if (this.notes.swallows(ev)) ev.preventDefault();
+      // N, anywhere: a note about what is on the screen this moment (where notes can be left: notes.ts)
+      else if ((ev.key === 'n' || ev.key === 'N') && this.notes.on) {
+        // (the key is not also the first letter of the note)
+        ev.preventDefault();
+        if (!ev.repeat) this.notes.open();
+      } else if (ev.key === '`') this.onDebugKey?.();
       else if (f.on && this.flyKey(ev.key, true)) ev.preventDefault();
       else if (e.key(ev.key)) ev.preventDefault();
       else if (e.exploring) {
@@ -652,6 +676,7 @@ export class Runtime {
       else if ((ev.key === 'e' || ev.key === 'E') && this.level?.walk && !ev.repeat) this.enterExplore();
     });
     on(window, 'keyup', (ev: KeyboardEvent) => {
+      this.notes.swallows(ev);
       if (e.free.on) this.flyKey(ev.key, false);
       if (e.exploring) this.walkKey(ev.key, false);
     });
@@ -704,6 +729,7 @@ export class Runtime {
     document.documentElement.style.overflow = '';
     document.documentElement.style.touchAction = '';
     this.selectable(true);
+    this.notes.dispose();
     this.engine.dispose();
     this.level = null;
   }

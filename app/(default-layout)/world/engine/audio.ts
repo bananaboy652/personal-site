@@ -201,6 +201,17 @@ export class AudioEngine {
     this.onChange?.(false);
   }
 
+  /** Turn everything down for a while, or back up: somebody is speaking a note aloud (notes.ts) and
+   *  should not have to speak over the music. */
+  hush(on: boolean) {
+    const ctx = this.ctx;
+    if (!ctx || !this.enabled) return;
+    const t = ctx.currentTime;
+    this.master.gain.cancelScheduledValues(t);
+    this.master.gain.setValueAtTime(this.master.gain.value, t);
+    this.master.gain.linearRampToValueAtTime(on ? 0.2 : 0.85, t + (on ? 0.3 : 0.7));
+  }
+
   /** The page was hidden or shown. */
   pause(hidden: boolean) {
     const ctx = this.ctx as AudioContext | null;
