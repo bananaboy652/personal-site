@@ -6,7 +6,8 @@
 //
 // There are three of him to choose between. They are the same body with
 // different numbers: how long the snout is, how the ears stand, where the
-// stripes go, what the visor shows, what he is wearing.
+// stripes go, what the visor shows, what he is wearing. The one he wears on
+// the site is C (cast/looks.ts says so); the others are kept for the debug menu.
 import type { Atlas, FaceState, Kit, Look, Rect, Ring, V3 } from '../engine/figure';
 import { type RGB, hash2 } from '../engine/math';
 import { type Build, Z_LOFT, along, arms, beans, feet, handheld, hands, legs, mix, mul, patches, playScreen, rgb, seat, skeleton, spike, tail, up } from './body';
@@ -453,11 +454,12 @@ const C: Sona = {
   ...A,
   id: 'will-c',
   name: 'C · Soft cat',
-  note: 'More cat: a short round snout on a fuller skull, shorter wider ears, a huge soft brush with a long purple tip; round eyes in pale lilac; an oversized slate tee with a star, plum-brown cargos.',
+  note: 'More cat: a short round snout on a fuller skull, shorter wider ears, a huge soft brush with a long purple tip; round eyes in pale lilac; an oversized slate tee with a star, navy cargos.',
   stripe: '#9b6ee2', bean: '#b48af2',
   glass: '#141a2c', sheen: '#4f6390', glow: '#cfc4ff',
   tee: '#3a4658', mark: '#f0c95a', markShape: 'star',
-  cargo: '#553f4a', belt: '#33262d',
+  // (the same navy as B's)
+  cargo: '#2f4a5c', belt: '#1c2c36',
   piece: '#b9b2c6', console: '#3a3142',
   snout: 0.72, snoutW: 1.1, skull: 1.07, cheek: 0.8,
   earH: 0.78, earW: 1.25, earSet: 1.05,

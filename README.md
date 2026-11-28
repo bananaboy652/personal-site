@@ -110,7 +110,7 @@ It's my website. Sort of.
 
 `# name` begins a beat; a plain line is something he says; `[wave]` at the start of a line is something he does or a face his visor pulls; a line in round brackets is something that happens; `>` is something the visitor can say back and `->` where it leads; `a | b | c` is said one way or another at random; `*stars*` light a word up. A beat with no replies and no arrow goes back to the last set of replies. Beats called `hello`, `project` and `project:<slug>` are what he calls out, one line at a time.
 
-How he looks is `world/cast/will.ts`: three looks to choose between, and the visitor's own character has two (`world/cast/visitor.ts`). The first in the list of `world/cast/looks.ts` is the one visitors see; the debug menu switches between them in the browser it is used in.
+How he looks is `world/cast/will.ts`: three looks to choose between, and the visitor's own character has two (`world/cast/visitor.ts`). `WORN` at the top of `world/cast/looks.ts` names the one visitors see (Will's is C, the soft cat, in navy cargos); the debug menu switches between them in the browser it is used in, until what is worn changes.
 
 ### Scrolling
 
