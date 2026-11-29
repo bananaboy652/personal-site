@@ -133,9 +133,9 @@
     }
 }
 
-/* Sound wanted, but a browser lets none start before the page has been clicked
-   or a key pressed: until then what comes out of the loudspeaker is faint, and
-   blinks slowly, as something waiting to be started does. */
+/* Sound wanted, but the browser is holding it back until the page is clicked
+   or a key is pressed: until then what comes out of the loudspeaker is faint.
+   (It keeps still. Blinking, it looked like something switching itself on and off.) */
 .round[data-waiting] .mark{
     opacity: 0.35;
 }
@@ -200,11 +200,6 @@
     to { opacity: 1; }
 }
 
-@keyframes controls-waiting {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.25; }
-}
-
 @keyframes controls-beckon {
     0%, 100% { opacity: 1; }
     58% { opacity: 0.8; }
@@ -223,8 +218,5 @@
     .play:hover .mark,
     .play:focus-visible .mark{
         animation: none;
-    }
-    .round[data-waiting] .mark{
-        animation: controls-waiting 1.4s step-end infinite;
     }
 }

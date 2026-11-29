@@ -166,19 +166,14 @@ export class AudioEngine {
     return this.wanted && !(this.enabled && this.out);
   }
 
-  /** The page has just opened. Sound that is wanted starts at once where the browser will let it:
-   *  somebody who has already clicked on the page, or a browser told to let sites play. Anywhere else
-   *  nothing is made yet, and the first click, tap or key starts it (wake). */
+  /** The page has just opened. Sound that is wanted is made ready and asked for at once, and is
+   *  heard at once wherever the browser will let it be: a page reloaded from itself by somebody who
+   *  had clicked on it (runtime.ts does that for the refresh keys), a site the browser has been told
+   *  may play, or one it has learnt that this visitor listens to. Anywhere else the browser holds it
+   *  back, and the first click, tap or key lets it out (wake). There is no telling which beforehand
+   *  but to ask. */
   ready() {
-    if (!this.wanted || this.enabled) return;
-    const nav = window.navigator as Navigator & { getAutoplayPolicy?: (of: string) => string; userActivation?: { hasBeenActive: boolean } };
-    let may = false;
-    try {
-      may = nav.getAutoplayPolicy ? nav.getAutoplayPolicy('audiocontext') === 'allowed' : !!nav.userActivation?.hasBeenActive;
-    } catch {
-      may = false;
-    }
-    if (may) this.enable();
+    if (this.wanted && !this.enabled) this.enable();
   }
 
   /** Every click, tap and key press while sound is wanted comes here. The first of them starts it;

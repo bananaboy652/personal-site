@@ -144,8 +144,6 @@ export class Runtime {
       this.retake();
     };
     this.listen();
-    // (somebody who clicked on the page before the world had loaded need not click again to hear it)
-    e.audio.ready();
   }
 
   /* ---- worlds ---- */
@@ -161,6 +159,9 @@ export class Runtime {
     // the address asks for a view of its own: a camera, to start on foot, or (see load) another time of day.
     const kind: IntroKind = !e.settings.motion ? 'none' : o.intro ?? (o.cam || o.walk ? 'none' : 'full');
     await this.load(id, kind, o.intro ? undefined : o.mood ?? undefined);
+    // Sound is asked for as soon as there is a world to hear, and not only at the first click: there are
+    // times a browser allows it straight away (audio.ready), and it cannot say so until it is asked.
+    e.audio.ready();
     if (o.mood && this.level?.mood !== o.mood) this.level?.setMood?.(o.mood, 0);
     if (o.cam) {
       e.setFree(true);
@@ -750,6 +751,21 @@ export class Runtime {
     on(window, 'resize', () => this.frame());
     // (a phone's bars sliding away change how much of the frame shows without resizing the window)
     if (window.visualViewport) on(window.visualViewport as unknown as Window, 'resize', () => this.frame());
+    // Refreshing the page with the keyboard. A browser's own reload forgets that the visitor ever clicked
+    // here, and holds the sound back on the page that comes up until they click again. Reloaded by the page
+    // itself, from the key they have just pressed, it remembers, and the sound comes straight back. So the
+    // refresh keys reload from here: F5 and Ctrl+R, or Cmd+R on a Mac. (With Shift, or Ctrl+F5, it is a
+    // reload that also throws away what the browser has kept: that one is left to the browser. So is the
+    // reload button, which no page hears.)
+    const mac = /Mac|iPhone|iPad/.test(window.navigator.platform);
+    on(window, 'keydown', (ev: KeyboardEvent) => {
+      if (ev.repeat || ev.shiftKey || ev.altKey || ev.defaultPrevented || !e.audio.wanted) return;
+      const r = ev.key === 'r' || ev.key === 'R';
+      const refresh = mac ? r && ev.metaKey && !ev.ctrlKey : (r && ev.ctrlKey && !ev.metaKey) || (ev.key === 'F5' && !ev.ctrlKey && !ev.metaKey);
+      if (!refresh) return;
+      ev.preventDefault();
+      window.location.reload();
+    });
     on(window, 'keydown', (ev: KeyboardEvent) => {
       if (ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement || ev.metaKey || ev.ctrlKey || ev.altKey) return;
       const f = e.free;
