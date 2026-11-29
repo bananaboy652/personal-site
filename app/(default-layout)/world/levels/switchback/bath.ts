@@ -1,0 +1,656 @@
+// THE BATH
+// The village's outdoor bath. Hot water comes out of the hillside above the
+// bench road; the village piped it under the road to the valley side and built
+// a terrace of stone there, a little short of where the bench road meets the
+// old one, because from that spot the valley opens between the knoll and the
+// wooded shoulder: the town's lights, the tower over them, the moon.
+//
+// What is on the terrace, and why:
+//   - a nook of packed snow off the road, to leave a truck in, and six stone
+//     steps up from it (the terrace stands that much above the road so that
+//     somebody sat in the water sees over the old road to the town);
+//   - a changing hut at the head of the steps, its back to the wind off the
+//     mountain and its doorway, with a short curtain, toward the pool: a
+//     bench, pegs, a shelf of baskets (whoever is in the water has left their
+//     top folded in one), a paper lantern under the eave;
+//   - beside it a slab to wash on first: a stool, a bucket and ladle, a
+//     standpipe with a bamboo spout running into a stone trough;
+//   - the pool at the far end, where the terrace stops: a basin of stone with
+//     a seat all round it under the water, edged with boulders except along
+//     the brink, where flat stones are all there is between a bather and the
+//     view. The water comes in down a bamboo pipe over a rock;
+//   - a stone lantern by the pool, and a brushwood screen along the road side.
+//
+// Everything here is only drawn for somebody walking about (see afield.ts).
+import { DoubleSide, type Group, Mesh, type ShaderMaterial, Vector3, Vector4 } from 'three';
+import { pointLight } from '../../engine/atmos';
+import { type BakedLight, Builder, type V3 } from '../../engine/builder';
+import type { Engine, Interactable } from '../../engine/engine';
+import { FlameBatch, type GlowBatch, Particles } from '../../engine/fx';
+import { type RGB, clamp, lerp, rad, rng, smooth } from '../../engine/math';
+import { type Uniforms, customMaterial, psxMaterial } from '../../engine/shaders';
+import type { Textures } from '../../engine/textures';
+import type { Drive } from './drive';
+import type { FindKit } from './finds';
+import { type P3, ROAD_W } from './road';
+import { D, N, at, nOf, tOf } from './terrain';
+
+/** the middle of the pool, in road coordinates (t along the mountainside, n out toward the valley) */
+export const BATH: [number, number] = [34.6, 143.3];
+const [CT, CN] = BATH;
+/** The way the bath looks: this many degrees east of straight out over the valley, which is where the
+ *  town and the tower lie from here. */
+const BEAR = 4;
+const SB = Math.sin(rad(BEAR));
+const CB = Math.cos(rad(BEAR));
+/** the terrace: its west and east edges (t), and its south and north ends (n). The north end is the far
+ *  edge of the pool: nothing stands between a bather and the valley but the stones they lean on. */
+const TW = 30.4;
+const TE = 39.0;
+const NS = 132.6;
+const NN = CN + 2.3 * CB;
+/** how far the terrace stands above the road, and the water below the terrace */
+const RISE = 1.1;
+const BRIM = 0.06;
+/** under the water: the seat that runs round the basin, and its bottom */
+const SEAT = 0.42;
+const DEEP = 0.7;
+/** how far the stones that are leant on stand out of the water */
+const LIP = 0.08;
+/** the hut: the middle of its floor */
+const HT = 36.3;
+const HN = 134.4;
+/** the nook off the road: where it begins and ends along the road (n), and the steps up from it */
+const NOOK: [number, number] = [135.8, 143.4];
+const STAIR: [number, number] = [136.4, 137.9];
+
+const YAW_N = Math.atan2(N[0], N[1]);
+const SNOW: RGB = [1.02, 1.07, 1.18];
+const SNOW_LO: RGB = [0.86, 0.92, 1.06];
+const SLUSH: RGB = [0.6, 0.66, 0.8];
+const PACKED: RGB = [0.5, 0.54, 0.68];
+const ROCK_A: RGB = [0.3, 0.32, 0.4];
+const ROCK_B: RGB = [0.62, 0.66, 0.78];
+const WET: RGB = [0.24, 0.26, 0.33];
+const WALL_A: RGB = [0.46, 0.49, 0.58];
+const WALL_B: RGB = [0.74, 0.78, 0.88];
+const TIMBER: RGB = [0.62, 0.5, 0.42];
+const TIMBER_HI: RGB = [0.84, 0.72, 0.6];
+const DARK: RGB = [0.34, 0.27, 0.23];
+const BRUSH: RGB = [0.3, 0.24, 0.18];
+const BAMBOO: RGB = [0.6, 0.66, 0.36];
+const INDIGO: RGB = [0.16, 0.22, 0.52];
+const CREAM: RGB = [1.0, 0.96, 0.86];
+const PAPER: RGB = [2.3, 1.55, 0.8];
+
+/** A place on the terrace given the way the bath looks: `a` metres on toward the valley from the middle
+ *  of the pool, `l` metres to the right of that (the road's side). In road coordinates. */
+const tn = (a: number, l: number): [number, number] => [CT + a * SB + l * CB, CN + a * CB - l * SB];
+const rc = (t: number, n: number, y: number): V3 => {
+  const [x, z] = at(t, n);
+  return [x, y, z];
+};
+const pt = (a: number, l: number, y: number): V3 => rc(...tn(a, l), y);
+/** The same by angle: `deg` round from dead ahead toward the right, `r` metres out. */
+const pol = (deg: number, r: number): [number, number] => [Math.cos(rad(deg)) * r, Math.sin(rad(deg)) * r];
+/** Which way that angle points in the world (x, z). */
+const dirOf = (deg: number): [number, number] => {
+  const [a, l] = pol(deg, 1);
+  const dt = a * SB + l * CB;
+  const dn = a * CB - l * SB;
+  return [dt * D[0] + dn * N[0], dt * D[1] + dn * N[1]];
+};
+/** The turn (rotateY) that points something's own +Z that way. */
+const turnOf = (deg: number) => Math.atan2(...dirOf(deg));
+/** Stand a builder at a place in road coordinates, its +Z toward the valley (so a box is `w` across the
+ *  road's way, `d` along it). */
+const put = (b: Builder, t: number, n: number, y: number) => {
+  const [x, z] = at(t, n);
+  return b.reset().translate(x, y, z).rotateY(YAW_N);
+};
+
+/** The water's edge, going round from the left of the nook where a bather sits: [angle, metres from the
+ *  middle]. Close in along the brink (ahead), a lobe to either side, and at the back a nook as wide as
+ *  somebody's shoulders between two stones. */
+const NOOK_HALF = 0.36;
+const NOOK_BACK = 2.2;
+const SOUTH = 2.02;
+const MOUTH = (Math.asin(NOOK_HALF / SOUTH) * 180) / Math.PI;
+const CORNER = (Math.atan2(NOOK_HALF, NOOK_BACK) * 180) / Math.PI;
+const SHORE: [number, number][] = [
+  [-180 + MOUTH, SOUTH], [-150, 2.0], [-128, 2.12], [-106, 2.28], [-84, 2.25], [-66, 2.0], [-48, 1.8], [-27, 1.75], [-8, 1.75],
+  [10, 1.77], [28, 1.85], [46, 2.02], [64, 2.24], [84, 2.34], [104, 2.26], [124, 2.08], [146, 2.0], [180 - MOUTH, SOUTH],
+  [180 - CORNER, Math.hypot(NOOK_HALF, NOOK_BACK)], [180 + CORNER, Math.hypot(NOOK_HALF, NOOK_BACK)],
+];
+
+/** The edge with a few more corners put into it: one toward each corner of the terrace and some toward
+ *  the hut, so that the paving round the pool can be laid as wedges that end square on the terrace's
+ *  edges. Everything that meets the water (the basin, the paving, the water itself) is drawn from this. */
+function shoreline(): [number, number][] {
+  const pts = SHORE.map(([p, r]): [number, number] => [p, r]);
+  const add = (p: number) => {
+    for (let i = 0; i < pts.length - 1; i++) {
+      if (p <= pts[i][0] + 0.5 || p >= pts[i + 1][0] - 0.5) continue;
+      pts.splice(i + 1, 0, [p, lerp(pts[i][1], pts[i + 1][1], (p - pts[i][0]) / (pts[i + 1][0] - pts[i][0]))]);
+      return;
+    }
+  };
+  for (const [t, n] of [[TE, NN], [TW, NN], [TE, NS], [TW, NS]]) {
+    const p = (Math.atan2((t - CT) * CB - (n - CN) * SB, (t - CT) * SB + (n - CN) * CB) * 180) / Math.PI;
+    add(p < pts[0][0] ? p + 360 : p);
+  }
+  for (const p of [-158, 135, 158, 164, 176, 180, 184]) add(p);
+  return pts;
+}
+
+/** Four corners of something flat, drawn to face `toward` whichever way round they were given, its
+ *  texture laid by where it is in the world (so that neighbours match). */
+function face(b: Builder, p: [V3, V3, V3, V3], toward: V3, c: RGB | [RGB, RGB, RGB, RGB], s = 0.22) {
+  const [a, bb, cc] = p;
+  const ux = cc[0] - bb[0], uy = cc[1] - bb[1], uz = cc[2] - bb[2];
+  const wx = a[0] - bb[0], wy = a[1] - bb[1], wz = a[2] - bb[2];
+  const nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+  const flip = nx * (toward[0] - bb[0]) + ny * (toward[1] - bb[1]) + nz * (toward[2] - bb[2]) < 0;
+  const level = Math.abs(ny) > 0.7 * Math.hypot(nx, ny, nz);
+  const uv = (q: V3): [number, number] => (level ? [q[0] * s, q[2] * s] : [(q[0] + q[2]) * s, q[1] * s]);
+  const col = (i: number): RGB => (typeof c[0] === 'number' ? (c as RGB) : (c as RGB[])[i]);
+  const [i0, i1, i2, i3] = flip ? [1, 0, 3, 2] : [0, 1, 2, 3];
+  b.tri(p[i0], p[i1], p[i2], uv(p[i0]), uv(p[i1]), uv(p[i2]), col(i0), col(i1), col(i2));
+  b.tri(p[i0], p[i2], p[i3], uv(p[i0]), uv(p[i2]), uv(p[i3]), col(i0), col(i2), col(i3));
+}
+
+/** How much of the ridge the plough leaves along the bench road there is at a spot: none where the
+ *  bath's nook opens off it. (afield.ts asks, when it lays that road's banks.) */
+export function bathNook(x: number, z: number): number {
+  const n = nOf(x, z);
+  if (Math.abs(tOf(x, z) - 45) > 9) return 1;
+  return 1 - smooth(1.6, 0.4, Math.max(NOOK[0] - n, n - NOOK[1]));
+}
+
+/** The pool's water: milky, lit from below, slowly turning over. The sky lies on it where it is looked
+ *  along, the lantern's light where that is near, and rings spread on it from whatever disturbs it. It
+ *  is drawn solid: nothing under it is ever seen. (`uv.x` is 0 in the middle and 1 at the stones.) */
+function poolWater(shared: Uniforms, noise: Textures['waterNoise']) {
+  return customMaterial(shared, {
+    uniforms: {
+      map: { value: noise },
+      uOwn: { value: new Vector3(0.1, 0.38, 0.39) },
+      uLamp: { value: new Vector4(0, 0, 0, 0) },
+      uRing: { value: [new Vector4(0, 0, -99, 0), new Vector4(0, 0, -99, 0), new Vector4(0, 0, -99, 0), new Vector4(0, 0, -99, 0)] },
+    },
+    vertex: /* glsl */ `
+      uniform vec3 uOwn;
+      uniform vec4 uLamp;
+      varying vec3 vCol;
+      varying vec4 vFog;
+      varying vec2 vA;
+      varying vec2 vB;
+      varying vec2 vW;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        // it laps: two slow swells crossing, quieter against the stones
+        float a = wp.x * 2.1 + uTime * 0.8;
+        float b = wp.z * 2.7 - uTime * 1.1 + wp.x * 0.9;
+        float lap = 0.006 * (1.0 - 0.5 * uv.x);
+        wp.y += (sin(a) + sin(b)) * lap;
+        vec3 n = normalize(vec3(-(cos(a) * 2.1 + cos(b) * 0.9) * lap * 4.0, 1.0, -cos(b) * 2.7 * lap * 4.0));
+        vec3 toV = wp.xyz - cameraPosition;
+        float dist = length(toV);
+        vec3 V = -toV / dist;
+        float fres = pow(1.0 - max(dot(V, n), 0.0), 3.0);
+        vec3 R = reflect(-V, n);
+        R.y = abs(R.y);
+        vec3 own = uOwn * mix(1.0, 0.5, uv.x * uv.x);
+        vCol = mix(own, skyColor(normalize(R)) * 1.3, 0.7 * fres);
+        vec3 L = uLamp.xyz - wp.xyz;
+        float ld = length(L);
+        float att = max(1.0 - ld / 7.5, 0.0);
+        vCol += vec3(1.0, 0.56, 0.22) * uLamp.w * att * att * (0.1 + 0.5 * pow(max(dot(normalize(L / ld + V), n), 0.0), 20.0));
+        vCol += spotLight(wp.xyz, vec3(0.0, 1.0, 0.0)) * 0.4;
+        vW = wp.xz;
+        vA = wp.xz * 0.17 + vec2(uTime * 0.011, uTime * 0.019);
+        vB = wp.xz * 0.29 - vec2(uTime * 0.016, -uTime * 0.008);
+        vFog = vec4(fogColor(toV), fogAmount(wp.xyz, dist));
+        gl_Position = psxSnap(projectionMatrix * viewMatrix * wp);
+      }`,
+    fragment: /* glsl */ `
+      uniform sampler2D map;
+      uniform float uTime;
+      uniform vec4 uRing[4];
+      varying vec3 vCol;
+      varying vec4 vFog;
+      varying vec2 vA;
+      varying vec2 vB;
+      varying vec2 vW;
+      void main() {
+        float m = texture2D(map, vA).r * texture2D(map, vB).r;
+        // a few flat shades of it, and pale flecks where two swirls cross
+        vec3 col = vCol * (0.8 + 0.55 * floor(m * 5.0 + 0.5) / 5.0);
+        col += vec3(0.08, 0.17, 0.16) * step(0.5, m);
+        float ring = 0.0;
+        for (int i = 0; i < 4; i++) {
+          float age = uTime - uRing[i].z;
+          if (age < 0.0 || age > 3.0) continue;
+          float r = age * 0.5 + 0.04;
+          float w = 0.035 + r * 0.06;
+          ring += max(1.0 - abs(length(vW - uRing[i].xy) - r) / w, 0.0) * uRing[i].w * (1.0 - age / 3.0);
+        }
+        col += vec3(0.16, 0.3, 0.28) * min(ring, 1.2);
+        gl_FragColor = vec4(mix(col, vFog.rgb, vFog.a), 1.0);
+      }`,
+  });
+}
+
+export interface BathCtx {
+  engine: Engine;
+  /** hung in the world, but only shown while somebody is walking about */
+  root: Group;
+  tex: Textures;
+  glows: GlowBatch;
+  drive: Drive;
+  /** the bench road's centre line: the nook is level with it */
+  bench: P3[];
+}
+
+export class Bath {
+  readonly interactables: Interactable[] = [];
+  /** its two lamps, as light to bake into whatever is built near them */
+  readonly lights: BakedLight[] = [];
+
+  private water: ShaderMaterial;
+  private steam: Particles;
+  private flames: FlameBatch;
+  private flame = 0;
+  private glow: number[] = [];
+  /** the stone lantern's flame, and the paper lantern under the hut's eave */
+  private lamp = new Vector3();
+  private paper = new Vector3();
+  private level = { t: 0, w: 0 };
+  /** where the water comes in, and the trough the spout runs into: steam, rings, the sound of it */
+  private inlet = new Vector3();
+  /** the middle of the pool, just over the water */
+  private pool = new Vector3();
+  private trough = new Vector3();
+  /** where a top can be left folded: the three baskets on the hut's shelf */
+  private baskets: V3[] = [];
+  private ring = 0;
+  private drip = 0;
+  private bubble = 0;
+  private trickle = 0;
+  private r = rng(404);
+
+  constructor(private c: BathCtx, kit: FindKit) {
+    const { engine, root, tex, glows } = c;
+    const shared = engine.shared;
+    const { wood, stone, snow, bits, hull, ground } = kit;
+
+    // how high things are: the road beside the nook, the terrace, the water
+    const road = (n: number) => {
+      const p = c.bench.map((q) => ({ t: tOf(q.x, q.z), n: nOf(q.x, q.z), y: q.y }));
+      let i = 0;
+      while (i < p.length - 2 && p[i + 1].n < n) i++;
+      const k = clamp((n - p[i].n) / (p[i + 1].n - p[i].n));
+      return { t: lerp(p[i].t, p[i + 1].t, k), y: lerp(p[i].y, p[i + 1].y, k) };
+    };
+    const R = road((STAIR[0] + STAIR[1]) / 2).y + 0.03;
+    const T = R + RISE;
+    const W = T - BRIM;
+    this.level = { t: T, w: W };
+    const up = (p: V3): V3 => [p[0], p[1] + 50, p[2]];
+
+    /* ---- the terrace: battered walls of stone, and steps up from the nook ---- */
+
+    const corners: [number, number][] = [[TW, NS], [TE, NS], [TE, NN], [TW, NN]];
+    corners.forEach(([t0, n0], i) => {
+      const [t1, n1] = corners[(i + 1) % 4];
+      // (which way is out from this side)
+      const [ot, on] = [[0, -1], [1, 0], [0, 1], [-1, 0]][i];
+      const parts = Math.ceil(Math.hypot(t1 - t0, n1 - n0) / 2.3);
+      for (let k = 0; k < parts; k++) {
+        const [ta, na] = [lerp(t0, t1, k / parts), lerp(n0, n1, k / parts)];
+        const [tb, nb] = [lerp(t0, t1, (k + 1) / parts), lerp(n0, n1, (k + 1) / parts)];
+        const foot = (t: number, n: number): V3 => rc(t + ot * 0.14, n + on * 0.14, ground(...at(t + ot * 0.14, n + on * 0.14)) - 0.5);
+        hull.add(stone, () => face(stone.reset(), [foot(ta, na), foot(tb, nb), rc(tb, nb, T), rc(ta, na, T)], rc(ta + ot * 9, na + on * 9, T), [WALL_A, WALL_A, WALL_B, WALL_B], 0.3), false, true);
+      }
+    });
+    // (a course of coping along the top of each, standing a hand's breadth proud of it: under snow on
+    // the two sides nobody looks out over)
+    for (const [t, n, w, d, white] of [[TW - 0.04, (NS + NN) / 2, 0.2, NN - NS + 0.28, 1], [TE + 0.04, (NS + NN) / 2, 0.2, NN - NS + 0.28, 0], [(TW + TE) / 2, NS - 0.04, TE - TW + 0.12, 0.2, 1], [(TW + TE) / 2, NN + 0.04, TE - TW + 0.12, 0.2, 0]]) {
+      put(stone, t, n, T - 0.17).box(w, 0.165, d, WALL_A, WALL_B, 0.6);
+      if (white) put(snow, t, n, T - 0.005).box(w, 0.06, d, SNOW_LO, SNOW);
+    }
+    const rise = (T - R) / 6;
+    for (let i = 0; i < 6; i++) {
+      const t = TE + 1.8 - 0.3 * (i + 0.5);
+      hull.add(stone, () => put(stone, t, (STAIR[0] + STAIR[1]) / 2, R - 0.25).box(0.3, 0.25 + (i + 1) * rise, STAIR[1] - STAIR[0], WALL_A, WALL_B, 0.6), true, false);
+    }
+
+    /* ---- the nook: packed snow level with the road, banked down to the land at either end ---- */
+
+    hull.add(snow, () => {
+      const rows = [NOOK[0] - 2.3, NOOK[0], lerp(NOOK[0], NOOK[1], 0.33), lerp(NOOK[0], NOOK[1], 0.67), NOOK[1], NOOK[1] + 2.3];
+      const row = (n: number, k: number): V3 => {
+        const rd = road(n);
+        const t = lerp(TE - 0.02, rd.t - ROAD_W / 2 + 0.05, k);
+        const end = n < NOOK[0] || n > NOOK[1];
+        return rc(t, n, end ? ground(...at(t, n)) - 0.2 : rd.y + 0.03);
+      };
+      for (let i = 0; i < rows.length - 1; i++) {
+        for (let k = 0; k < 2; k++) {
+          const q: [V3, V3, V3, V3] = [row(rows[i], k / 2), row(rows[i], (k + 1) / 2), row(rows[i + 1], (k + 1) / 2), row(rows[i + 1], k / 2)];
+          face(snow.reset(), q, up(q[0]), i === 0 || i === rows.length - 2 ? [0.8, 0.86, 1.0] : PACKED);
+        }
+      }
+    }, true, false);
+    // a board at the foot of the steps, for whoever is driving past: steam over a tub
+    {
+      const [st, sn] = [TE + 2.1, STAIR[0] - 0.45];
+      put(wood, st, sn, R - 0.2).box(0.09, 1.65, 0.09, DARK, TIMBER);
+      put(wood, st, sn, R + 0.9).box(0.05, 0.46, 0.6, TIMBER, TIMBER_HI, 2);
+      put(snow, st, sn, R + 1.36).box(0.12, 0.07, 0.66, SNOW_LO, SNOW);
+      for (const [dn, dy, h] of [[-0.14, 0.25, 0.14], [0, 0.27, 0.16], [0.14, 0.25, 0.14]]) put(bits, st + 0.03, sn + dn, R + 0.9 + dy).box(0.012, h, 0.035, CREAM);
+      put(bits, st + 0.03, sn, R + 0.98).box(0.012, 0.12, 0.42, CREAM);
+    }
+
+    /* ---- the pool: its edge, the paving round it, the basin, the water ---- */
+
+    const shore = shoreline();
+    const M = shore.length;
+    // how far out the terrace's edge is along the line through each corner of the pool's edge
+    const far = shore.map(([p]) => {
+      const [a, l] = pol(p, 1);
+      const dt = a * SB + l * CB;
+      const dn = a * CB - l * SB;
+      const kt = dt > 1e-6 ? (TE - CT) / dt : dt < -1e-6 ? (TW - CT) / dt : 1e9;
+      const kn = dn > 1e-6 ? (NN - CN) / dn : dn < -1e-6 ? (NS - CN) / dn : 1e9;
+      return Math.min(kt, kn);
+    });
+    // the paving, laid out from the water in wedges: wet stone by the pool, then slush, then the snow
+    // that lies on everything the steam does not reach
+    const STEPS = [0, 0.55, 1.3, 2.3, 3.5, 4.9, 6.5, 8.3, 10.3, 99];
+    const tint = (j: number, i: number): RGB => {
+      if (j === 0) return WET;
+      if (j === 1) return SLUSH;
+      const k = 0.96 + 0.08 * (((i * 7 + j * 13) % 5) / 4);
+      return j === 2 ? [0.8 * k, 0.86 * k, 1.0 * k] : [SNOW_LO[0] * k, SNOW_LO[1] * k, SNOW_LO[2] * k];
+    };
+    for (let i = 0; i < M; i++) {
+      const j = (i + 1) % M;
+      const at0 = (q: number, s: number): V3 => pt(...pol(shore[q][0], Math.min(far[q], shore[q][1] + STEPS[s])), T);
+      for (let s = 0; s < STEPS.length - 1; s++) {
+        if (shore[i][1] + STEPS[s] >= far[i] - 1e-3 && shore[j][1] + STEPS[s] >= far[j] - 1e-3) break;
+        const b = s === 0 ? stone : snow;
+        const q: [V3, V3, V3, V3] = [at0(i, s), at0(j, s), at0(j, s + 1), at0(i, s + 1)];
+        hull.add(b, () => face(b.reset(), q, up(q[0]), s === 0 ? [WET, WET, ROCK_A, ROCK_A] : [tint(s, i), tint(s, j), tint(s + 1, j), tint(s + 1, i)]), true, false);
+      }
+    }
+    // the basin: a wall down from the paving to a seat that runs all the way round under the water,
+    // then down again to a bottom of stone. All of it is solid, and none of it is ever seen.
+    const mid = pt(0, 0, W - DEEP);
+    hull.add(stone, () => {
+      for (let i = 0; i < M; i++) {
+        const j = (i + 1) % M;
+        const ring = (q: number, inset: number, y: number): V3 => pt(...pol(shore[q][0], shore[q][1] - inset), y);
+        face(stone.reset(), [ring(i, 0, W - SEAT), ring(j, 0, W - SEAT), ring(j, 0, T), ring(i, 0, T)], mid, WET, 0.5);
+        face(stone.reset(), [ring(i, 0.45, W - SEAT), ring(j, 0.45, W - SEAT), ring(j, 0, W - SEAT), ring(i, 0, W - SEAT)], up(mid), WET, 0.5);
+        face(stone.reset(), [ring(i, 0.52, W - DEEP), ring(j, 0.52, W - DEEP), ring(j, 0.45, W - SEAT), ring(i, 0.45, W - SEAT)], mid, WET, 0.5);
+        face(stone.reset(), [mid, ring(i, 0.52, W - DEEP), ring(j, 0.52, W - DEEP), mid], up(mid), WET, 0.5);
+      }
+    });
+    const sheet = new Builder();
+    for (let i = 0; i < M; i++) {
+      const j = (i + 1) % M;
+      // (it runs a hand's breadth in under the stones all round)
+      const ring = (q: number, k: number): V3 => pt(...pol(shore[q][0], (shore[q][1] + 0.04) * k), W);
+      [0, 0.5].forEach((k, s) => {
+        const [k1, e0, e1] = [k + 0.5, s * 0.5, s * 0.5 + 0.5];
+        if (s) sheet.reset().tri(ring(j, k), ring(i, k), ring(i, k1), [e0, 0], [e0, 0], [e1, 0]);
+        sheet.reset().tri(ring(j, k), ring(i, k1), ring(j, k1), [e0, 0], [e1, 0], [e1, 0]);
+      });
+    }
+    // (drawn from both sides, so that it does not matter which way round the edge was gone)
+    this.water = poolWater(shared, tex.waterNoise);
+    this.water.side = DoubleSide;
+    const pond = new Mesh(sheet.build(), this.water);
+    pond.frustumCulled = false;
+    root.add(pond);
+
+    /* ---- the stones round it ---- */
+
+    // along the brink, flat ones, a hand's breadth out of the water: all there is between a bather
+    // and the view, and what whoever sits there lays their arms on
+    [[-70, 0.3, 0.36, 0.33, 0.2], [-49, 0.3, 0.34, 0.32, -0.3], [-27, 0.29, 0.33, 0.3, 0.1], [-6, 0.28, 0.32, 0.3, -0.2], [14, 0.29, 0.31, 0.31, 0.3], [31, 0.3, 0.25, 0.3, -0.1]].forEach(([p, out, wide, deep, turn], i) => {
+      const [a, l] = pol(p, shore.reduce((best, s) => (Math.abs(s[0] - p) < Math.abs(best[0] - p) ? s : best))[1] + out);
+      const top = W + LIP + ((i * 5) % 3) * 0.004;
+      const [x, , z] = pt(a, l, 0);
+      hull.add(stone, () => stone.reset().translate(x, top - 0.5, z).rotateY(turnOf(p) + turn).scale(wide * 2, 1, deep * 2).prism(0.55, 0.5, 0.5, 7, { color: WET, colorTop: ROCK_A, capTop: true }), true, false);
+    });
+    // at the back, hewn blocks either side of the nook and one behind it, standing on the bottom
+    ([[-1.9, -1.07, 0.34, 1.0, 0], [-2.76, -1.93, 0.34, 1.02, 0.005], [-1.88, -1.05, -1.0, -0.34, 0.004], [-2.74, -1.91, -1.03, -0.34, -0.003], [-2.9, -2.2, -0.33, 0.33, 0.002]] as const).forEach(([a0, a1, l0, l1, dy]) => {
+      const [x, , z] = pt((a0 + a1) / 2, (l0 + l1) / 2, 0);
+      hull.add(stone, () => stone.reset().translate(x, W - DEEP - 0.05, z).rotateY(turnOf(0)).scale(l1 - l0, 1, a1 - a0).prism(0.735, 0.7071, DEEP + 0.05 + LIP + dy, 4, { twist: 0.5, color: WET, colorTop: [0.4, 0.43, 0.53], capTop: true }), true, false);
+    });
+    for (const [a, l, seed] of [[-2.52, 0.84, 61], [-2.5, -0.86, 62], [-2.7, 0.02, 63]]) snow.reset().translate(...pt(a, l, W + LIP + 0.012)).rotateY(seed).blob(0.19, { seed, jitter: 0.16, detail: 0, squash: [1.05, 0.24, 0.9], color: SNOW_LO, colorTop: SNOW, uvScale: 1.6 });
+    // and everywhere else boulders, sunk in the paving, snow on the side of each that is away from the steam
+    const boulder = (a: number, l: number, size: number, lift: number, squash: number, seed: number, p: number) => {
+      const [x, , z] = pt(a, l, 0);
+      hull.add(stone, () => stone.reset().translate(x, T + lift, z).rotateY(seed * 1.7).blob(size, { seed, jitter: 0.16, detail: 1, squash: [1.1, squash, 1], color: ROCK_A, colorTop: ROCK_B, uvScale: 1.3 }));
+      const [ox, oz] = dirOf(p);
+      snow.reset().translate(x + ox * size * 0.22, T + lift + size * squash * 0.74, z + oz * size * 0.22).rotateY(seed).blob(size * 0.6, { seed: seed + 50, jitter: 0.12, detail: 0, squash: [1.05, 0.3, 0.95], color: SNOW_LO, colorTop: SNOW, uvScale: 1.6 });
+    };
+    for (const [p, out, size, lift, squash, seed] of [[-143, 0.55, 0.42, 0.0, 0.7, 20], [-128, 0.42, 0.56, 0.08, 0.74, 11], [-106, 0.45, 0.62, 0.16, 0.8, 12], [-86, 0.4, 0.5, 0.05, 0.72, 13], [66, 0.5, 0.5, 0.06, 0.74, 15], [86, 0.45, 0.6, 0.14, 0.78, 16], [106, 0.42, 0.52, 0.05, 0.72, 17], [128, 0.4, 0.46, 0.02, 0.7, 18], [143, 0.55, 0.4, 0.0, 0.7, 19]]) {
+      const edge = shore.reduce((best, s) => (Math.abs(s[0] - p) < Math.abs(best[0] - p) ? s : best))[1];
+      boulder(...pol(p, edge + out), size, lift, squash, seed, p);
+    }
+
+    /* ---- where the water comes in: a box at the head of the pipe from the hill, a bamboo over a rock ---- */
+
+    // (the box stands hard by the boulders, so that the bamboo crosses rock and never the way round the pool)
+
+    const SRC: [number, number] = [1.38, 1.62];
+    // (it stands as high as the bamboo that lies on it)
+    boulder(SRC[0], SRC[1], 0.6, 0.39, 0.8, 31, 50);
+    const head = pt(1.0, 3.3, T);
+    hull.add(wood, () => wood.reset().translate(head[0], T, head[2]).rotateY(turnOf(0)).box(0.42, 1.04, 0.42, DARK, TIMBER, 1.5), false, true);
+    wood.reset().translate(head[0], T + 1.04, head[2]).rotateY(turnOf(0)).box(0.5, 0.04, 0.5, TIMBER, TIMBER_HI);
+    snow.reset().translate(head[0], T + 1.08, head[2]).rotateY(turnOf(0)).box(0.46, 0.1, 0.46, SNOW_LO, SNOW);
+    const p0 = pt(1.02, 3.11, T + 0.93);
+    const p1 = pt(1.45, 0.95, T + 0.79);
+    {
+      const [dx, dy, dz] = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
+      const len = Math.hypot(dx, dy, dz);
+      wood.reset().translate(...p0).rotateY(Math.atan2(dx, dz)).rotateX(Math.acos(dy / len)).prism(0.042, 0.04, len, 6, { color: BAMBOO, colorTop: [0.74, 0.78, 0.46], uRepeat: 1, vRepeat: 4, capTop: true });
+      // (its joints)
+      for (const k of [0.22, 0.5, 0.78]) wood.reset().translate(p0[0] + dx * k, p0[1] + dy * k, p0[2] + dz * k).rotateY(Math.atan2(dx, dz)).rotateX(Math.acos(dy / len)).prism(0.048, 0.048, 0.025, 6, { color: [0.42, 0.46, 0.26] });
+    }
+    this.inlet.set(...pt(1.46, 0.9, W));
+    this.pool.set(...pt(0, 0, W + 0.1));
+
+    /* ---- the stone lantern: a foot, a shaft, a table, a fire box open on four sides, a cap under snow ---- */
+
+    {
+      const [x, , z] = pt(1.75, 3.15, 0);
+      const s = (y: number) => stone.reset().translate(x, T + y, z).rotateY(turnOf(20));
+      hull.add(stone, () => {
+        s(0).prism(0.27, 0.22, 0.1, 6, { color: WALL_A, colorTop: WALL_B });
+        s(0.1).prism(0.11, 0.09, 0.43, 6, { color: WALL_A, colorTop: WALL_B });
+      }, false, true);
+      s(0.53).prism(0.19, 0.27, 0.07, 6, { color: WALL_A, colorTop: WALL_B, capTop: true });
+      for (const [cx, cz] of [[-0.14, -0.14], [0.14, -0.14], [-0.14, 0.14], [0.14, 0.14]]) s(0.6).translate(cx, 0, cz).box(0.05, 0.24, 0.05, WALL_A, WALL_B);
+      s(0.6).prism(0.055, 0.07, 0.025, 6, { color: [0.16, 0.14, 0.14], capTop: true });
+      s(0.84).prism(0.45, 0.07, 0.2, 6, { color: WALL_A, colorTop: WALL_B, capBottom: true });
+      s(1.04).prism(0.06, 0.035, 0.09, 6, { color: WALL_B, capTop: true });
+      snow.reset().translate(x, T + 0.9, z).rotateY(turnOf(20)).prism(0.42, 0.1, 0.17, 6, { color: SNOW_LO, colorTop: SNOW });
+      snow.reset().translate(x, T + 1.12, z).blob(0.06, { seed: 3, jitter: 0.1, detail: 0, squash: [1.2, 0.6, 1.2], color: SNOW });
+      this.lamp.set(x, T + 0.72, z);
+    }
+
+    /* ---- the screen along the road side: brushwood between posts, snow along its top ---- */
+
+    {
+      const from = STAIR[1] + 0.2;
+      const bays = 4;
+      const bay = (NN - from) / bays;
+      for (let i = 0; i <= bays; i++) put(wood, TE - 0.2, from + i * bay, T - 0.1).box(0.1, 1.55, 0.1, DARK, TIMBER);
+      for (let i = 0; i < bays; i++) {
+        const n = from + (i + 0.5) * bay;
+        hull.add(wood, () => put(wood, TE - 0.2, n, T + 0.06).box(0.05, 1.2, bay - 0.1, BRUSH, [0.44, 0.35, 0.26], 2.5), false, true);
+        for (const y of [0.22, 1.12]) put(wood, TE - 0.255, n, T + y).box(0.05, 0.06, bay - 0.1, DARK, TIMBER);
+        put(snow, TE - 0.2, n, T + 1.26).box(0.15, 0.09, bay - 0.14, SNOW_LO, SNOW);
+      }
+    }
+    // snow heaped along the two edges nobody looks out over
+    put(snow, TW + 0.14, (NS + NN) / 2 - 0.9, T).box(0.36, 0.13, NN - NS - 2.2, SNOW_LO, SNOW);
+    put(snow, (TW + TE) / 2, NS + 0.14, T).box(TE - TW - 0.1, 0.115, 0.36, SNOW_LO, SNOW);
+
+    /* ---- the hut: a board floor, three walls, a doorway toward the pool, a roof that falls to the back ---- */
+
+    hull.add(wood, () => put(wood, HT, HN, T).box(3.9, 0.12, 2.3, DARK, TIMBER, 1), true, false);
+    for (const dt of [-1.95, 1.95]) {
+      put(wood, HT + dt, HN + 1.15, T).box(0.11, 2.1, 0.11, DARK, TIMBER);
+      put(wood, HT + dt, HN - 1.15, T).box(0.11, 1.8, 0.11, DARK, TIMBER);
+      hull.add(wood, () => put(wood, HT + dt, HN, T).box(0.05, 1.8, 2.2, DARK, TIMBER, 1.2), false, true);
+      // (toward the pool it is boarded to the waist either side of the doorway, and open above)
+      hull.add(wood, () => put(wood, HT + dt * 0.69, HN + 1.15, T).box(1.1, 0.95, 0.05, DARK, TIMBER, 1.2), false, true);
+      put(wood, HT + dt * 0.375, HN + 1.15, T).box(0.1, 2.08, 0.1, DARK, TIMBER);
+    }
+    hull.add(wood, () => put(wood, HT, HN - 1.15, T).box(3.8, 1.8, 0.05, DARK, TIMBER, 1.2), false, true);
+    put(wood, HT, HN + 1.15, T + 1.93).box(4.0, 0.1, 0.1, DARK, TIMBER);
+    put(wood, HT, HN - 1.15, T + 1.74).box(4.0, 0.08, 0.1, DARK, TIMBER);
+    put(wood, HT, HN + 0.2, T + 1.96).rotateX(-0.115).box(4.5, 0.06, 3.5, [0.2, 0.17, 0.17], [0.3, 0.26, 0.25]);
+    put(snow, HT, HN + 0.2, T + 1.96).rotateX(-0.115).translate(0, 0.06, -0.04).box(4.4, 0.17, 3.36, SNOW_LO, SNOW);
+    // inside: a bench along the back, a shelf over it with three baskets, pegs and somebody's towel
+    hull.add(wood, () => put(wood, HT - 0.4, HN - 0.85, T + 0.48).box(2.6, 0.05, 0.38, TIMBER, TIMBER_HI, 1), true, false);
+    for (const dt of [-1.1, 1.1]) put(wood, HT - 0.4 + dt, HN - 0.85, T + 0.12).box(0.06, 0.36, 0.34, DARK, TIMBER);
+    put(wood, HT, HN - 0.97, T + 1.3).box(3.6, 0.04, 0.32, TIMBER, TIMBER_HI, 1);
+    for (const dt of [-1.15, 0, 1.15]) {
+      put(wood, HT + dt, HN - 0.97, T + 1.34).scale(0.46, 1, 0.3).prism(0.6, 0.7071, 0.11, 4, { twist: 0.5, color: [0.46, 0.36, 0.22], colorTop: [0.8, 0.66, 0.42], uRepeat: 6, vRepeat: 2 });
+      put(wood, HT + dt, HN - 0.97, T + 1.345).box(0.36, 0.012, 0.22, [0.3, 0.24, 0.16]);
+      this.baskets.push(rc(HT + dt, HN - 0.97, T + 1.357));
+    }
+    for (const dn of [-0.45, 0.05, 0.55]) put(wood, HT + 1.89, HN + dn, T + 1.5).box(0.09, 0.03, 0.03, DARK);
+    put(bits, HT + 1.85, HN + 0.05, T + 0.98).box(0.02, 0.53, 0.26, [0.82, 0.8, 0.74], CREAM);
+    // the curtain in the doorway: three short lengths of blue cloth on a rod, a pale band along their hems
+    put(wood, HT, HN + 1.2, T + 1.9).box(1.42, 0.03, 0.03, DARK);
+    for (let i = -1; i <= 1; i++) {
+      const cloth = () => put(bits, HT + i * 0.45, HN + 1.2, T + 1.9).rotateX(i * 0.05);
+      cloth().translate(0, -0.54, 0).box(0.43, 0.54, 0.012, [INDIGO[0] * 0.8, INDIGO[1] * 0.8, INDIGO[2] * 0.8], INDIGO);
+      cloth().translate(0, -0.47, 0.008).box(0.43, 0.05, 0.004, CREAM);
+    }
+    // a paper lantern hung under the eave, beside the doorway
+    {
+      const [lt, ln] = [HT + 1.35, HN + 1.62];
+      put(bits, lt, ln, T + 1.88).box(0.012, 0.25, 0.012, [0.1, 0.1, 0.12]);
+      put(bits, lt, ln, T + 1.56).prism(0.085, 0.13, 0.15, 8, { color: [PAPER[0] * 0.8, PAPER[1] * 0.75, PAPER[2] * 0.7], colorTop: PAPER });
+      put(bits, lt, ln, T + 1.71).prism(0.13, 0.085, 0.15, 8, { color: PAPER, colorTop: [PAPER[0] * 0.85, PAPER[1] * 0.8, PAPER[2] * 0.75] });
+      put(bits, lt, ln, T + 1.535).prism(0.09, 0.09, 0.025, 8, { color: [0.1, 0.09, 0.1], capBottom: true });
+      put(bits, lt, ln, T + 1.86).prism(0.09, 0.09, 0.025, 8, { color: [0.1, 0.09, 0.1], capTop: true });
+      this.paper.set(...rc(lt, ln, T + 1.71));
+    }
+
+    /* ---- the washing place: a slab, a stool, a bucket and ladle, a spout running into a trough ---- */
+
+    {
+      const [st, sn, sy] = [32.6, 135.0, T + 0.1];
+      hull.add(stone, () => put(stone, st, sn, T).box(2.0, 0.1, 1.6, WET, ROCK_A, 0.6), true, false);
+      put(wood, st - 0.4, sn - 0.7, sy).box(0.1, 0.95, 0.1, DARK, TIMBER);
+      put(wood, st - 0.4, sn - 0.66, sy + 0.8).rotateX(Math.PI / 2 + 0.17).prism(0.03, 0.03, 0.44, 6, { color: BAMBOO, colorTop: [0.74, 0.78, 0.46], capTop: true });
+      hull.add(stone, () => put(stone, st - 0.4, sn - 0.14, sy).prism(0.25, 0.3, 0.3, 7, { color: ROCK_A, colorTop: ROCK_B }), false, true);
+      put(bits, st - 0.4, sn - 0.14, sy + 0.27).prism(0.27, 0.27, 0.004, 7, { color: [0.3, 0.62, 0.62], capTop: true });
+      this.trough.set(...rc(st - 0.4, sn - 0.23, sy + 0.27));
+      // the stool
+      put(wood, st + 0.45, sn + 0.3, sy + 0.2).box(0.34, 0.04, 0.24, TIMBER, TIMBER_HI);
+      for (const dt of [-0.14, 0.14]) put(wood, st + 0.45 + dt, sn + 0.3, sy).box(0.03, 0.2, 0.22, DARK, TIMBER);
+      // the bucket: staves and two hoops, water in it, the ladle's cup inside and its handle on the rim
+      const [bt, bn] = [st + 0.02, sn + 0.42];
+      put(wood, bt, bn, sy).prism(0.14, 0.17, 0.25, 8, { color: DARK, colorTop: TIMBER_HI, uRepeat: 8, capBottom: true });
+      for (const [y, r0] of [[0.05, 0.151], [0.18, 0.166]]) put(wood, bt, bn, sy + y).prism(r0, r0 + 0.004, 0.022, 8, { color: [0.16, 0.14, 0.14] });
+      put(bits, bt, bn, sy + 0.19).prism(0.155, 0.155, 0.004, 8, { color: [0.3, 0.62, 0.62], capTop: true });
+      put(wood, bt, bn, sy + 0.252).rotateY(0.7).translate(0, 0, 0.21).box(0.022, 0.018, 0.5, TIMBER, TIMBER_HI);
+      put(wood, bt, bn, sy + 0.2).rotateY(0.7).translate(0, 0, -0.04).prism(0.045, 0.05, 0.07, 6, { color: TIMBER, colorTop: TIMBER_HI, capBottom: true });
+    }
+
+    /* ---- the water that runs: off the end of the bamboo into the pool, and from the spout into the trough ---- */
+
+    const falls = new Builder();
+    const fall = (top: V3, foot: number, wide: number) => {
+      for (const turn of [turnOf(0), turnOf(90)]) falls.reset().translate(top[0], foot, top[2]).rotateY(turn).quad([-wide, 0, 0], [wide, 0, 0], [wide * 0.6, top[1] - foot, 0], [-wide * 0.6, top[1] - foot, 0], [0, 0, 1, (top[1] - foot) * 1.4]);
+    };
+    fall(pt(1.46, 0.92, T + 0.78), W - 0.02, 0.05);
+    fall(rc(32.2, 134.3 + 0.44 + 0.03, T + 0.1 + 0.72), T + 0.37, 0.025);
+    const run = new Mesh(falls.build(), psxMaterial(shared, { map: tex.waterNoise, lit: false, twoSided: true, tint: [0.7, 0.95, 1.0], uv: [1, 1, 0, 1.7] }));
+    run.frustumCulled = false;
+    root.add(run);
+
+    /* ---- light, steam, and what moves ---- */
+
+    this.lights.push({ pos: [this.lamp.x, this.lamp.y, this.lamp.z], color: [2.0, 1.2, 0.52], range: 8 }, { pos: [this.paper.x, this.paper.y - 0.1, this.paper.z], color: [1.9, 1.15, 0.55], range: 9 });
+    this.glow = [glows.add(this.lamp.x, this.lamp.y, this.lamp.z, 0.4, [0, 0, 0]), glows.add(this.paper.x, this.paper.y, this.paper.z, 0.46, [0, 0, 0])];
+    this.flames = new FlameBatch(shared, tex.waterNoise, 2);
+    this.flame = this.flames.add(this.lamp.x, this.lamp.y - 0.1, this.lamp.z, 0.12, 0.2, 0);
+    this.steam = new Particles(shared, 72, 'alpha', 72, 1);
+    root.add(this.flames.mesh, this.steam.points);
+  }
+
+  private ripple(x: number, z: number, strength: number) {
+    const list = this.water.uniforms.uRing.value as Vector4[];
+    list[this.ring++ % list.length].set(x, z, this.c.engine.time, strength);
+  }
+
+  /* ---- every frame ---- */
+
+  /** Every frame, whether anybody is out there or not. `shown` is whether any of it is being drawn. */
+  update(dt: number, time: number, shown: boolean) {
+    const c = this.c;
+    const e = c.engine;
+    const g = c.glows;
+    const on = shown ? 1 : 0;
+    const f = 0.82 + 0.18 * Math.sin(time * 9 + 1) * Math.sin(time * 5.3);
+    g.setColor(this.glow[0], 1.3 * f * on, 0.8 * f * on, 0.36 * f * on);
+    g.setColor(this.glow[1], 1.2 * on, 0.74 * on, 0.36 * on);
+    this.flames.setPower(this.flame, on * (0.85 + 0.15 * f));
+    if (!shown) return;
+    const cam = e.camera.position;
+    const far = Math.hypot(cam.x - this.inlet.x, cam.z - this.inlet.z);
+    // The two lanterns are all the light there is here. The lamps at the bend are out of sight and
+    // out of reach from the bath, so while somebody is near it two of the world's moving lights are
+    // the bath's (the level sets its own again every frame, before this).
+    if (far < 70) {
+      pointLight(e.shared, 1, this.lamp.x, this.lamp.y, this.lamp.z, 8.5, 1.7 * f, 1.0 * f, 0.44 * f);
+      pointLight(e.shared, 3, this.paper.x, this.paper.y - 0.2, this.paper.z, 12.5, 2.0, 1.2, 0.56);
+    }
+    (this.water.uniforms.uLamp.value as Vector4).set(this.lamp.x, this.lamp.y, this.lamp.z, f);
+    const r = this.r;
+    if (dt > 0 && far < 260) {
+      // steam off the pool, a wisp where the water comes in and another over the trough (it shows from
+      // the lay-by, as the lanterns do)
+      if (r() < dt * 10) {
+        const [x, y, z] = pt(...pol(r() * 360, Math.sqrt(r()) * 1.6), this.level.w + 0.05);
+        this.steam.spawn({ x, y, z, vx: 0.1, vy: 0.3 + r() * 0.3, vz: 0.04, life: 3.2 + r() * 2, size: 0.42, grow: 4.5, color: [0.82, 0.88, 0.96], fade: [0.5, 0.56, 0.68], alpha: 0.3, drag: 0.35, wander: 0.22 });
+      }
+      if (r() < dt * 1.6) {
+        const p = r() < 0.7 ? this.inlet : this.trough;
+        this.steam.spawn({ x: p.x, y: p.y + 0.05, z: p.z, vx: 0.08, vy: 0.4, vz: 0.03, life: 1.6 + r(), size: 0.16, grow: 4, color: [0.84, 0.9, 0.98], fade: [0.5, 0.56, 0.68], alpha: 0.32, drag: 0.5, wander: 0.2 });
+      }
+    }
+    if (dt > 0 && far < 60) {
+      // rings on it: where the water comes in, and a bubble now and then
+      if ((this.drip -= dt) <= 0) {
+        this.drip = 0.55;
+        this.ripple(this.inlet.x, this.inlet.z, 0.7);
+      }
+      if ((this.bubble -= dt) <= 0) {
+        this.bubble = 1.2 + r() * 2.2;
+        const [x, , z] = pt(...pol(r() * 360, r() * 1.3), 0);
+        this.ripple(x, z, 0.5);
+        if (far < 14) e.audio.tone({ f: [380 + r() * 300, 700 + r() * 400], dur: 0.05, gain: 0.02 * (1 - far / 14), send: 0.2 });
+      }
+      // the water running in
+      if (far < 12 && (this.trickle -= dt) <= 0) {
+        this.trickle = 0.1 + r() * 0.05;
+        e.audio.noise({ dur: 0.16, gain: 0.018 * (1 - far / 12), type: 'bandpass', f: 2200 + r() * 1800, q: 2.4 });
+      }
+    }
+    this.steam.update(dt, time);
+  }
+}

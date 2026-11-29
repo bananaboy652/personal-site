@@ -25,7 +25,8 @@ import type { Surface } from '../../engine/surface';
 import type { Textures } from '../../engine/textures';
 import { type Airfield, STRIP, buildAirfield, buildSock } from './airfield';
 import type { Drive } from './drive';
-import { type Spring, type Wreck, buildSpring, buildWreck } from './finds';
+import { Bath, bathNook } from './bath';
+import { type Wreck, buildWreck } from './finds';
 import type { Truck } from './props';
 import { type Ground, Hull, LOOP_GATE_AZ, type P3, ROAD, ROAD_W, across, banks, benchPath, descentPath, inGap, loopPath, loopWorks, nearest, poles, ribbon } from './road';
 import { Run } from './run';
@@ -110,7 +111,7 @@ export class Afield {
   private town: Town;
   private airfield: Airfield;
   private sock: Mesh;
-  private spring: Spring;
+  private bath: Bath;
   private wreck: Wreck;
   private train: Train;
   private lamps: Lamp[] = [];
@@ -123,7 +124,6 @@ export class Afield {
   private hearth = 0;
   private hearthK = 0;
   private blinker = 0;
-  private poolGlow = 0;
   private lanterns: { id: number; x: number; y: number; z: number; vy: number; seed: number; t: number }[] = [];
   private lanternT = -1;
   private manifest = 0;
@@ -132,7 +132,6 @@ export class Afield {
   private rush = 0;
   private clack = 0;
   private whistled = false;
-  private bubble = 0;
   /** what has been done here on earlier visits (see `kept`) */
   private memory = kept();
   /** how far along the road each of its points is */
@@ -155,7 +154,6 @@ export class Afield {
     const bits = new Builder();
     const lit = new Builder();
     const dark = [new Builder(), new Builder(), new Builder()];
-    const water = new Builder();
     // (never drawn: see Kit.ghost)
     const ghost = new Builder();
     // (never drawn either: what stops somebody at the shrine's rails and posts. See ShrineKit.fence.)
@@ -253,7 +251,9 @@ export class Afield {
     bench = bench.filter((p, i) => i < 4 || nearest(road, p.x, p.z).d > 3.0);
     this.benchWay = bench;
     hull.add(roadB, () => ribbon(roadB, bench, ROAD_W, ROAD));
-    hull.add(snowB, () => banks(snowB, bench, ROAD_W, BANK, floor, 3.2, windrow(bench, () => road)), true, false);
+    // (no ridge where the bath's nook opens off it: see bath.ts)
+    const rowed = windrow(bench, () => road);
+    hull.add(snowB, () => banks(snowB, bench, ROAD_W, BANK, floor, 3.2, (p) => rowed(p) * bathNook(p.x, p.z)), true, false);
     poles(bits, bench, ROAD_W, 15);
 
     /* ---- the tunnel: far enough in to be in the gate's light, and no further ---- */
@@ -303,10 +303,8 @@ export class Afield {
 
     /* ---- off the road ---- */
 
-    const spring = (this.spring = buildSpring(kit, water));
-    lights.push(spring.light);
-    this.lamp(spring.lamp, [1.4, 0.85, 0.38], 0.8, 0.25);
-    this.poolGlow = glows.add(spring.pool.x, spring.pool.y + 0.5, spring.pool.z, 3.6, [0, 0, 0]);
+    this.bath = new Bath({ engine, root, tex, glows, drive: c.drive, bench }, kit);
+    lights.push(...this.bath.lights);
     this.wreck = buildWreck(kit);
     this.blinker = glows.add(this.wreck.blinker.x, this.wreck.blinker.y, this.wreck.blinker.z, 0.75, [0, 0, 0]);
     // (The shrine stands on the land as it is drawn, steep or not: its stair goes up the face of the cutting.)
@@ -348,7 +346,6 @@ export class Afield {
       this.darkMats.push(mat);
       this.windows.push(town.addresses[i].windows.map((w) => glows.add(w.x, w.y, w.z, 1.5, [0, 0, 0])));
     });
-    add(water, psxMaterial(shared, { map: tex.white, lit: false, tint: [0.16, 0.5, 0.52] }));
     ground.add(new Mesh(ghost.build()), { wall: false });
     ground.add(new Mesh(fence.build()), { floor: false });
     // the windsock, on its own so that it can stream and snap; and the plane, on the strip (which is solid by now)
@@ -501,19 +498,7 @@ export class Afield {
     });
     this.interactables.push(
       { id: 'depot', label: 'The depot', center: v3(town.depot), radius: 1.4, walkOnly: true, marker: false, onClick: () => this.depot() },
-      { id: 'spring', label: 'Get in', center: v3(this.spring.pool, 0.2), radius: 2.1, reach: 6.5, walkOnly: true, marker: false, onClick: () => this.soak() },
-      {
-        id: 'bather',
-        label: 'Say hello',
-        center: v3(this.spring.bather),
-        radius: 0.55,
-        walkOnly: true,
-        marker: false,
-        onClick: () => {
-          hello(220);
-          this.say(['"I am mostly slush by now."', '"Worth it."']);
-        },
-      },
+      ...this.bath.interactables,
       { id: 'wreck', label: () => (this.old ? 'The old truck' : 'Look in the cab'), center: v3(this.wreck.cab), radius: 1.0, reach: 6, walkOnly: true, marker: false, onClick: () => this.search() },
       { id: 'notice', label: 'Read the notice', center: v3(this.shrine.notice), radius: 0.6, walkOnly: true, marker: false, onClick: () => this.readNotice() },
       { id: 'bell', label: 'Ring the bell', center: v3(this.shrine.bell), radius: 0.45, walkOnly: true, marker: false, onClick: () => this.ring() },
@@ -615,13 +600,6 @@ export class Afield {
     if (this.run.state !== 'done') e.hud.toast('The round is done', 6);
     [0, 2, 7, 9, 14, 12, 19].forEach((s, k) => a.chime(s, { at: 1.6 + k * 0.42, gain: 0.08, decay: 4.5 }));
     a.tone({ f: [a.hz(-12), a.hz(0)], dur: 3.2, type: 'sine', gain: 0.07, attack: 1.4, at: 1.2, send: 0.9 });
-  }
-
-  private soak() {
-    const a = this.c.engine.audio;
-    a.noise({ dur: 0.5, gain: 0.08, type: 'lowpass', f: [900, 300], attack: 0.05 });
-    for (let k = 0; k < 4; k++) a.tone({ f: [500 + k * 130, 900 + k * 160], dur: 0.05, gain: 0.03, at: 0.1 + k * 0.09 });
-    this.say(['"Not you," says the bather.', '"You would melt."']);
   }
 
   private search() {
@@ -779,7 +757,6 @@ export class Afield {
       g.setColor(this.plough.beacon, 0, 0, 0);
     }
     const cam = c.engine.camera.position;
-    const a = c.engine.audio;
 
     for (const l of this.lamps) {
       const f = on * (l.flame ? 1 - l.flame + l.flame * (0.6 + 0.4 * Math.sin(time * 9 + l.id) * Math.sin(time * 5.3 + l.id * 2)) : 1);
@@ -800,22 +777,7 @@ export class Afield {
     // the wreck's one indicator, in time with nothing
     const bl = on * (Math.floor(time / 0.61) % 2 ? 0.55 : 0.03);
     g.setColor(this.blinker, 1.5 * bl, 0.7 * bl, 0.14 * bl);
-    const pk = on * (0.8 + 0.2 * Math.sin(time * 1.3));
-    g.setColor(this.poolGlow, 0.1 * pk, 0.42 * pk, 0.4 * pk);
-
-    // steam off the spring, and the odd bubble, for anybody near enough to see it
-    const sp = this.spring.pool;
-    const sd = Math.hypot(cam.x - sp.x, cam.z - sp.z);
-    if (shown && sd < 90 && dt > 0) {
-      if (c.rand() < dt * 5) {
-        c.puffs.spawn({ x: sp.x + (c.rand() - 0.5) * 4, y: sp.y + 0.1, z: sp.z + (c.rand() - 0.5) * 4, vx: 0.12, vy: 0.5 + c.rand() * 0.4, vz: 0.05, life: 3 + c.rand() * 1.6, size: 0.4, grow: 5, color: [0.8, 0.86, 0.95], fade: [0.5, 0.56, 0.66], alpha: 0.17, drag: 0.3, wander: 0.25 });
-      }
-      this.bubble -= dt;
-      if (sd < 14 && this.bubble <= 0) {
-        this.bubble = 0.3 + c.rand() * 1.4;
-        a.tone({ f: [380 + c.rand() * 300, 700 + c.rand() * 400], dur: 0.05, gain: 0.02 * (1 - sd / 14), send: 0.2 });
-      }
-    }
+    this.bath.update(dt, time, shown);
 
     // the windsock streams downwind and never hangs still; smoke goes the same way from the hut's stove
     const af = this.airfield;
