@@ -21,13 +21,19 @@
 //     view. The water comes in down a bamboo pipe over a rock;
 //   - a stone lantern by the pool, and a brushwood screen along the road side.
 //
+// Somebody who gets in sits in the nook on the hut's side, arms out along the
+// stones, and looks down the valley. If Will rode here in the back of the
+// truck he is in the water too, on the brink across from them.
+//
 // Everything here is only drawn for somebody walking about (see afield.ts).
-import { DoubleSide, type Group, Mesh, type ShaderMaterial, Vector3, Vector4 } from 'three';
+import { DoubleSide, type Group, Mesh, type PerspectiveCamera, type ShaderMaterial, Vector3, Vector4 } from 'three';
+import { OUTFIT } from '../../cast/outfit';
 import { pointLight } from '../../engine/atmos';
 import { type BakedLight, Builder, type V3 } from '../../engine/builder';
 import type { Engine, Interactable } from '../../engine/engine';
 import { FlameBatch, type GlowBatch, Particles } from '../../engine/fx';
-import { type RGB, clamp, lerp, rad, rng, smooth } from '../../engine/math';
+import { type RGB, clamp, hex, lerp, rad, rng, smooth } from '../../engine/math';
+import type { Player, Vehicle } from '../../engine/player';
 import { type Uniforms, customMaterial, psxMaterial } from '../../engine/shaders';
 import type { Textures } from '../../engine/textures';
 import type { Drive } from './drive';
@@ -100,8 +106,12 @@ const dirOf = (deg: number): [number, number] => {
   const dn = a * CB - l * SB;
   return [dt * D[0] + dn * N[0], dt * D[1] + dn * N[1]];
 };
-/** The turn (rotateY) that points something's own +Z that way. */
+/** The turn (rotateY) that points something's own +Z that way, and a walker's yaw for facing it. */
 const turnOf = (deg: number) => Math.atan2(...dirOf(deg));
+const yawOf = (deg: number) => {
+  const [dx, dz] = dirOf(deg);
+  return (Math.atan2(dx, -dz) * 180) / Math.PI;
+};
 /** Stand a builder at a place in road coordinates, its +Z toward the valley (so a box is `w` across the
  *  road's way, `d` along it). */
 const put = (b: Builder, t: number, n: number, y: number) => {
@@ -273,6 +283,20 @@ export class Bath {
   private trough = new Vector3();
   /** where a top can be left folded: the three baskets on the hut's shelf */
   private baskets: V3[] = [];
+  /** the visitor's own arms as they see them, sat in the water (see `elbow`): a forearm and a paw for each side */
+  private fore: Mesh[] = [];
+  private fur: ShaderMaterial;
+  /** what has been left folded in the baskets */
+  private clothes: Mesh;
+  /** who is in the water */
+  private you = false;
+  private will = false;
+  private since = 0;
+  /** what happens when the picture has gone dark, and how long until it has */
+  private then: (() => void) | null = null;
+  private wait = 0;
+  private said = -1;
+  private tmp = new Vector3();
   private ring = 0;
   private drip = 0;
   private bubble = 0;
@@ -590,6 +614,167 @@ export class Bath {
     this.flame = this.flames.add(this.lamp.x, this.lamp.y - 0.1, this.lamp.z, 0.12, 0.2, 0);
     this.steam = new Particles(shared, 72, 'alpha', 72, 1);
     root.add(this.flames.mesh, this.steam.points);
+
+    // the visitor's own arms (see `elbow`): for each side a forearm, fuller toward the wrist as fur is, an
+    // elbow on the near end of it, and on the far end a paw flat on the stone: a pad, three toes, a thumb
+    this.fur = psxMaterial(shared, { map: tex.white, vertexColors: true });
+    const pad = (b: Builder, x: number, y: number, z: number, size: number, squash: V3, seed: number) => b.reset().translate(x, y, z).blob(size, { seed, jitter: 0.04, detail: size > 0.05 ? 1 : 0, squash, color: [0.8, 0.8, 0.8], colorTop: [1.05, 1.05, 1.05], uvScale: 1 });
+    for (const side of [-1, 1]) {
+      const b = new Builder();
+      b.reset().rotateX(Math.PI / 2).prism(0.05, 0.064, 0.5, 7, { color: [0.7, 0.7, 0.7], colorTop: [1, 1, 1], smooth: true });
+      pad(b, 0, 0, 0, 0.062, [1, 0.95, 1], 3);
+      pad(b, 0, -0.014, 0.6, 0.082, [0.92, 0.5, 1.15], 5);
+      for (let i = -1; i <= 1; i++) pad(b, i * 0.046, -0.032, 0.705 - Math.abs(i) * 0.012, 0.03, [0.9, 0.75, 1.2], 7 + i);
+      pad(b, side * 0.08, -0.032, 0.61, 0.03, [0.9, 0.75, 1.1], 9);
+      const m = new Mesh(b.build(), this.fur);
+      m.frustumCulled = false;
+      m.visible = false;
+      root.add(m);
+      this.fore.push(m);
+    }
+    this.clothes = new Mesh(new Builder().build(), psxMaterial(shared, { map: tex.white, vertexColors: true, baked: true }));
+    this.clothes.frustumCulled = false;
+    this.clothes.visible = false;
+    root.add(this.clothes);
+
+    this.interactables.push({
+      id: 'bath',
+      label: () => (this.you ? 'Get out' : 'Get in'),
+      center: this.pool.clone(),
+      radius: 1.5,
+      reach: 5.5,
+      walkOnly: true,
+      marker: false,
+      hidden: () => !!this.then,
+      onClick: () => (this.you ? engine.rise() : this.getIn()),
+    });
+  }
+
+  /** Where each of the visitor's elbows lies, sat in the nook: on the corner of the stone beside them.
+   *
+   *  Their arms are not where a body's would be. Arms laid out to either side are behind the edge of
+   *  what an eye takes in, so, as in any view out of somebody's own eyes, they are drawn where they can
+   *  be seen: the forearms lie forward along the stones to either side and come into the foot of the
+   *  picture from its corners, splayed as far as the frame is wide. Only the forearms are drawn: what
+   *  joins an elbow to a shoulder is nearer the eye than anything can be drawn. */
+  private elbow(side: number): Vector3 {
+    return this.tmp.set(...pt(-1.82, side * 0.37, this.level.w + LIP + 0.056));
+  }
+
+  /* ---- getting in and out ---- */
+
+  /** Is the truck stood near, with Will in the back of it? */
+  private get brought() {
+    const v = this.c.drive.vehicle;
+    const p = this.pool;
+    return !!this.c.engine.people.will && !v.occupied && Math.abs(v.speed) < 0.6 && Math.hypot(v.x - p.x, v.z - p.z) < 34 && Math.abs(v.y - p.y) < 8;
+  }
+
+  /** Do something once the picture has gone dark (people change, and are then somewhere else). */
+  private after(seconds: number, then: () => void) {
+    void this.c.engine.fadeTo(1, seconds * 0.85);
+    this.wait = seconds;
+    this.then = then;
+  }
+
+  private getIn() {
+    const e = this.c.engine;
+    if (this.you || this.then || e.down || e.carried || e.explore.vehicle) return;
+    // (off with the top, out of sight)
+    e.audio.noise({ dur: 0.22, gain: 0.05, type: 'bandpass', f: [1800, 900], q: 0.8 });
+    this.after(0.3, () => this.enter());
+  }
+
+  private enter() {
+    const e = this.c.engine;
+    const w = this.level.w;
+    const [x, , z] = pt(-1.9, 0, 0);
+    e.player.place(x, w - SEAT, z, yawOf(0));
+    e.sit([x, w - SEAT, z], yawOf(0), -7);
+    void e.fadeTo(0, 0.7);
+    if (!e.seated) return;
+    this.you = true;
+    this.since = 0;
+    this.aim(true);
+    const [fx, , fz] = pt(-2.0, 0, 0);
+    e.people.bath = { at: [fx, w - SEAT, fz], yaw: yawOf(0), ledge: SEAT + LIP };
+    // the arms are the colour of whoever the visitor is
+    const palette = new Map(e.people.you.look.palette ?? []);
+    const fur = hex(palette.get('fur') ?? palette.get('skin') ?? '#c9a27a');
+    (this.fur.uniforms.uTint.value as Vector3).set(fur[0], fur[1], fur[2]).multiplyScalar(1.3);
+    // Will, if he rode down in the back of the truck: on the brink across the water, a little to the left of the view
+    if (!this.will && this.brought) {
+      const [a, l] = pol(-27, 1.55);
+      const [wx, , wz] = pt(a, l, 0);
+      e.people.will?.stay({ at: [wx, w - SEAT, wz], yaw: yawOf((Math.atan2(-l, -1.9 - a) * 180) / Math.PI), pose: 'soak', ledge: SEAT + LIP, bare: true, topic: 'soak' });
+      this.will = true;
+      this.said = 2.2;
+      this.ripple(wx, wz, 1);
+    }
+    this.fold();
+    // into the water
+    const a = e.audio;
+    a.noise({ dur: 0.6, gain: 0.09, type: 'lowpass', f: [900, 300], attack: 0.05 });
+    for (let k = 0; k < 4; k++) a.tone({ f: [500 + k * 130, 900 + k * 160], dur: 0.05, gain: 0.03, at: 0.15 + k * 0.09 });
+    this.ripple(x, z, 1);
+  }
+
+  /** Where the prompt is. From outside it is the pool. From in it, it is the water just in front of
+   *  whoever sits there: looked down at, E gets them out; looked up from, the view is left clear. */
+  private aim(inWater: boolean) {
+    const it = this.interactables[0];
+    if (inWater) (it.center as Vector3).set(...pt(-0.95, 0, this.level.w));
+    else (it.center as Vector3).copy(this.pool);
+    it.radius = inWater ? 0.3 : 1.5;
+  }
+
+  /** Up and out: dressed again, and stood on the terrace behind where they sat. */
+  private leave() {
+    const e = this.c.engine;
+    this.you = false;
+    this.aim(false);
+    e.people.bath = null;
+    e.people.you.bare = false;
+    for (const m of this.fore) m.visible = false;
+    this.fold();
+    if (e.seated) e.rise();
+    e.audio.noise({ dur: 0.45, gain: 0.07, type: 'lowpass', f: [500, 1100], attack: 0.04 });
+    for (let k = 0; k < 3; k++) e.audio.tone({ f: [900 - k * 90, 1300 - k * 60], dur: 0.04, gain: 0.02, at: 0.3 + k * 0.16 });
+    if (e.explore.vehicle) return;
+    e.setFade(1);
+    void e.fadeTo(0, 0.6);
+    const [x, , z] = pt(-3.6, 0, 0);
+    Object.assign(e.player, { x, y: this.level.t, z, vx: 0, vy: 0, vz: 0 });
+  }
+
+  /** Will goes back to the truck (he is simply there: `blink` darkens the picture for the moment of it). */
+  private home(blink: boolean) {
+    const e = this.c.engine;
+    this.will = false;
+    this.said = -1;
+    e.people.will?.stay(null);
+    this.fold();
+    if (!blink) return;
+    e.setFade(1);
+    void e.fadeTo(0, 0.5);
+  }
+
+  /** What is left in the baskets: a top, folded, for each of them that is in the water. */
+  private fold() {
+    const b = new Builder();
+    const pile = (at0: V3, cloth: RGB, mark: RGB | null) => {
+      const lo: RGB = [cloth[0] * 0.75, cloth[1] * 0.75, cloth[2] * 0.75];
+      b.reset().translate(...at0).rotateY(YAW_N).box(0.32, 0.07, 0.2, lo, cloth);
+      b.reset().translate(at0[0], at0[1] + 0.07, at0[2]).rotateY(YAW_N + 0.08).box(0.3, 0.06, 0.19, lo, cloth);
+      if (mark) b.reset().translate(at0[0], at0[1] + 0.131, at0[2]).rotateY(YAW_N + 0.08).box(0.07, 0.004, 0.07, mark);
+    };
+    const people = this.c.engine.people;
+    if (this.you) pile(this.baskets[0], hex(new Map(people.you.look.palette ?? []).get('hoodie') ?? '#5f9d62'), null);
+    if (this.will) pile(this.baskets[2], hex(OUTFIT.tee), hex(OUTFIT.mark));
+    b.bake(this.lights);
+    this.clothes.geometry.dispose();
+    this.clothes.geometry = b.build();
+    this.clothes.visible = this.you || this.will;
   }
 
   private ripple(x: number, z: number, strength: number) {
@@ -598,6 +783,30 @@ export class Bath {
   }
 
   /* ---- every frame ---- */
+
+  /** While somebody is walking or driving about. */
+  tick(dt: number, pl: Player, v: Vehicle | null) {
+    const e = this.c.engine;
+    if (this.then && (this.wait -= dt) <= 0) {
+      const then = this.then;
+      this.then = null;
+      then();
+    }
+    // any wish to move gets them up (the engine sees to that): out they come
+    if (this.you) {
+      this.since += dt;
+      if (!e.seated || v) this.leave();
+    }
+    if (this.will) {
+      // he has something to say once he is settled; and he is back in the truck when it is wanted, or
+      // when whoever brought him has gone off without him
+      if (this.said > 0 && (this.said -= dt) <= 0 && !e.talk.open) e.people.will?.remark('soakin');
+      const p = this.pool;
+      const t = this.c.drive.vehicle;
+      if (t.occupied || Math.abs(t.speed) > 1) this.home(t.occupied);
+      else if (!this.you && Math.hypot(pl.x - p.x, pl.z - p.z) > 46) this.home(false);
+    }
+  }
 
   /** Every frame, whether anybody is out there or not. `shown` is whether any of it is being drawn. */
   update(dt: number, time: number, shown: boolean) {
@@ -634,14 +843,14 @@ export class Bath {
       }
     }
     if (dt > 0 && far < 60) {
-      // rings on it: where the water comes in, and a bubble now and then
+      // rings on it: where the water comes in, a bubble now and then, and round whoever is in it
       if ((this.drip -= dt) <= 0) {
         this.drip = 0.55;
         this.ripple(this.inlet.x, this.inlet.z, 0.7);
       }
       if ((this.bubble -= dt) <= 0) {
         this.bubble = 1.2 + r() * 2.2;
-        const [x, , z] = pt(...pol(r() * 360, r() * 1.3), 0);
+        const [x, , z] = this.will && r() < 0.4 ? pt(...pol(-27, 1.35), 0) : this.you && r() < 0.4 ? pt(-1.7, 0, 0) : pt(...pol(r() * 360, r() * 1.3), 0);
         this.ripple(x, z, 0.5);
         if (far < 14) e.audio.tone({ f: [380 + r() * 300, 700 + r() * 400], dur: 0.05, gain: 0.02 * (1 - far / 14), send: 0.2 });
       }
@@ -652,5 +861,35 @@ export class Bath {
       }
     }
     this.steam.update(dt, time);
+
+    // the visitor's arms come up out of the water as they settle, and lie on the stones
+    const k = this.you ? smooth(0.8, 1.5, this.since) : 0;
+    const shownArms = k > 0;
+    const lens = e.camera as PerspectiveCamera;
+    const half = (Math.atan(Math.tan(rad(lens.fov / 2)) * lens.aspect) * 180) / Math.PI;
+    const splay = clamp(6 + (half - 41) * 1.25, 4, 30);
+    this.fore.forEach((m, i) => {
+      m.visible = shownArms;
+      if (!shownArms) return;
+      const side = i ? 1 : -1;
+      m.position.copy(this.elbow(side));
+      m.position.y -= (1 - k) * 0.26;
+      m.rotation.set(0, turnOf(side * splay), 0);
+    });
+  }
+
+  /** Somebody stepped in, or back out: on the way out everything is as it was found. */
+  explore(on: boolean) {
+    if (on) return;
+    const e = this.c.engine;
+    if (this.will) e.people.will?.stay(null);
+    this.you = this.will = false;
+    this.aim(false);
+    this.then = null;
+    this.said = -1;
+    e.people.bath = null;
+    e.people.you.bare = false;
+    for (const m of this.fore) m.visible = false;
+    this.clothes.visible = false;
   }
 }

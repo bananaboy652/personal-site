@@ -5,7 +5,7 @@
 // are the same ones, less a tail.
 import type { Atlas, FaceState, Kit, Look, Rect, V3 } from '../engine/figure';
 import { type RGB, clamp, hash2, lerp } from '../engine/math';
-import { type Build, Z_LOFT, along, arms, handheld, mix, mul, patches, playScreen, rgb, skeleton, spike, up } from './body';
+import { type Build, Z_LOFT, along, arms, bareArms, handheld, mix, mul, patches, playScreen, rgb, skeleton, spike, torso, up } from './body';
 import { OUTFIT, type Outfit, cargos, paintOutfit, shirt, sleeves } from './outfit';
 
 export interface Person {
@@ -152,6 +152,9 @@ function build(kit: Kit, p: Person, o: Outfit) {
   /* bare arms from the sleeves, and hands */
   arms(kit, b, { fur: skin, ...sleeves(kit, o), thick: 0.041, bare: true });
   hands(kit, b, skin);
+  // (and what is under the shirt, for when it is off: he gets in the bath)
+  torso(kit, b, { skin });
+  bareArms(kit, b, { fur: skin, ...sleeves(kit), thick: 0.041, bare: true });
 
   head(kit, p, { skin, shade, hair, strands });
 

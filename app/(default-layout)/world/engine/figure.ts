@@ -50,8 +50,15 @@ import { makeTexture } from './textures';
  *                      0.25 m behind (+Z), knees up in front of the chest
  *   starfish           under the small of its back: flat on its back, arms and legs spread, feet toward
  *                      -Z, head toward +Z, face to the sky
- *   ride               at its hips: sat in or on something that is being driven */
-export type Pose = 'stand' | 'sit' | 'lean' | 'lounge' | 'starfish' | 'walk' | 'ride';
+ *   ride               at its hips: sat in or on something that is being driven
+ *   soak               under its seat, on the bottom of a pool: sat in the water with its back to the
+ *                      side (+Z), an arm laid out to either side along the edge behind it. The edge is
+ *                      `ledge` metres above the bottom, and it sits as deep as brings its shoulders
+ *                      level with that */
+export type Pose = 'stand' | 'sit' | 'lean' | 'lounge' | 'starfish' | 'walk' | 'ride' | 'soak';
+
+/** Which of a joint's shapes something is drawn into (see Kit.on). */
+export type Part = 'body' | 'head' | 'top' | 'bare';
 
 /** What its face shows (a visor's picture, or eyes and a mouth). */
 export type Face = 'neutral' | 'happy' | 'focus' | 'surprised' | 'sleepy' | 'wink';
@@ -474,6 +481,8 @@ interface JointDef {
   pivot: V3;
   body: Mesher;
   head: Mesher;
+  top: Mesher;
+  bare: Mesher;
 }
 
 /** What a look is handed to make a body with. The joints the rig knows how to move are:
@@ -504,9 +513,11 @@ export class Kit {
     const p = parent === null ? -1 : this.index.get(parent) ?? -1;
     const body = new Mesher();
     const head = new Mesher();
-    body.plain = head.plain = this.atlas.uv('plain', 0.5);
+    const top = new Mesher();
+    const bare = new Mesher();
+    body.plain = head.plain = top.plain = bare.plain = this.atlas.uv('plain', 0.5);
     this.index.set(name, this.joints.length);
-    this.joints.push({ name, parent: p, pivot, body, head });
+    this.joints.push({ name, parent: p, pivot, body, head, top, bare });
     return this;
   }
 
@@ -515,11 +526,14 @@ export class Kit {
   }
 
   /** Draw on a joint, in its own space (its origin is the joint). `part` 'head' is for what must not be
-   *  drawn when the view is out of the figure's own eyes: the head, its hair and ears, a raised hood. */
-  on(name: string, part: 'body' | 'head' = 'body'): Mesher {
+   *  drawn when the view is out of the figure's own eyes: the head, its hair and ears, a raised hood.
+   *  'top' is for what is worn above the waist and comes off (a shirt and its sleeves, a hoodie), and
+   *  'bare' for what is under it and is only drawn when it is off (a chest, the top of an arm): see
+   *  Figure.bare. A look that draws nothing into either is the same dressed or not. */
+  on(name: string, part: Part = 'body'): Mesher {
     const j = this.joints[this.index.get(name) ?? -1];
     if (!j) throw new Error(`no joint called ${name}`);
-    return (part === 'head' ? j.head : j.body).reset();
+    return j[part].reset();
   }
 }
 
@@ -534,6 +548,8 @@ class Rig {
   readonly pivot: Vector3[];
   /** each joint's run of corners in the buffers: [joint, first, count], body runs first, then head runs */
   readonly runs: [number, number, number][] = [];
+  /** how many corners each part has, in the order they lie in the buffers: body, top, head, bare (see Kit.on) */
+  readonly spans: [number, number, number, number];
   readonly bodyCount: number;
   readonly total: number;
   readonly basePos: Float32Array;
@@ -597,14 +613,20 @@ class Rig {
       pocket: kit.points.pocket ? pt('pocket', [0, 0, 0]) : null,
       tail: tail.slice(1).map((j) => len(j)),
     };
-    // the body's corners, then the head's
+    // the body's corners, then what it wears above the waist, then the head's, then what is under the clothes
     const chunks: { joint: number; m: Mesher }[] = [];
-    defs.forEach((d, joint) => d.body.pos.length && chunks.push({ joint, m: d.body }));
-    let bodyCount = 0;
-    for (const c of chunks) bodyCount += c.m.pos.length / 3;
-    defs.forEach((d, joint) => d.head.pos.length && chunks.push({ joint, m: d.head }));
-    let total = 0;
-    for (const c of chunks) total += c.m.pos.length / 3;
+    const take = (part: Part) => {
+      let n = 0;
+      defs.forEach((d, joint) => {
+        if (!d[part].pos.length) return;
+        chunks.push({ joint, m: d[part] });
+        n += d[part].pos.length / 3;
+      });
+      return n;
+    };
+    this.spans = [take('body'), take('top'), take('head'), take('bare')];
+    const bodyCount = this.spans[0] + this.spans[1];
+    const total = bodyCount + this.spans[2] + this.spans[3];
     this.bodyCount = bodyCount;
     this.total = total;
     this.basePos = new Float32Array(total * 3);
@@ -632,8 +654,11 @@ class Rig {
     g.setAttribute('uv', new BufferAttribute(uv, 2));
     g.setAttribute('color', new BufferAttribute(col, 3));
     g.setAttribute('light', new BufferAttribute(this.lit, 3).setUsage(DynamicDrawUsage));
+    // (dressed: the body and its clothes in one go, the head by itself, and nothing of what is under the
+    // clothes. Figure.strip changes this for a figure that is bare.)
     g.addGroup(0, bodyCount, 0);
-    g.addGroup(bodyCount, total - bodyCount, 1);
+    g.addGroup(bodyCount, this.spans[2], 1);
+    g.setDrawRange(0, bodyCount + this.spans[2]);
   }
 
   dispose() {
@@ -710,6 +735,12 @@ export class Figure {
   readonly object = new Group();
   /** sitting: how high the thing sat on is, metres */
   seat = 0.45;
+  /** soaking: how high the edge its arms lie along is above the bottom it sits on, metres */
+  ledge = 0.5;
+  /** Stripped to the waist (somebody in a hot spring): what the look wears above the waist is not drawn,
+   *  and what the look says is under it is (see Kit.on). A look that says nothing of the kind is drawn
+   *  as it always is. */
+  bare = false;
   /** what is in its hands: a games console it is playing, or nothing */
   holding: 'handheld' | null = null;
   /** For 'walk': how it is moving. Whoever owns its feet writes these every frame: metres a second
@@ -1021,8 +1052,9 @@ export class Figure {
 
   /** Put the body and the head on the layers that `shown` asks for. */
   private layers() {
-    if (this.shownAs === this.shown) return;
-    this.shownAs = this.shown;
+    const as = this.bare ? `${this.shown} bare` : this.shown;
+    if (this.shownAs === as) return;
+    this.shownAs = as;
     const self = this.shown === 'self';
     const layer = this.shown === 'mirror' ? 1 : 0;
     // (out of its own eyes the head is a mesh of its own, seen only in mirrors; otherwise one mesh draws all of it)
@@ -1031,6 +1063,32 @@ export class Figure {
     this.top.visible = self;
     this.top.layers.set(1);
     this.aura.layers.set(layer);
+    this.strip(self);
+  }
+
+  /** Draw the model with or without what it wears above the waist (see `bare`). Dressed, it is drawn
+   *  just as it was before there was such a thing: the body and its clothes in one go, and none of what
+   *  is under them. Bare, the clothes are left out and what is under them is drawn with the body. */
+  private strip(self: boolean) {
+    const g = this.rig.geometry;
+    const [body, top, head, under] = this.rig.spans;
+    const off = this.bare && under > 0;
+    g.clearGroups();
+    if (!off) {
+      g.addGroup(0, body + top, 0);
+      g.addGroup(body + top, head, 1);
+      g.setDrawRange(0, body + top + head);
+      this.top.material = [HIDDEN, this.mat];
+      return;
+    }
+    // (0: the body, and what is under the clothes; 1: the head; 2: the clothes, which nobody draws)
+    g.addGroup(0, body, 0);
+    g.addGroup(body, top, 2);
+    g.addGroup(body + top, head, 1);
+    g.addGroup(body + top + head, under, 0);
+    g.setDrawRange(0, Infinity);
+    this.body.material = [this.mat, self ? HIDDEN : this.mat, HIDDEN];
+    this.top.material = [HIDDEN, this.mat, HIDDEN];
   }
 
   /* ---- time ---- */
@@ -1532,6 +1590,54 @@ export class Figure {
     o.face = 'happy';
   }
 
+  /** Sat in a pool of hot water with its back against the side: sunk until its shoulders are level with
+   *  the edge behind it, an arm laid out along that edge to either side, palms down, and its legs out
+   *  in front under the water (where nobody sees them). */
+  private soak(o: PoseOut) {
+    const r = this.rig;
+    const J = r.J;
+    const m = r.m;
+    const breath = Math.sin(this.clock * 1.05) * 0.012;
+    // leant back a little against the side, the chest open, the head brought level again
+    o.root.set(0, m.seat, 0);
+    this.eul(o, J.hips, 0.2, 0, 0.012);
+    this.eul(o, J.chest, 0.05 + breath, 0, -0.012);
+    o.hy = 0.03;
+    o.hp = -0.2;
+    o.hr = 0.04;
+    this.fk(o);
+    // it sits as deep as brings its shoulders just over the edge, whatever the length of its back
+    const up = J.arm[1] >= 0 ? this.wp[J.arm[1]].y - o.root.y : m.waist + m.shoulder.y;
+    o.root.y = this.ledge + 0.03 - up;
+    this.fk(o);
+    const leg = (m.thigh + m.shin) * m.reach;
+    const fy = o.root.y - 0.14;
+    this.plant(o, -m.hipJ.x - 0.07, fy, -0.8 * leg, m.hipJ.x + 0.08, fy, -0.78 * leg, 0.3, 0.3, 0.6);
+    this.fk(o);
+    const reach = (m.upper + m.fore) * 0.975;
+    for (let s = 0; s < 2; s++) {
+      if (J.arm[s] < 0) continue;
+      const side = s ? 1 : -1;
+      const sh = this.wp[J.arm[s]];
+      // the wrist lies on the edge, out to its side and back a little from the shoulder, where the stone is
+      // (never quite the mirror of the other)
+      const back = 0.2 + s * 0.03;
+      const out = Math.sqrt(Math.max(0.01, reach * reach - back * back));
+      P0.set(sh.x + side * out, this.ledge + 0.045, sh.z + back);
+      // the hand flat on it, fingers on along the line of the arm
+      Q3.setFromEuler(E.set(0, -side * (Math.atan2(back, out) + 0.1), side * (Math.PI / 2 - 0.05)));
+      this.reach(o, J.arm[s], J.fore[s], J.hand[s], P0, P1.set(0, 0.25, 1), false, Q3);
+    }
+    this.hands(o, 0.22, 0.28, 0.25);
+    // the tail goes off to one side along the bottom
+    this.tail(o, [-0.9, -0.25, 0.15, -0.97, -0.1, -0.2, -0.75, -0.05, -0.62, -0.35, 0, -0.93, 0.1, 0, -0.98], 0.05, 0);
+    this.ears(o, 0.36, 0.14);
+    o.sx = 0.4;
+    o.sz = 0.5;
+    o.so = 0.2;
+    o.face = 'happy';
+  }
+
   /** Sit to ride, ducked by `d` (0 upright, 1 as low as it goes), and say how high the top of it then is
    *  above its hips: the crown of its head, or the tip of an ear. */
   private rideTop(o: PoseOut, d: number, st: number): number {
@@ -1862,6 +1968,7 @@ export class Figure {
     else if (p === 'lounge') this.lounge(o);
     else if (p === 'starfish') this.starfish(o);
     else if (p === 'ride') this.ride(o);
+    else if (p === 'soak') this.soak(o);
     else this.walk(o);
   }
 

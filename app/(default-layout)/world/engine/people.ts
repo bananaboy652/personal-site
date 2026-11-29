@@ -18,7 +18,7 @@ import { type Object3D, Vector3 } from 'three';
 import { chooseLook, chosenLook, usualLook } from '../cast/looks';
 import { SCRIPTS } from '../talk';
 import type { Engine, Interactable, Level, Spot } from './engine';
-import { Figure, type Look } from './figure';
+import { Figure, type Look, type Pose } from './figure';
 import { G } from './font';
 import { EDGE, type Hud, INK } from './hud';
 import type { Plane } from './plane';
@@ -142,11 +142,38 @@ class Host {
     const e = this.engine;
     if (e.talk.open) return;
     const has = (name: string) => this.script.has(name);
-    const start = e.resting && has('stars') ? 'stars' : this.talked && has('again') ? 'again' : has('start') ? 'start' : null;
+    // (somewhere else for a while, he has that to talk about: see `stay`)
+    const away = this.topic && has(this.topic) ? this.topic : null;
+    const start = away ?? (e.resting && has('stars') ? 'stars' : this.talked && has('again') ? 'again' : has('start') ? 'start' : null);
     if (!start) return void this.hello();
     this.talked = true;
     this.bubble = null;
     e.talk.begin({ name: 'Will', figure: this.figure }, this.script, start);
+  }
+
+  /** The beat a conversation with him starts from while he is somewhere else (see `stay`), if his script has it. */
+  private topic: string | null = null;
+
+  /** Have him somewhere else for a while, doing something a Spot has no word for: sat in the bath with
+   *  whoever drove him to it. `at` and `yaw` are a Spot's, in the world; `pose` is any of the figure's;
+   *  `topic` is the beat of his script that talking to him there starts from. Null puts him back where
+   *  the level has him, as he was. Either way he is simply there: it is for whoever calls this to see
+   *  that nobody is watching (a moment's dark). */
+  stay(where: { at: [number, number, number]; yaw: number; pose: Pose; ledge?: number; bare?: boolean; topic?: string } | null) {
+    const fig = this.figure;
+    const spot = this.spot;
+    const s = where ?? spot;
+    (where ? this.engine.scene : spot.parent ?? this.engine.scene).add(fig.object);
+    fig.object.position.set(s.at[0], s.at[1], s.at[2]);
+    fig.object.rotation.y = -rad(s.yaw);
+    fig.pose = s.pose;
+    fig.holding = where ? null : spot.holding ?? null;
+    fig.bare = !!where?.bare;
+    if (where?.ledge !== undefined) fig.ledge = where.ledge;
+    this.topic = where?.topic ?? null;
+    this.bubble = null;
+    fig.settle();
+    this.place();
   }
 
   /** Call something out: one line of a beat, in a bubble over his head. */
@@ -448,6 +475,10 @@ export class People {
   readonly you: Figure;
   /** A tower has answered somebody on this visit (see towerAnswers): Will is his sona from then on. */
   answered = false;
+  /** The visitor is sat in a bath (a level says so, and where: a Spot's `at` and `yaw`, and the height of
+   *  the edge they lean on above the bottom). Their figure sits there stripped to the waist, arms along
+   *  the edge, and is seen only in a mirror: out of their own eyes the level draws them their arms. */
+  bath: { at: [number, number, number]; yaw: number; ledge: number } | null = null;
   /** a look of Will's tried on from the debug menu: it lasts until the tower answers, or the page is left */
   private tried: Look | null = null;
   private level: Level | null = null;
@@ -610,10 +641,16 @@ export class People {
       fig.motion.speed = Math.abs(v.speed);
     } else {
       adopt(this.home);
-      // (down on the ground they are where they lie or sit, not where they last stood: on their back, or
-      // sat with their knees up)
+      // (in the bath they sit in the water with their arms along the rocks; down on the ground they are
+      // where they lie or sit, not where they last stood: on their back, or sat with their knees up)
+      const bath = this.bath;
       const lain = e.lain;
-      if (lain) {
+      if (bath) {
+        ob.position.set(bath.at[0], bath.at[1], bath.at[2]);
+        ob.rotation.set(0, -rad(bath.yaw), 0);
+        fig.pose = 'soak';
+        fig.ledge = bath.ledge;
+      } else if (lain) {
         ob.position.set(lain.x, lain.y, lain.z);
         ob.rotation.set(0, -rad(lain.yaw), 0);
         fig.pose = e.resting ? 'starfish' : 'lounge';
@@ -622,7 +659,8 @@ export class People {
         ob.rotation.set(0, -rad(pl.yaw), 0);
         fig.pose = 'walk';
       }
-      fig.shown = 'self';
+      fig.shown = bath ? 'mirror' : 'self';
+      fig.bare = !!bath;
       const m = fig.motion;
       m.speed = Math.hypot(pl.vx, pl.vz);
       m.grounded = pl.onGround;

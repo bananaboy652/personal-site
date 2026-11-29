@@ -38,6 +38,9 @@
 //                      page's address)
 //   answered           what he says when a tower has answered somebody and he has
 //                      just turned into his sona: one line of it is picked
+//   soakin, soak       (the Switchback) what he says as he settles into the bath
+//                      with whoever drove him to it (one line), and where the
+//                      conversation begins while he is in it
 //
 // The letters are the world's own pixel font: capitals, figures and plain
 // punctuation. Anything else (an accent, an emoji) comes out as "?".

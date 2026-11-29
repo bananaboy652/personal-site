@@ -659,6 +659,7 @@ export class Afield {
     const z = v ? v.z : pl.z;
     this.manifest = Math.max(0, this.manifest - dt);
     this.passage.tick(dt, pl);
+    this.bath.tick(dt, pl, v);
 
     // into the mouth of the tunnel: that is the gate, and it leads on to the next place round
     const m = c.mouth;
@@ -913,6 +914,7 @@ export class Afield {
     this.manifest = on ? 0 : this.manifest;
     this.passage.explore(on);
     this.run.explore();
+    this.bath.explore(on);
     if (on) return;
     this.done.fill(false);
     this.still.fill(0);

@@ -12,7 +12,7 @@
 // is him as a person, in the same clothes.)
 import type { Atlas, FaceState, Kit, Look, Rect, Ring, V3 } from '../engine/figure';
 import { type RGB, hash2 } from '../engine/math';
-import { type Build, Z_LOFT, along, arms, beans, feet, handheld, hands, mix, mul, patches, playScreen, rgb, skeleton, spike, tail, up } from './body';
+import { type Build, Z_LOFT, along, arms, bareArms, beans, feet, handheld, hands, mix, mul, patches, playScreen, rgb, skeleton, spike, tail, torso, up } from './body';
 import { OUTFIT, cargos, paintOutfit, shirt, sleeves } from './outfit';
 
 interface Sona {
@@ -209,6 +209,9 @@ function build(kit: Kit, s: Sona) {
 
   /* arms: short sleeves, fur, a band or two of purple, big paws */
   arms(kit, b, { fur, ...sleeves(kit), bands: s.bands, band: stripe, thick: 0.039, furUv });
+  // (and what is under the shirt, for when it is off: he gets in the bath)
+  torso(kit, b, { skin: fur, uv: furUv });
+  bareArms(kit, b, { fur, ...sleeves(kit), thick: 0.039, furUv });
   hands(kit, b, { fur, claw, bean, palm: U('palm', 0.3), sole: U('sole', 0.3), furUv });
 
   /* the tail: a big brush, ringed, purple at the tip */

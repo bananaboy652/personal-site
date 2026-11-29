@@ -9,7 +9,7 @@
 // bare paws. There are two of him to choose between.
 import type { Atlas, FaceState, Kit, Look, Rect, Ring, V3 } from '../engine/figure';
 import { type RGB, hash2 } from '../engine/math';
-import { type Build, Z_LOFT, along, arms, beans, feet, hands, leafEars, legs, mix, mul, patches, rgb, seat, skeleton, spike, tail, up } from './body';
+import { type Build, Z_LOFT, along, arms, bareArms, beans, feet, hands, leafEars, legs, mix, mul, patches, rgb, seat, skeleton, spike, tail, torso, up } from './body';
 
 interface Guest {
   id: string;
@@ -184,7 +184,9 @@ function build(kit: Kit, g: Guest) {
   feet(kit, b, { fur: foot, claw, bean, palm: U('palm', 0.3), sole: U('sole', 0.3), furUv });
 
   /* the hoodie: soft and roomy, its hem low on the hips, its hood lying on the shoulders */
-  const c = kit.on('chest');
+  // (it comes off: see Kit.on. His throat and the tuft at it, which do not, are drawn into `neck`.)
+  const c = kit.on('chest', 'top');
+  const neck = kit.on('chest');
   const sw = b.shoulder;
   const body: Ring[] = [
     up(-0.175, sw * 0.93, 0.114, rib),
@@ -200,10 +202,10 @@ function build(kit: Kit, g: Guest) {
   // (floors inside it: looked down into out of his own eyes, with the collar too near to be drawn, there is a chest there and not a hole)
   for (const [y, k] of [[ch * 0.7, 1.0], [ch * 0.35, 0.98]]) c.loft([up(y - 0.01, sw * 1.02 * k, 0.114 * k, mul(hood, 0.9)), up(y, sw * 1.02 * k, 0.114 * k, mul(hood, 0.9))], { sides: 8, sq: 2.35, start: 'open', end: 'flat' });
   // the throat, and a tuft of cream fur in the neck of it
-  c.loft([up(ch * 0.93, 0.052, 0.05, mul(cream, 0.9)), up(ch + 0.05, 0.05, 0.048, cream)], { sides: 6, uv: furUv });
-  spike(c, [0, ch + 0.012, -0.05], [0, -0.75, -0.65], 0.085, 0.04, cream, furUv);
-  spike(c, [0.03, ch + 0.01, -0.045], [0.35, -0.7, -0.6], 0.06, 0.03, mul(cream, 0.95), furUv);
-  spike(c, [-0.03, ch + 0.01, -0.045], [-0.35, -0.7, -0.6], 0.06, 0.03, mul(cream, 0.95), furUv);
+  neck.loft([up(ch * 0.93, 0.052, 0.05, mul(cream, 0.9)), up(ch + 0.05, 0.05, 0.048, cream)], { sides: 6, uv: furUv });
+  spike(neck, [0, ch + 0.012, -0.05], [0, -0.75, -0.65], 0.085, 0.04, cream, furUv);
+  spike(neck, [0.03, ch + 0.01, -0.045], [0.35, -0.7, -0.6], 0.06, 0.03, mul(cream, 0.95), furUv);
+  spike(neck, [-0.03, ch + 0.01, -0.045], [-0.35, -0.7, -0.6], 0.06, 0.03, mul(cream, 0.95), furUv);
   // the hood, down: a soft roll round the back of the neck, and the bag of it lying between the shoulders
   const roll: Ring[] = [];
   for (let i = 0; i <= 6; i++) {
@@ -260,6 +262,9 @@ function build(kit: Kit, g: Guest) {
 
   /* sleeves to the wrist, cuffed; big paws out of them */
   arms(kit, b, { fur, sleeve: 2, cloth: hood, loose: 1.2, thick: 0.04, knit, furUv });
+  // (and what is under the hoodie, for when it is off: a cream front, as his muzzle and his tail's tip are)
+  torso(kit, b, { skin: fur, front: cream, uv: furUv });
+  bareArms(kit, b, { fur, sleeve: 2, cloth: hood, loose: 1.2, thick: 0.04, knit, furUv });
   // (hands the size of his cuffs, the claws on them short: his own are what he sees most of, round a wheel)
   hands(kit, b, { fur: g.socks ? cream : fur, claw, bean, palm: U('palm', 0.3), sole: U('sole', 0.3), furUv, size: 0.84, claws: 0.4 });
   // (how far the front of the hoodie stands off his spine at the stomach: where his hands lie when he lies down)

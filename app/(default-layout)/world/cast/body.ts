@@ -167,14 +167,14 @@ export function arms(kit: Kit, b: Build, st: ArmStyle) {
     const cut = L * Math.min(1, st.sleeve) * 0.62;
     const loose = st.loose;
     if (st.sleeve > 0) {
-      // the sleeve: a soft tube from the shoulder, open at its hem
-      a.loft(
+      // the sleeve: a soft tube from the shoulder, open at its hem (it comes off with the rest of the top: see Kit.on)
+      kit.on(`arm${s}`, 'top').loft(
         [up(0.035, 0.03, 0.03, mul(st.cloth, 1.05)), up(0.01, 0.058 * loose, 0.06 * loose, st.cloth), up(-cut * 0.5, 0.06 * loose, 0.06 * loose, st.cloth), up(-cut, 0.058 * loose, 0.058 * loose, mul(st.cloth, 0.86))],
         { sides: 5, uv: st.knit, start: 'round', end: st.sleeve >= 2 ? 'open' : 'flat' },
       );
     }
     if (st.sleeve >= 2) {
-      a.loft([up(-cut, 0.056 * loose, 0.056 * loose, st.cloth), up(-L - 0.02, 0.052 * loose, 0.054 * loose, mul(st.cloth, 0.9))], { sides: 5, uv: st.knit, end: 'round' });
+      kit.on(`arm${s}`, 'top').loft([up(-cut, 0.056 * loose, 0.056 * loose, st.cloth), up(-L - 0.02, 0.052 * loose, 0.054 * loose, mul(st.cloth, 0.9))], { sides: 5, uv: st.knit, end: 'round' });
     } else {
       a.loft([up(st.sleeve > 0 ? -cut + 0.03 : 0.03, t * 0.95, t * 0.95, st.fur), up(-L * 0.55, t, t, st.fur), up(-L - 0.015, t * 0.9, t * 0.9, mul(st.fur, 0.95))], { sides: 5, uv: st.furUv, start: 'round', end: 'round' });
     }
@@ -182,7 +182,7 @@ export function arms(kit: Kit, b: Build, st: ArmStyle) {
     const F = b.fore;
     if (st.sleeve >= 2) {
       // a long sleeve, gathered into a cuff, a little fur showing at the wrist
-      f.loft([up(0.02, 0.05 * loose, 0.052 * loose, st.cloth), up(-F * 0.5, 0.056 * loose, 0.056 * loose, st.cloth), up(-F * 0.82, 0.058 * loose, 0.058 * loose, mul(st.cloth, 0.95)), up(-F * 0.9, 0.046 * loose, 0.046 * loose, mul(st.cloth, 0.8)), up(-F * 0.97, 0.044 * loose, 0.044 * loose, mul(st.cloth, 0.86))], { sides: 5, uv: st.knit, start: 'round', end: 'flat' });
+      kit.on(`fore${s}`, 'top').loft([up(0.02, 0.05 * loose, 0.052 * loose, st.cloth), up(-F * 0.5, 0.056 * loose, 0.056 * loose, st.cloth), up(-F * 0.82, 0.058 * loose, 0.058 * loose, mul(st.cloth, 0.95)), up(-F * 0.9, 0.046 * loose, 0.046 * loose, mul(st.cloth, 0.8)), up(-F * 0.97, 0.044 * loose, 0.044 * loose, mul(st.cloth, 0.86))], { sides: 5, uv: st.knit, start: 'round', end: 'flat' });
       f.loft([up(-F * 0.95, t * 0.95, t * 0.95, st.fur), up(-F - 0.012, t * 0.9, t * 0.9, st.fur)], { sides: 5, uv: st.furUv, end: 'round' });
     } else {
       // fur, fluffing out toward the wrist, with its bands
@@ -208,6 +208,49 @@ export function arms(kit: Kit, b: Build, st: ArmStyle) {
     }
     void side;
   }
+}
+
+/** The arms under their sleeves, for a figure that is bare (see Kit.on): from the shoulder down to where
+ *  `arms` draws the arm below a short sleeve, or the whole of it under a long one. Hand it what `arms`
+ *  was handed. */
+export function bareArms(kit: Kit, b: Build, st: ArmStyle) {
+  if (st.sleeve <= 0) return;
+  const t = st.thick;
+  const L = b.upper;
+  const cut = L * Math.min(1, st.sleeve) * 0.62;
+  for (const s of ['L', 'R'] as const) {
+    const a = kit.on(`arm${s}`, 'bare');
+    if (st.sleeve < 2) {
+      // (a hair fuller than the arm below it, so that it laps over where that begins)
+      a.loft([up(0.03, t * 0.95, t * 0.95, st.fur), up(-cut * 0.5, t * 0.99, t * 0.99, st.fur), up(-cut + 0.05, t * 0.985, t * 0.985, st.fur)], { sides: 5, uv: st.furUv, start: 'round' });
+      continue;
+    }
+    a.loft([up(0.03, t * 0.95, t * 0.95, st.fur), up(-L * 0.55, t, t, st.fur), up(-L - 0.015, t * 0.9, t * 0.9, mul(st.fur, 0.95))], { sides: 5, uv: st.furUv, start: 'round', end: 'round' });
+    // the forearm, fluffing out toward the wrist as an uncovered one does
+    const F = b.fore;
+    const r = (k: number) => (st.bare ? t * lerp(0.96, 0.7, k) : t * lerp(0.92, 1.32, Math.pow(k, 1.5)));
+    kit.on(`fore${s}`, 'bare').loft([up(F * 0.04, r(0), r(0), st.fur), up(-F * 0.45, r(0.45), r(0.45), st.fur), up(-F * 0.9, r(0.9), r(0.9), st.fur), up(-F * 0.99, r(0.9) * 0.86, r(0.9) * 0.86, st.fur)], { sides: 5, uv: st.furUv, start: 'round', end: 'round' });
+  }
+}
+
+export interface TorsoStyle {
+  skin: RGB;
+  /** another colour down the chest and belly (a pale front on a furred body) */
+  front?: RGB;
+  uv?: Rect;
+}
+
+/** The body under what is worn above the waist, for a figure that is bare (see Kit.on): a plain slim
+ *  chest from inside the waistband to the foot of the neck, in skin or fur. */
+export function torso(kit: Kit, b: Build, st: TorsoStyle) {
+  const c = kit.on('chest', 'bare');
+  const cw = b.shoulder;
+  const ch = b.chest;
+  c.loft(
+    [up(-0.085, cw * 0.72, 0.08, mul(st.skin, 0.86)), up(0.03, cw * 0.7, 0.078, st.skin), up(ch * 0.45, cw * 0.82, 0.088, st.skin), up(ch * 0.74, cw * 0.98, 0.09, st.skin), up(ch * 0.9, cw * 0.66, 0.07, st.skin), up(ch * 0.98, 0.058, 0.054, mul(st.skin, 0.93))],
+    // (the three corners of each ring that face forward are the front's colour)
+    { sides: 8, uv: st.uv, start: 'flat', end: 'flat', sq: 2.2, paint: st.front ? (_i, k) => (k >= 5 && k <= 7 ? st.front : undefined) : undefined },
+  );
 }
 
 export interface PawStyle {

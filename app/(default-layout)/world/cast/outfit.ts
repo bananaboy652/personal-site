@@ -57,7 +57,8 @@ export function cargos(kit: Kit, b: Build, under: RGB, underUv?: Rect, o: Outfit
  *  the front. (Its sleeves are drawn with the arms: see `sleeves`.) */
 export function shirt(kit: Kit, b: Build, o: Outfit = OUTFIT) {
   const tee = rgb(o.tee);
-  const c = kit.on('chest');
+  // (it comes off: see Kit.on)
+  const c = kit.on('chest', 'top');
   const L = o.loose;
   const cw = b.shoulder;
   const ch = b.chest;
