@@ -1,9 +1,11 @@
-// What the world remembers between visits: whether you turned the sound off,
+// What the world remembers between visits: whether you turned the sound on,
 // and any small things a world wants to keep for itself. Kept in the browser;
 // if storage is blocked it simply forgets.
 const KEY = 'world.v1';
 
 interface Saved {
+  /** the visitor has switched the sound on (kept under `heard`: an older `sound` flag, which was on
+   *  unless switched off and was written along with anything else that was saved, is not read) */
   sound: boolean;
   /** by world: things it has asked to be remembered */
   notes: Record<string, string[]>;
@@ -17,16 +19,16 @@ function read(): Saved {
     const v = raw ? (JSON.parse(raw) as Partial<Saved>) : {};
     const notes: Record<string, string[]> = {};
     if (v.notes && typeof v.notes === 'object') for (const [world, list] of Object.entries(v.notes)) notes[world] = strings(list);
-    // (sound is on unless somebody has switched it off)
-    return { sound: v.sound !== false, notes };
+    // (sound is off until somebody has switched it on)
+    return { sound: (v as { heard?: unknown }).heard === true, notes };
   } catch {
-    return { sound: true, notes: {} };
+    return { sound: false, notes: {} };
   }
 }
 
 function write(v: Saved) {
   try {
-    window.localStorage.setItem(KEY, JSON.stringify(v));
+    window.localStorage.setItem(KEY, JSON.stringify({ heard: v.sound, notes: v.notes }));
   } catch {
     /* private window, or storage turned off */
   }

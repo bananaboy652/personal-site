@@ -25,6 +25,7 @@ import type { Plane } from './plane';
 import type { Player } from './player';
 import { clamp, rad, smooth } from './math';
 import { type Script, blip, parseScript, pauseAfter, pickOne } from './talk';
+import { WORLDS } from './worlds';
 
 /** Turning into another look: seconds to burn out to white, to stay there, and to cool again. */
 const RISE = 0.75;
@@ -473,8 +474,12 @@ export class People {
   will: Host | null = null;
   /** the visitor's own character */
   readonly you: Figure;
-  /** A tower has answered somebody on this visit (see towerAnswers): Will is his sona from then on. */
+  /** The towers of all three places have answered somebody on this visit (see towerAnswers): Will is
+   *  his sona from then on. */
   answered = false;
+  /** Which places' towers have answered somebody who was out in them, since the page was loaded.
+   *  None of it is kept anywhere: a page loaded again starts from none. */
+  private towers = new Set<string>();
   /** The visitor is sat in a bath (a level says so, and where: a Spot's `at` and `yaw`, and the height of
    *  the edge they lean on above the bottom). Their figure sits there stripped to the waist, arms along
    *  the edge, and is seen only in a mirror: out of their own eyes the level draws them their arms. */
@@ -523,10 +528,17 @@ export class People {
     return this.tried ?? usualLook('will', this.answered);
   }
 
-  /** A world's tower has answered somebody: the level calls this at the moment it does. Will turns into
-   *  his sona where he sits, as the tower's light comes round, and is his sona in every world after that
-   *  until the page is next loaded. (With the world's motion off he simply is.) */
+  /** A world's tower has answered somebody: the level calls this at the moment it does. That by itself
+   *  changes nothing about Will. He is a person, and stays one, unless the towers of all three places
+   *  are got to answer on the one visit, each by somebody who has stepped into its world and is out in
+   *  it (not from the page's own view): only somebody who has played the whole thing through finds out.
+   *  When the last of the three answers he turns into his sona where he sits, as its light comes round,
+   *  and is his sona in every world after that until the page is next loaded. Nothing of this is saved.
+   *  (With the world's motion off he simply is.) */
   towerAnswers() {
+    if (this.answered) return;
+    if (this.level && this.engine.exploring) this.towers.add(this.level.id);
+    if (this.towers.size < WORLDS.length) return;
     this.answered = true;
     this.tried = null;
     const look = this.willsLook;

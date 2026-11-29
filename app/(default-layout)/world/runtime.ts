@@ -690,7 +690,8 @@ export class Runtime {
         return;
       }
       if (this.drag) e.freeLook(ev.movementX, ev.movementY);
-      else e.setPointer(ev.clientX, ev.clientY, overUi(ev.target));
+      // (a finger moving over the page is scrolling it: the view does not follow fingers)
+      else if (!e.touch) e.setPointer(ev.clientX, ev.clientY, overUi(ev.target));
     }, { passive: true });
     /** The browser has let go of the mouse or of the full screen in the middle of a note. If that was
      *  Escape, it is the note that Escape drops (notes.letGo hears the key come up): the visitor stays
@@ -732,7 +733,8 @@ export class Runtime {
         return;
       }
       if (overUi(ev.target) || e.free.on) return;
-      e.setPointer(ev.clientX, ev.clientY, false);
+      // (a tap is aimed where it lands, so that it uses what is under it, and barely leans the view)
+      e.setPointer(ev.clientX, ev.clientY, false, e.touch ? 0.06 : 1);
       e.click();
       // a finger does not hover: let the prompt show for a moment, then let go
       if (e.touch) this.later(() => e.clearPointer(), 1900);

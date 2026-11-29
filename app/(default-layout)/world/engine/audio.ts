@@ -102,9 +102,10 @@ interface Voice {
 type Ctx = BaseAudioContext;
 
 export class AudioEngine {
-  /** The visitor wants sound. It is on unless they have switched it off, but a browser lets none
-   *  start before their first click, tap or key press: until then this is true and `waiting` is too. */
-  wanted = true;
+  /** The visitor wants sound: they have switched it on (it is off until they do, and the choice is
+   *  kept). Even then a browser lets none start before their first click, tap or key press on a
+   *  page: until then this is true and `waiting` is too. */
+  wanted = false;
   /** Sound is switched on: there is something to play it through, and the music is written into it.
    *  Whether the browser is yet letting any of it out is another matter (`waiting`). */
   enabled = false;

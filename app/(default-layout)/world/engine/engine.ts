@@ -514,14 +514,17 @@ export class Engine {
   /* ---- input ---- */
 
   /** Pointer position in CSS pixels. `overUi` is true while it is over page
-   *  content, which always wins over the scene behind it. */
-  setPointer(clientX: number, clientY: number, overUi: boolean) {
+   *  content, which always wins over the scene behind it. `lean` is how far the
+   *  page's view leans after it: all the way for a mouse, next to nothing for a
+   *  finger, which is on the page to scroll it or to tap something and not to
+   *  point (a view that swung after every touch felt broken). */
+  setPointer(clientX: number, clientY: number, overUi: boolean, lean = 1) {
     const p = this.pointer;
     const r = this.frameRect();
     p.nx = ((clientX - r.left) / r.width) * 2 - 1;
     p.ny = -(((clientY - r.top) / r.height) * 2 - 1);
-    p.tx = p.nx;
-    p.ty = p.ny;
+    p.tx = p.nx * lean;
+    p.ty = p.ny * lean;
     p.ui = overUi;
   }
 
@@ -872,7 +875,8 @@ export class Engine {
     }
     const m = this.settings.motion ? 1 : 0;
     const p = this.pointer;
-    const k = 1 - Math.exp(-dt * 3);
+    // (what little a touch moves it, it moves slowly)
+    const k = 1 - Math.exp(-dt * (this.touch ? 1.1 : 3));
     p.x += (p.tx * m - p.x) * k;
     p.y += (p.ty * m - p.y) * k;
     this.scroll.t += (this.scroll.target - this.scroll.t) * (1 - Math.exp(-dt * 6));
