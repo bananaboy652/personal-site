@@ -1,7 +1,7 @@
 // THE OVERLOOK, ON FOOT
 // Everything that is only found by stepping into the scene and walking about:
-// a stair down the cliff, the inside of the tent and the cabin, a swing, a
-// fishing rod at the end of the pier, three carved stones on the beach, a
+// a stair down the cliff, the inside of the tent and the cabin, a swing,
+// steps up onto the pier, three carved stones on the beach, a
 // cairn and a second telescope on the far headland, a jetty at the foot of the
 // tower with somebody's boat tied to it, the tower's door and what is behind
 // it (keep.ts), a floatplane kept round the point from the pier (dock.ts),
@@ -358,9 +358,6 @@ export class Explore {
   private creak = 2;
   private lapping = 3;
   private flap = 4;
-  // fishing
-  private cast: { t: number; bite: number; x: number; z: number; done: boolean } | null = null;
-  private float = 0;
   private stones: { pos: Vector3; world: number }[] = [];
   private doorPos = new Vector3();
   /** the small flames in the stair's lanterns */
@@ -410,7 +407,7 @@ export class Explore {
     this.buildSeat(tent);
     this.buildCabin(wood, walk, inside, soft, iron, ground);
     this.buildSwing(wood, ground);
-    this.buildShore(wood, stone, metal, runes, ground, trodden);
+    this.buildShore(wood, walk, rails, stone, metal, runes, ground, trodden);
     this.buildHeadland(wood, stone, metal, ground);
     this.buildTowerFoot(wood, walk, metal, cloth, runes);
     this.dock = new Dock({
@@ -420,6 +417,7 @@ export class Explore {
       solid: c.solid,
       rand: c.rand,
       pierFoot: { x: c.pierEnd.x - c.pierEnd.dx * 40, z: c.pierEnd.z - c.pierEnd.dz * 40 },
+      fire: [c.fire.x, c.fire.z],
       thing: (id, label, center, radius, onClick, reach) => this.thing(id, label, center, radius, onClick, reach),
       lamp: (pos, color, size, near, light, on, gain) => this.lamp(pos, color, size, near, light, on, gain),
       read: (id, pages, at) => this.read(id, pages, at),
@@ -1030,26 +1028,93 @@ export class Explore {
     this.thing('swing', 'Sit on the swing', new Vector3(px, gy + 0.9, pz), 0.6, () => this.sit(), 3.6).hidden = () => this.seated;
   }
 
-  /** The shore: a rod at the end of the pier, a bottle, a wrecked rowboat,
+  /** The shore: steps up onto the pier and what is left at the end of it, a bottle, a wrecked rowboat,
    *  and three standing stones, one for each of the three places the gate goes round. */
-  private buildShore(wood: Builder, stone: Builder, metal: Builder, runes: Builder, ground: (x: number, z: number) => number, trodden: Builder) {
+  private buildShore(wood: Builder, walk: Builder, rails: Builder, stone: Builder, metal: Builder, runes: Builder, ground: (x: number, z: number) => number, trodden: Builder) {
     const c = this.c;
     const pe = c.pierEnd;
-    // two bollards at the end of the pier, and a ladder down to the water on the side the boat lies
-    const across = { x: pe.dz, z: -pe.dx };
-    for (const side of [-1.35, 1.35]) wood.reset().translate(pe.x - pe.dx * 0.9 + across.x * side, SEA + 1.5, pe.z - pe.dz * 0.9 + across.z * side).prism(0.13, 0.17, 0.5, 6, { color: DARK, colorTop: WOOD_A, capTop: true });
-    const lad = { x: pe.x - pe.dx * 4 - across.x * 1.86, z: pe.z - pe.dz * 4 - across.z * 1.86 };
-    const ladYaw = Math.atan2(pe.dx, pe.dz);
-    for (const side of [-0.22, 0.22]) wood.reset().translate(lad.x, SEA - 0.9, lad.z).rotateY(ladYaw).translate(0, 0, side).box(0.07, 2.6, 0.07, DARK, WOOD_A, 0.7);
-    for (let i = 0; i < 7; i++) wood.reset().translate(lad.x, SEA - 0.6 + i * 0.34, lad.z).rotateY(ladYaw).box(0.05, 0.05, 0.5, WOOD_A, WOOD_B, 0.7);
+    const head = Math.atan2(pe.dx, pe.dz);
+    /** how long the pier is, and the top of its boards (as the valley builds it: index.ts) */
+    const LEN = 40;
+    const DECK = SEA + 1.5;
+    /** A spot on the pier, or in line with it: so far out from where it leaves the shore, so far east of its middle. */
+    const on = (along: number, east: number): [number, number] => [pe.x - pe.dx * (LEN - along) - pe.dz * east, pe.z - pe.dz * (LEN - along) + pe.dx * east];
+    const at = (b: Builder, along: number, east: number, y: number) => {
+      const [x, z] = on(along, east);
+      return b.reset().translate(x, y, z).rotateY(head);
+    };
     // (the pier itself is forty metres of boards)
-    this.boards.push([pe.x - pe.dx * 20, pe.z - pe.dz * 20, Math.atan2(pe.dx, pe.dz), 2, 20.4, SEA + 0.8, SEA + 3]);
-    // a fishing rod propped against the last post
-    const rx = pe.x - pe.dx * 0.5 - pe.dz * 1.4;
-    const rz = pe.z - pe.dz * 0.5 + pe.dx * 1.4;
-    wood.reset().translate(rx, SEA + 1.5, rz).rotateY(Math.atan2(pe.dx, pe.dz)).rotateX(0.5).prism(0.022, 0.008, 2.5, 4, { color: [0.6, 0.5, 0.36] });
-    this.float = c.glows.add(0, -1e4, 0, 0.16, [0, 0, 0]);
-    this.thing('rod', () => (this.cast ? (this.biting() ? 'Reel in!' : 'Reel in') : 'Cast a line'), new Vector3(rx, SEA + 2.3, rz), 0.5, () => this.fishing(), 4);
+    this.boards.push([pe.x - pe.dx * 20, pe.z - pe.dz * 20, head, 2, 20.4, SEA + 0.8, SEA + 3]);
+
+    // Steps up onto it from the beach. Its boards are a metre above the sand where it leaves the shore,
+    // and the only way onto it was to jump. A short flight comes down between the two piles at its root,
+    // in line with it: plank treads on two strings, as many as stand clear of the sand, and for the last
+    // step one broad stone bedded in the beach, so that nothing made of boards runs into the ground.
+    const RISE = 0.2;
+    const RUN = 0.32;
+    /** half the width of a tread: they fit between the piles */
+    const HALF = 1.41;
+    const sand = (along: number, east: number) => {
+      const [x, z] = on(along, east);
+      // (under the boards, not on them)
+      return c.solid.floor(x, z, SEA + 1.1);
+    };
+    const clears = (i: number) => [-HALF, 0, HALF].every((east) => [i - 1, i].every((k) => sand(-k * RUN, east) < DECK - i * RISE - 0.11));
+    let treads = 0;
+    while (treads < 8 && clears(treads + 1)) treads++;
+    for (let i = 1; i <= treads; i++) {
+      at(wood, -(i - 0.5) * RUN, 0, DECK - i * RISE - 0.07).box(HALF * 2, 0.07, RUN + 0.05, WOOD_A, WOOD_B, 0.7);
+      at(walk, -(i - 0.5) * RUN, 0, DECK - i * RISE - 0.07).box(HALF * 2, 0.07, RUN + 0.05);
+    }
+    // the stone: its top a step below the last tread, or just proud of the sand at its highest corner if that is higher
+    const foot = -treads * RUN;
+    const DEEP = 0.75;
+    const slab = Math.max(DECK - (treads + 1) * RISE, ...[-1.7, 1.7].flatMap((east) => [foot, foot - DEEP].map((along) => sand(along, east) + 0.03)));
+    at(stone, foot - DEEP / 2 + 0.03, 0, slab - 0.6).box(3.5, 0.6, DEEP + 0.06, [0.52, 0.5, 0.52], [0.8, 0.78, 0.78], 0.45);
+    this.boards.push([...on(foot / 2, 0), head, HALF + 0.1, -foot / 2 + 0.1, slab - 0.2, DECK + 0.6]);
+    for (const east of [-1, 1]) {
+      // a string under the ends of the treads, from the pier's own edge down onto the stone
+      const fall = RISE / RUN;
+      const [ax, az] = on(-0.2, east * (HALF + 0.035));
+      const [bx, bz] = on(foot - 0.16, east * (HALF + 0.035));
+      strut(wood, [ax, DECK - 0.2 * fall - 0.12, az], [bx, DECK + (foot - 0.16) * fall - 0.12, bz], 0.07, 0.24, DARK, WOOD_A);
+      // a post on the end of the stone, and a rail from it up to the head of the pile
+      const [nx, nz] = on(foot - 0.34, east * 1.6);
+      const [qx, qz] = on(-0.2, east * 1.6);
+      at(wood, foot - 0.34, east * 1.6, slab - 0.02).box(0.11, 1.0, 0.11, DARK, WOOD_A, 0.7);
+      strut(wood, [nx, slab + 0.93, nz], [qx, DECK + 0.62, qz], 0.07, 0.07, WOOD_A, WOOD_B);
+      strut(wood, [nx, slab + 0.5, nz], [qx, DECK + 0.2, qz], 0.05, 0.05, DARK, WOOD_A);
+      // (and nobody walks in under the rail, or through the side of the flight: solid from the sand up, though not drawn)
+      rails.reset().quad([nx, slab - 0.8, nz], [qx, slab - 0.8, qz], [qx, DECK + 1.5, qz], [nx, slab + 1.5, nz]);
+      // Nor in under the boards beside it, where the beach is still near enough to them that whoever
+      // did would be standing up through them. (Further out the pier's own edge is in the way.)
+      const [ux, uz] = on(-0.2, east * 1.8);
+      const [vx, vz] = on(3.4, east * 1.8);
+      rails.reset().quad([ux, SEA - 0.4, uz], [vx, SEA - 0.4, vz], [vx, DECK - 0.3, vz], [ux, DECK - 0.3, uz]);
+    }
+
+    // Two bollards out at its edges, a few strides back from the end, and a ladder down to the water on its
+    // eastern side. (The boat lies along the western edge of the last four metres, and is stepped down
+    // into from there: that edge is left clear, and the bollard on that side stands astern of the boat.
+    // What is left at the very end is all on the eastern half.)
+    for (const east of [-1.54, 1.54]) at(wood, LEN - 4.8, east, DECK).prism(0.13, 0.17, 0.5, 6, { color: DARK, colorTop: WOOD_A, capTop: true });
+    for (const side of [-0.22, 0.22]) at(wood, LEN - 4, 1.86, SEA - 0.9).translate(0, 0, side).box(0.07, 2.6, 0.07, DARK, WOOD_A, 0.7);
+    for (let i = 0; i < 7; i++) at(wood, LEN - 4, 1.86, SEA - 0.6 + i * 0.34).box(0.05, 0.05, 0.5, WOOD_A, WOOD_B, 0.7);
+    // Somebody fishes from the end of it, and has left their things: a rod propped in the corner the lamp
+    // post makes with the edge, a box of tackle to sit on, a bucket. (There was a line here to cast. It
+    // caught nothing worth having, so for now the rod is only a rod. The lamp post stands 0.7 m short of
+    // the end and 1.58 m east of the middle: index.ts.)
+    {
+      const [bx, bz] = on(LEN - 1.12, 1.3);
+      const [tx, tz] = on(LEN - 0.79, 1.47);
+      wood.reset().translate(bx, DECK, bz).rotateY(Math.atan2(tx - bx, tz - bz)).rotateX(Math.atan2(Math.hypot(tx - bx, tz - bz), 2.48)).prism(0.022, 0.008, 2.5, 4, { color: [0.6, 0.5, 0.36] });
+      // (its reel, a hand's breadth up from the butt)
+      metal.reset().translate(bx, DECK + 0.34, bz).rotateY(head).rotateZ(Math.PI / 2).translate(0, -0.03, 0.035).prism(0.045, 0.045, 0.05, 6, { color: [0.5, 0.5, 0.56], colorTop: [0.8, 0.8, 0.9], capTop: true, capBottom: true });
+      for (const b of [wood, walk]) at(b, LEN - 1.75, 1.36, DECK).rotateY(0.12).box(0.34, 0.27, 0.56, [0.42, 0.5, 0.46], [0.6, 0.7, 0.64], 1.6);
+      at(wood, LEN - 1.75, 1.36, DECK + 0.27).rotateY(0.12).box(0.37, 0.03, 0.59, [0.36, 0.42, 0.4], [0.5, 0.58, 0.54], 1.6);
+      at(metal, LEN - 0.5, 0.82, DECK).prism(0.13, 0.17, 0.3, 7, { color: [0.6, 0.62, 0.7], colorTop: [0.95, 0.97, 1.05], uRepeat: 2 });
+      at(metal, LEN - 0.5, 0.82, DECK + 0.02).prism(0.125, 0.125, 0.01, 7, { color: [0.2, 0.22, 0.26], capTop: true });
+    }
 
     // a bottle at the waterline
     const bx = 24;
@@ -1484,36 +1549,6 @@ export class Explore {
     e.hud.toast(e.touch ? 'Forward to swing. Jump to get off' : 'W to swing higher. Space to get off', 4.5);
   }
 
-  private biting() {
-    const f = this.cast;
-    return !!f && f.t > f.bite && f.t < f.bite + 1.5;
-  }
-
-  private fishing() {
-    const c = this.c;
-    const a = c.engine.audio;
-    const hud = c.engine.hud;
-    if (!this.cast) {
-      const pe = c.pierEnd;
-      this.cast = { t: 0, bite: 4 + c.rand() * 8, x: pe.x + pe.dx * 7 + (c.rand() - 0.5) * 4, z: pe.z + pe.dz * 7 + (c.rand() - 0.5) * 4, done: false };
-      a.noise({ dur: 0.35, gain: 0.12, f: [800, 3200], q: 1.5, attack: 0.1 });
-      a.tone({ f: [900, 500], dur: 0.08, type: 'sine', gain: 0.14, at: 0.55 });
-      a.noise({ dur: 0.12, gain: 0.09, type: 'bandpass', f: [1800, 700], q: 0.9, at: 0.56 });
-      this.later = 0.55;
-      return;
-    }
-    if (this.biting()) {
-      const catches = ['A small silver fish. You let it go', 'An old boot', 'A fish with too many eyes', 'A tin with one wet match in it', 'A key. It fits nothing here'];
-      hud.toast(catches[Math.floor(c.rand() * catches.length)], 4);
-      [7, 12, 19].forEach((s, i) => a.chime(s, { at: i * 0.09, gain: 0.1 }));
-      for (let i = 0; i < 14; i++) this.spray(this.cast.x, this.cast.z, 2.6);
-    } else hud.toast(this.cast.t > this.cast.bite ? 'It got away' : 'Nothing yet', 2.2);
-    c.ripple(this.cast.x, this.cast.z, 1.2);
-    this.cast = null;
-  }
-
-  private later = 0;
-
   private spray(x: number, z: number, up: number) {
     const r = this.c.rand;
     const a = r() * TAU;
@@ -1554,24 +1589,6 @@ export class Explore {
       }
       this.swing.rotation.x = this.swingA;
     }
-    // the float on the water
-    const f = this.cast;
-    if (f) {
-      f.t += dt;
-      const bite = this.biting();
-      if (bite && !f.done) {
-        f.done = true;
-        c.engine.audio.tone({ f: [1300, 700], dur: 0.07, type: 'sine', gain: 0.18, send: 0.3 });
-        c.engine.audio.noise({ dur: 0.14, gain: 0.1, type: 'bandpass', f: [2200, 800], q: 0.8 });
-        c.ripple(f.x, f.z, 1);
-      }
-      if (f.t > f.bite + 1.5 && f.t < f.bite + 1.6) c.ripple(f.x, f.z, 0.5);
-      const dip = bite ? -0.18 + Math.sin(time * 30) * 0.03 : Math.sin(time * 2.2) * 0.03;
-      const k = f.t > this.later ? 1 : 0;
-      c.glows.setPos(this.float, f.x, SEA + 0.12 + dip, f.z);
-      c.glows.setColor(this.float, 1.2 * k, 0.5 * k, 0.3 * k);
-      if (f.t > 40) this.cast = null;
-    } else c.glows.setColor(this.float, 0, 0, 0);
     this.keep.update(dt, time);
   }
 
@@ -1876,7 +1893,6 @@ export class Explore {
     this.note = null;
     this.seated = false;
     this.haul = null;
-    this.cast = null;
     this.inGate = false;
     this.owlNear = false;
     this.deep = 25;

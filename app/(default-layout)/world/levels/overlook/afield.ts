@@ -15,6 +15,7 @@ import type { Solid } from '../../engine/solid';
 import type { Textures } from '../../engine/textures';
 import { CABIN, TRACK_TOP, TRACK_VALLEY, TRESTLE, cabinPoint } from './explore';
 import { PATH, ROAD, ROPE_WAY, SEA, TOP_WAY, groundAt, heightAt } from './terrain';
+import { layWay, rounded, setStone } from './ways';
 
 export interface AfieldCtx {
   engine: Engine;
@@ -31,6 +32,8 @@ export interface AfieldCtx {
   clear: [number, number, number][];
   /** the land's own boulders: where each is, and how big (grass does not grow up through them) */
   rocks: [number, number, number][];
+  /** the path along the shore from the pier to the floatplane (dock.ts): no boulder is thrown down across it */
+  shoreWay: [number, number][];
 }
 
 interface Scatter {
@@ -57,6 +60,13 @@ const RAMP: [number, number][] = [
   [TRESTLE.top[0] + (TRESTLE.top[0] - TRESTLE.foot[0]) * 0.05, TRESTLE.top[1] + (TRESTLE.top[1] - TRESTLE.foot[1]) * 0.05],
   TRESTLE.foot,
 ];
+
+/** The path from the foot of the cabin's steps to the road: a few yards of cobbles (see yard()). It
+ *  stops at the nearer of the pickup's two ruts, which is where the road's own bare earth begins. */
+const DOOR_WAY: [number, number][] = (() => {
+  const foot = cabinPoint(CABIN.w / 2 + 1.25, 0, (CABIN.door[0] + CABIN.door[1]) / 2);
+  return [[foot.x, foot.z], [3.2, -184.95], [6.6, -185.5], [8.95, -186.1]];
+})();
 
 /** how far a point is from a line of points */
 function off(line: [number, number][], x: number, z: number) {
@@ -85,6 +95,8 @@ export class Afield {
       cloth: psxMaterial(shared, { map: c.tex.canvas, vertexColors: true, twoSided: true }),
       stone: psxMaterial(shared, { map: c.tex.stone, vertexColors: true }),
       metal: psxMaterial(shared, { map: c.tex.metal, vertexColors: true }),
+      // (worn ground, laid on the land: see ways.ts)
+      ground: psxMaterial(shared, { map: c.tex.ground, vertexColors: true, twoSided: true, texFade: [70, 300] }),
     };
     const pe = c.pierEnd;
     const cy = heightAt(CABIN.x, CABIN.z);
@@ -198,6 +210,8 @@ export class Afield {
       const seed = Math.floor(r() * 1e6);
       const turn = r() * TAU;
       if (!p) continue;
+      // (no loose stones among the cobbles of the cabin's path)
+      if (off(DOOR_WAY, p[0], p[2]) < 0.9 + size) continue;
       pebble.reset().translate(p[0], p[1] - size * 0.35, p[2]).rotateY(turn);
       pebble.blob(size, { seed, jitter: 0.3, detail: 0, squash: [1, 0.62, 1], color: stoneA, colorTop: stoneB, uvScale: 1.1 });
     }
@@ -207,14 +221,17 @@ export class Afield {
       const seed = Math.floor(r() * 1e6);
       const turn = r() * TAU;
       if (!p) continue;
-      // (a boulder is a good deal wider than the spot it was thrown at: none overhangs a road or a path)
-      if (Math.min(off(ROAD, p[0], p[2]), off(ROPE_WAY, p[0], p[2])) < size * 1.25 + 1.2) continue;
+      // (a boulder is a good deal wider than the spot it was thrown at: none overhangs a road or a path,
+      // and none lies across the path from the cabin's door, as one did, or across the one along the shore)
+      if (Math.min(off(ROAD, p[0], p[2]), off(ROPE_WAY, p[0], p[2])) < size * 1.25 + 1.2 || Math.min(off(DOOR_WAY, p[0], p[2]), off(c.shoreWay, p[0], p[2])) < size * 1.25 + 0.9) continue;
       boulder.reset().translate(p[0], p[1] - size * 0.36, p[2]).rotateY(turn);
       boulder.blob(size, { seed, jitter: 0.28, detail: 1, squash: [1, 0.66, 1], color: stoneA, colorTop: stoneB, uvScale: 0.42 });
       rocks.push([p[0], p[2], size]);
     }
     for (const { p, s, k, turn } of grass) {
       if ([...rocks, ...c.rocks].some(([bx, bz, size]) => Math.hypot(p[0] - bx, p[2] - bz) < size * 1.25 + s * 0.6)) continue;
+      // (nor up between the cobbles, or in the trodden line along the shore)
+      if (off(DOOR_WAY, p[0], p[2]) < 0.85 + s * 0.5 || off(c.shoreWay, p[0], p[2]) < 0.4 + s * 0.5) continue;
       tuft.reset().translate(p[0], p[1] - 0.03, p[2]).rotateY(turn);
       for (let j = 0; j < 2; j++) {
         tuft.rotateY(Math.PI / 2);
@@ -225,8 +242,8 @@ export class Afield {
   }
 
   /** Round the cabin: a wood pile under the eaves, a chopping block with the axe left in it, a barrel
-   *  for the rain, a bench against the wall, a net hung up to dry, and boards laid over the wet ground
-   *  from the door toward the pier. */
+   *  for the rain, a bench against the wall, a net hung up to dry, and a cobbled path from the foot of
+   *  the steps to the road. */
   private yard(): Object3D[] {
     const wood = new Builder();
     const cloth = new Builder();
@@ -268,18 +285,30 @@ export class Afield {
     const net = base(-w / 2 - 2.2, 0);
     cloth.reset().translate(net.x, net.y, net.z).rotateY(CABIN.yaw + Math.PI / 2);
     cloth.quad([-1.35, 0.5, 0], [1.35, 0.5, 0], [1.35, 1.98, 0], [-1.35, 1.98, 0], [0, 0, 3, 1.6], [0.5, 0.56, 0.54], [0.5, 0.56, 0.54], [0.72, 0.78, 0.74], [0.72, 0.78, 0.74]);
-    // duckboards from the steps toward the trail
-    const from = cabinPoint(w / 2 + 1.7, 0, (CABIN.door[0] + CABIN.door[1]) / 2);
-    const to = { x: 10.2, z: -186.5 };
-    const n = 9;
-    const turn = Math.atan2(to.x - from.x, to.z - from.z);
-    for (let i = 0; i < n; i++) {
-      const x = from.x + ((to.x - from.x) * (i + 0.5)) / n;
-      const z = from.z + ((to.z - from.z) * (i + 0.5)) / n;
-      wood.reset().translate(x, this.ground(x, z, roofline) + 0.01, z).rotateY(turn + (i % 2 ? 0.05 : -0.04)).box(0.9, 0.06, 1.25, WOOD_A, WOOD_B, 0.9);
-    }
+    // A path from the foot of the steps to the road: cobbles set in a strip of trodden earth. (There were
+    // duckboards here, flat boards on ground that is not flat, and every one of them cut into the turf.
+    // A cobble lies on the ground corner by corner: see setStone.)
+    const dirt = new Builder();
+    const cobble = new Builder();
+    const lie = (x: number, z: number) => this.ground(x, z, roofline);
+    layWay(dirt, DOOR_WAY, { half: 0.62, ground: lie, fire: this.c.fire, seed: 4, fadeIn: 0.5, fadeOut: 1.6 });
+    const r = rng(8111);
+    const rows = rounded(DOOR_WAY, 0.36);
+    rows.forEach(([x, z], i) => {
+      const [ax, az] = rows[Math.max(0, i - 1)];
+      const [bx, bz] = rows[Math.min(rows.length - 1, i + 1)];
+      const l = Math.hypot(bx - ax, bz - az) || 1;
+      // (three to a row and then two, so that no joint runs on from one row to the next; now and then one more at an edge)
+      const places = i % 2 ? [-0.21, 0.21] : [-0.42, 0, 0.42];
+      if (r() < 0.35) places.push((r() < 0.5 ? -1 : 1) * (i % 2 ? 0.63 : 0.84));
+      for (const across of places) {
+        const cx = x - ((bz - az) / l) * across + (r() - 0.5) * 0.07;
+        const cz = z + ((bx - ax) / l) * across + (r() - 0.5) * 0.07;
+        setStone(cobble, cx, cz, 0.155 + r() * 0.04, lie, r);
+      }
+    });
     void floor;
-    return [...this.add(wood, this.mats.wood), ...this.add(cloth, this.mats.cloth), ...this.add(metal, this.mats.metal)];
+    return [...this.add(wood, this.mats.wood), ...this.add(cloth, this.mats.cloth), ...this.add(metal, this.mats.metal), ...this.add(dirt, this.mats.ground), ...this.add(cobble, this.mats.rock)];
   }
 
   /** Where the pier meets the shore: crab pots, a coil of rope, an upturned dinghy, mooring posts. */
@@ -295,10 +324,31 @@ export class Afield {
       const z = sz + pe.dz * along - pe.dx * across;
       return b.reset().translate(x, this.ground(x, z) + lift, z).rotateY(head);
     };
+    // What gets in the way here does so as a post does: something to walk round, and nothing to stand on.
+    // (Handed to the Solid as it is drawn, it would be ground to whatever is scattered about this beach
+    // afterwards, and where the grass and the stones came down would depend on which way somebody had come.)
+    const block = (along: number, across: number, r: number, tall: number) => {
+      const x = sx + pe.dx * along + pe.dz * across;
+      const z = sz + pe.dz * along - pe.dx * across;
+      const g = this.ground(x, z);
+      this.c.solid.circle(x, z, r, g - 0.3, g + tall);
+    };
     // pots, stacked two deep
     for (let i = 0; i < 5; i++) put(wood, -2.6 - (i % 3) * 0.75, 3.2 + Math.floor(i / 3) * 0.2, i > 2 ? 0.46 : 0).rotateY(i * 0.4).box(0.66, 0.44, 0.5, [0.55, 0.5, 0.42], [0.85, 0.78, 0.64], 2.2);
-    // an upturned dinghy
-    put(wood, -6, -4.4, -0.05).rotateY(0.7).scale(1, 1, 2.2).prism(0.74, 0.3, 0.5, 6, { color: [0.4, 0.46, 0.5], colorTop: [0.62, 0.7, 0.74], uRepeat: 3, capTop: true });
+    for (let i = 0; i < 3; i++) block(-2.6 - i * 0.75, 3.25, 0.34, i < 2 ? 0.9 : 0.44);
+    // An upturned dinghy, hauled up the beach beyond the pots, on the side of the pier away from the road,
+    // and stowed in line with the pier on two baulks. (It lay in the middle of the road.) It is tipped
+    // as the beach is, so that it sits on its baulks and they on the sand along their whole length.
+    {
+      const [along, across] = [-7.4, 4.4];
+      const at = (da: number, dc: number) => this.ground(sx + pe.dx * (along + da) + pe.dz * (across + dc), sz + pe.dz * (along + da) - pe.dx * (across + dc));
+      const fall = Math.atan2(at(-1, 0) - at(1, 0), 2);
+      const lean = Math.atan2(at(0, 0.6) - at(0, -0.6), 1.2);
+      const lie = (b: Builder) => put(b, along, across, 0.11).rotateX(fall).rotateZ(lean);
+      lie(wood).scale(1, 1, 2.2).prism(0.74, 0.3, 0.5, 6, { color: [0.4, 0.46, 0.5], colorTop: [0.62, 0.7, 0.74], uRepeat: 3, capTop: true });
+      for (const dz of [-0.95, 0.95]) lie(wood).translate(0, -0.15, dz).box(1.5, 0.16, 0.17, DARK, WOOD_A, 0.8);
+      for (const da of [-0.95, 0, 0.95]) block(along + da, across, 0.56, 0.6);
+    }
     // rope, coiled on the boards at the head of the pier
     for (let i = 0; i < 3; i++) {
       const x = sx + pe.dx * 1.6 + pe.dz * 1.1;

@@ -402,7 +402,7 @@ export default class Overlook implements Level {
     // the floatplane, kept round the point under the cliff (see dock.ts)
     this.interactables.push(this.extra.dock.plane.interactable);
     // what the far places look like from close to: built when somebody comes near, and not before
-    this.afield = new Afield({ engine, root: this.root, tex: this.tex, solid: this.solid, fire: FIRE, arch: ARCH, tower: TOWER, quay: this.extra.quay, pierEnd: this.pierEnd, clear: [[PICKUP[0], PICKUP[1], 3.4], [6.9, -11.7, 3.2], [WILL[0], WILL[1], 1.8]], rocks: this.boulders });
+    this.afield = new Afield({ engine, root: this.root, tex: this.tex, solid: this.solid, fire: FIRE, arch: ARCH, tower: TOWER, quay: this.extra.quay, pierEnd: this.pierEnd, clear: [[PICKUP[0], PICKUP[1], 3.4], [6.9, -11.7, 3.2], [WILL[0], WILL[1], 1.8]], rocks: this.boulders, shoreWay: this.extra.dock.route });
     this.walk = {
       solid: this.solid,
       water: SEA,
@@ -994,11 +994,12 @@ export default class Overlook implements Level {
     const wood = new Builder();
     const lamp = scaleRGB(hex('#ffb060'), 1.3);
     const addLamp = (x: number, y: number, z: number, size: number, color: RGB) => this.lamps.push({ id: this.glows.add(x, y, z, size, [0, 0, 0]), color, order: this.lamps.length + 1 });
-    // (each lamp is a lantern on the head of its post: a cage, a cap, and the light inside. `k` is its size: 1 on the road)
-    const lantern = (x: number, y: number, z: number, k = 1) => {
-      wood.reset().translate(x, y - 0.26 * k, z).box(0.34 * k, 0.05 * k, 0.34 * k, [0.34, 0.32, 0.34]);
-      for (const [cx, cz] of [[-0.13, -0.13], [0.13, -0.13], [-0.13, 0.13], [0.13, 0.13]]) wood.reset().translate(x + cx * k, y - 0.22 * k, z + cz * k).box(0.035 * k, 0.42 * k, 0.035 * k, [0.3, 0.28, 0.3]);
-      wood.reset().translate(x, y + 0.2 * k, z).rotateY(Math.PI / 4).prism(0.3 * k, 0.04 * k, 0.2 * k, 4, { color: [0.34, 0.32, 0.34], colorTop: [0.5, 0.47, 0.48], capBottom: true });
+    // (each lamp is a lantern on the head of its post: a cage, a cap, and the light inside. `k` is its size: 1 on the
+    // road; `turn` is the way it is turned, for a post that stands square to something that is not square to the map)
+    const lantern = (x: number, y: number, z: number, k = 1, turn = 0) => {
+      wood.reset().translate(x, y - 0.26 * k, z).rotateY(turn).box(0.34 * k, 0.05 * k, 0.34 * k, [0.34, 0.32, 0.34]);
+      for (const [cx, cz] of [[-0.13, -0.13], [0.13, -0.13], [-0.13, 0.13], [0.13, 0.13]]) wood.reset().translate(x, y - 0.22 * k, z).rotateY(turn).translate(cx * k, 0, cz * k).box(0.035 * k, 0.42 * k, 0.035 * k, [0.3, 0.28, 0.3]);
+      wood.reset().translate(x, y + 0.2 * k, z).rotateY(turn + Math.PI / 4).prism(0.3 * k, 0.04 * k, 0.2 * k, 4, { color: [0.34, 0.32, 0.34], colorTop: [0.5, 0.47, 0.48], capBottom: true });
     };
     const post = (x: number, z: number) => {
       const y = heightAt(x, z);
@@ -1027,7 +1028,25 @@ export default class Overlook implements Level {
     post(-12.9, -34.2);
     post(-16.6, -45.6);
     post(PATH[1][0] + 1.6, PATH[1][1]);
-    PATH.slice(2).forEach(([x, z]) => post(x + 1.6, z));
+    PATH.slice(2, -1).forEach(([x, z]) => post(x + 1.6, z));
+    // The trail ends where the pier leaves the shore, and the last of its lamps is the first of the pier's
+    // three: each stands on the pier's own boards, hard against their eastern edge, in line with the piles
+    // and square to them, on a block as if bolted down. (This one used to stand on the beach, as the road's
+    // do, and came up through the boards; the other two stood a third of the way across them, and the one
+    // at the end stood beyond the end, on nothing. It is made here, in its turn, because the lamps come on
+    // in the order they are made.)
+    const [px, pz] = PATH[PATH.length - 1];
+    const heading = Math.atan2(0.6, -0.8);
+    const LEN = 40;
+    const end = new Vector3(Math.sin(heading), 0, Math.cos(heading));
+    const pierLamp = (along: number, size: number) => {
+      const [x, z] = [px + end.x * along - end.z * 1.58, pz + end.z * along + end.x * 1.58];
+      wood.reset().translate(x, SEA + 1.5, z).rotateY(heading).box(0.36, 0.07, 0.36, [0.5, 0.46, 0.42]);
+      wood.reset().translate(x, SEA + 1.5, z).rotateY(heading).box(0.2, 2.76, 0.2, [0.6, 0.55, 0.5]);
+      lantern(x, SEA + 4.5, z, 1, heading);
+      addLamp(x, SEA + 4.5, z, size, lamp);
+    };
+    pierLamp(0.75, 2.3);
     // and the way to the rope by two low lanterns on stakes: one half way along it, one at the rope's foot
     for (const [x, z] of [[-8.4, -25.2], [-3.5, -19.6]] as const) {
       const y = heightAt(x, z);
@@ -1045,9 +1064,6 @@ export default class Overlook implements Level {
     addLamp(pane.x, pane.y, pane.z, CANDLE_FAR, scaleRGB(hex('#ffc070'), 1.1));
     this.candle = { glow: this.lamps[this.lamps.length - 1].id, at: pane };
     // the pier, running out into the bay
-    const [px, pz] = PATH[PATH.length - 1];
-    const heading = Math.atan2(0.6, -0.8);
-    const LEN = 40;
     wood.reset().translate(px, SEA + 1.2, pz).rotateY(heading).translate(0, 0, LEN / 2);
     wood.box(3.6, 0.3, LEN, [0.8, 0.75, 0.7], [1, 0.95, 0.9], 0.3);
     for (let i = 0; i <= 5; i++) {
@@ -1056,14 +1072,10 @@ export default class Overlook implements Level {
         wood.box(0.35, 4.2, 0.35, [0.55, 0.5, 0.45]);
       }
     }
-    const end = new Vector3(Math.sin(heading), 0, Math.cos(heading));
     this.pierEnd = { x: px + end.x * LEN, z: pz + end.z * LEN, dx: end.x, dz: end.z };
-    for (const d of [LEN * 0.5, LEN]) {
-      const [x, z] = [px + end.x * d + 1.2, pz + end.z * d];
-      wood.reset().translate(x, SEA + 1.4, z).box(0.2, 2.86, 0.2, [0.6, 0.55, 0.5]);
-      lantern(x, SEA + 4.5, z);
-      addLamp(x, SEA + 4.5, z, 1.7, lamp);
-    }
+    // (its other two lamps: half way out, and at the end, just short of the corner pile)
+    pierLamp(LEN * 0.5, 1.7);
+    pierLamp(LEN - 0.7, 1.7);
     const mesh = new Mesh(wood.build(), psxMaterial(shared, { map: this.tex.wood, vertexColors: true }));
     mesh.frustumCulled = false;
     this.root.add(mesh);

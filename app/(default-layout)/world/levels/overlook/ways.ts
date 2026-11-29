@@ -6,7 +6,7 @@
 // as the land is and coloured into it at its edges, so that it is the ground
 // worn, not something put down on it.
 import type { Builder, V3 } from '../../engine/builder';
-import { type RGB, hex, mixRGB, noise2, smooth } from '../../engine/math';
+import { type RGB, TAU, hex, mixRGB, noise2, smooth } from '../../engine/math';
 import { biome, heightAt } from './terrain';
 
 /** A line through some points, rounded off, as points about `step` metres apart. */
@@ -36,7 +36,12 @@ export interface Way {
   /** metres over which it comes out of the grass at its start, and goes back into it at its end */
   fadeIn?: number;
   fadeOut?: number;
-  /** how worn it is at its most worn, 0..1 (1 unless given) */
+  /** Metres beyond the worn part over which it thins into the colour of the land: 0.8 if not given.
+   *  (Where the land's own triangles are large, down on the beaches, its colour as it is drawn is not
+   *  quite its colour as it is worked out, and a wide margin shows as a band. A narrow way there wants
+   *  a narrow one.) */
+  margin?: number;
+  /** how bare it is trodden, from 0 (not at all) to 1 (a road: the default) */
   wear?: number;
   /** it comes and goes: whole stretches of it have grown over */
   patchy?: boolean;
@@ -75,7 +80,8 @@ export function layWay(b: Builder, line: [number, number][], o: Way) {
     // how worn it is here: never quite the same two paces running
     const kept = o.patchy ? smooth(0.36, 0.6, noise2(s * 0.13, 7.7, 70 + (o.seed ?? 0))) : 1;
     const worn = (0.72 + 0.28 * noise2(s * 0.55, 4.1, 50 + (o.seed ?? 0))) * there * (o.wear ?? 1) * kept;
-    const row = [-(wide + 0.8), -wide * 0.6, 0, wide * 0.6, wide + 0.8].map((off, k) => {
+    const margin = o.margin ?? 0.8;
+    const row = [-(wide + margin), -wide * 0.6, 0, wide * 0.6, wide + margin].map((off, k) => {
       // (the edges wander independently of each other, so that it has no straight sides)
       const wob = k === 0 || k === 4 ? 0.3 * (noise2(s * 0.5, k * 3.3, 60 + (o.seed ?? 0)) - 0.5) : 0;
       const px = x + rx * (off + Math.sign(off) * wob);
@@ -135,4 +141,34 @@ export function offWay(line: [number, number][], x: number, z: number) {
     best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t));
   }
   return best;
+}
+
+/** A flat stone set in the ground at a spot: a cobble in a path, a stepping stone. Every corner of it
+ *  lies on the ground where the ground is, and its rim slopes outward and down into it: so on any slope
+ *  it neither stands off the land nor is half under it. `size` is about half its width; `rand` is the
+ *  caller's own dice. */
+export function setStone(b: Builder, x: number, z: number, size: number, ground: (x: number, z: number) => number, rand: () => number) {
+  const sides = 5 + Math.floor(rand() * 3);
+  const turn = rand() * TAU;
+  const k = 0.78 + rand() * 0.3;
+  const top: RGB = [0.86 * k, 0.84 * k, 0.86 * k];
+  const edge: RGB = [0.6 * k, 0.58 * k, 0.6 * k];
+  const rim: [number, number][] = [];
+  for (let j = 0; j < sides; j++) {
+    const a = turn + (j / sides) * TAU;
+    const d = size * (0.86 + rand() * 0.28);
+    rim.push([x + Math.cos(a) * d, z + Math.sin(a) * d]);
+  }
+  const on = (px: number, pz: number, lift: number): V3 => [px, ground(px, pz) + lift, pz];
+  const uv = (px: number, pz: number): [number, number] => [px * 1.3, pz * 1.3];
+  b.reset();
+  rim.forEach(([px, pz], j) => {
+    const [qx, qz] = rim[(j + 1) % sides];
+    // (its top, a little higher in the middle than at the corners)
+    b.tri(on(x, z, 0.085), on(qx, qz, 0.062), on(px, pz, 0.062), uv(x, z), uv(qx, qz), uv(px, pz), top, edge, edge);
+    const out = (vx: number, vz: number): [number, number] => [x + (vx - x) * 1.14, z + (vz - z) * 1.14];
+    const [p2x, p2z] = out(px, pz);
+    const [q2x, q2z] = out(qx, qz);
+    b.quad(on(p2x, p2z, -0.03), on(px, pz, 0.062), on(qx, qz, 0.062), on(q2x, q2z, -0.03), [px * 1.3, 0, qx * 1.3, 0.2], edge);
+  });
 }
