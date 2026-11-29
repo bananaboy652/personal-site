@@ -315,7 +315,7 @@ export class Afield {
 
     /* ---- up the closed road: the airfield ---- */
 
-    const field = (this.airfield = buildAirfield({ lit, wood, stone: conc, snow: snowB, bits, road: roadB, hull, ground: floor }));
+    const field = (this.airfield = buildAirfield({ lit, wood, stone: conc, snow: snowB, bits, road: roadB, hull, ground: floor, engine, root, tex, local, glows, puffs: c.puffs, solid: ground, rand: c.rand }));
     lights.push(...field.lights);
     for (const l of field.lamps) this.lamp(l.at, l.color, l.size, l.flame);
 
@@ -349,6 +349,7 @@ export class Afield {
     this.sock.position.set(field.sock.x, field.sock.y - 0.3, field.sock.z);
     root.add(this.sock);
     this.plane = new Plane(engine, { parent: root, gear: 'skis', at: [field.plane.x, field.plane.y, field.plane.z], heading: field.heading, body: '#e0642f', trim: '#f4ead8', label: 'Pilot' });
+    field.attach(this.plane);
     for (let i = 0; i < LANTERNS; i++) this.lanterns.push({ id: glows.add(0, FLOOR - 80, 0, 0.8, [0, 0, 0]), x: 0, y: 0, z: 0, vy: 0, seed: c.rand(), t: -1 });
 
     // The other lights on the road: from the bend they could be anybody's. Met
@@ -526,18 +527,7 @@ export class Afield {
     const field = this.airfield;
     this.interactables.push(
       { id: 'airfield-board', label: 'Read the board', center: v3(field.board), radius: 0.6, reach: 7, walkOnly: true, marker: false, onClick: () => this.readBoard() },
-      {
-        id: 'keeper',
-        label: 'Say hello',
-        center: v3(field.keeper.at),
-        radius: field.keeper.r + 0.3,
-        walkOnly: true,
-        marker: false,
-        onClick: () => {
-          hello(250);
-          this.say(field.keeper.says, 6);
-        },
-      },
+      ...field.interactables,
       this.plane.interactable,
     );
   }
@@ -656,6 +646,7 @@ export class Afield {
   /** While somebody is walking or driving about. */
   tick(dt: number, pl: Player, v: Vehicle | null) {
     const c = this.c;
+    this.airfield.tick(dt, pl, v);
     const x = v ? v.x : pl.x;
     const y = v ? v.y : pl.y;
     const z = v ? v.z : pl.z;
@@ -785,6 +776,7 @@ export class Afield {
 
     // the windsock streams downwind and never hangs still; smoke goes the same way from the hut's stove
     const af = this.airfield;
+    af.update(dt, time, shown);
     this.sock.rotation.set(0.1 + 0.05 * Math.sin(time * 2.3) + 0.03 * Math.sin(time * 7.1), af.downwind + 0.13 * Math.sin(time * 1.1) + 0.05 * Math.sin(time * 5.3 + 1), 0, 'YXZ');
     if (shown && dt > 0 && Math.hypot(cam.x - af.smoke.x, cam.z - af.smoke.z) < 260 && c.rand() < dt * 3) {
       c.puffs.spawn({ x: af.smoke.x, y: af.smoke.y, z: af.smoke.z, vx: 0.7, vy: 0.5 + c.rand() * 0.3, vz: 0.3, life: 3 + c.rand() * 1.5, size: 0.22, grow: 5, color: [0.62, 0.64, 0.72], fade: [0.34, 0.38, 0.48], alpha: 0.22, drag: 0.4, wander: 0.25 });
@@ -924,6 +916,7 @@ export class Afield {
     this.passage.explore(on);
     this.run.explore();
     this.bath.explore(on);
+    this.airfield.explore(on);
     if (on) return;
     this.done.fill(false);
     this.still.fill(0);
