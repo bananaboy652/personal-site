@@ -50,6 +50,7 @@ import { type Atmos, applyAtmos, blend, pointLight, spotLight } from '../../engi
 import type { Amb, AudioSpec } from '../../engine/audio';
 import { BaseLevel } from '../../engine/base';
 import { Builder, type V3 } from '../../engine/builder';
+import { Deck, DeckShape } from '../../engine/deck';
 import { Detail } from '../../engine/detail';
 import type { Engine, Interactable, IntroKind, Level, Shot, Spot, Walk } from '../../engine/engine';
 import { G } from '../../engine/font';
@@ -2152,6 +2153,21 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       helm: { at: BUGGY_WHEEL, radius: 0.16, lean: 0.67 },
       reach: 3,
     });
+    // What of it is solid to somebody on foot, and can be jumped onto and ridden (deck.ts): its body
+    // all round, the bonnet, the tray behind the seats, the floor between, the backs of the seats
+    // (which are climbed over), and the top of the roll bar.
+    this.buggy.deck = new Deck(
+      this.buggyHome,
+      new DeckShape()
+        .box(-0.6, 0.6, -1.17, 1.17, 0.24, 0.8, false)
+        .floor(-0.51, 0.51, -1.16, -0.56, 0.86)
+        .floor(-0.6, 0.6, 0.27, 1.17, 0.8)
+        .floor(-0.56, 0.56, -0.56, 0.27, 0.5)
+        .wall(-0.5, 0.3, 0.5, 0.3, 0.5, 1.05)
+        .face([-0.56, 1.68, -0.36], [0.56, 1.68, -0.36], [0.56, 1.8, 0.36], [-0.56, 1.8, 0.36])
+        .build(),
+      'metal',
+    );
   }
 
   /** Everything there is to do on foot that the page's view does not offer. */

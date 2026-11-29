@@ -6,9 +6,47 @@
 // the thing has got to and however it is lying. A Ground is a level's Solid and
 // its decks asked as one, which is what a walker's feet ask. And whoever is
 // stood on a deck is carried along by it (see Engine.afoot).
-import { type BufferGeometry, Matrix4, Mesh, type Object3D, Vector3 } from 'three';
+import { BufferGeometry, Float32BufferAttribute, Matrix4, Mesh, type Object3D, Vector3 } from 'three';
 import { type Footing, Solid } from './solid';
 import type { Surface } from './surface';
+
+type V3 = [number, number, number];
+
+/** A deck's shape, put together from plain pieces in the thing's own space. What is drawn is a good
+ *  deal busier than what need be solid: a truck is a bed to stand in, a roof to stand on and sides
+ *  that are walked into, and its mirrors and door handles catch on nobody. As in a Solid, a face that
+ *  is near level is somewhere to stand and a steep one is in the way. */
+export class DeckShape {
+  private p: number[] = [];
+
+  /** One face: four corners, in order round it. */
+  face(a: V3, b: V3, c: V3, d: V3) {
+    this.p.push(...a, ...b, ...c, ...a, ...c, ...d);
+    return this;
+  }
+
+  /** Somewhere level to stand: from x to x and z to z, at a height. */
+  floor(x0: number, x1: number, z0: number, z1: number, y: number) {
+    return this.face([x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]);
+  }
+
+  /** An upright face from one place to another (seen from above), between two heights. */
+  wall(x0: number, z0: number, x1: number, z1: number, y0: number, y1: number) {
+    return this.face([x0, y0, z0], [x1, y0, z1], [x1, y1, z1], [x0, y1, z0]);
+  }
+
+  /** Four walls from x to x and z to z between two heights, and (unless `top` is false) a top to stand on. */
+  box(x0: number, x1: number, z0: number, z1: number, y0: number, y1: number, top = true) {
+    this.wall(x0, z0, x1, z0, y0, y1).wall(x1, z0, x1, z1, y0, y1).wall(x1, z1, x0, z1, y0, y1).wall(x0, z1, x0, z0, y0, y1);
+    return top ? this.floor(x0, x1, z0, z1, y1) : this;
+  }
+
+  build(): BufferGeometry {
+    const g = new BufferGeometry();
+    g.setAttribute('position', new Float32BufferAttribute(this.p, 3));
+    return g;
+  }
+}
 
 export class Deck implements Footing {
   /** Its shape, in the thing's own space. (A post on it can be added with `solid.circle`.) */
@@ -31,6 +69,13 @@ export class Deck implements Footing {
     const ball = shape.boundingSphere;
     this.reach = (ball ? ball.center.length() + ball.radius : 10) + 1;
     this.refresh();
+  }
+
+  /** It is there to be stood on: the thing it belongs to is being drawn (a truck that has not arrived
+   *  yet, or a plough that is somewhere down the valley out of sight, is in nobody's way). */
+  get shown() {
+    for (let o: Object3D | null = this.object; o; o = o.parent) if (!o.visible) return false;
+    return true;
   }
 
   /** Look where it is now. Once a frame, after it has moved and before anything is asked of it. */

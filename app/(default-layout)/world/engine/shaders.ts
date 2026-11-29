@@ -31,8 +31,8 @@ export function createShared(): Uniforms {
     uAffine: { value: 1 },
     // how the texture swim is kept in hand: [metres from the eye within which it is at its least,
     // metres by which it is back in full, the share of it left up close, the furthest it may carry
-    // a texture (in repeats of that texture)]
-    uCalm: { value: new Vector4(2, 13, 0.14, 0.5) },
+    // a texture (in pixels of the picture as it is drawn, before it is scaled up)]
+    uCalm: { value: new Vector4(2, 13, 0.35, 1) },
     uPx: { value: 300 },
     uAmbient: { value: v3() },
     uHemi: { value: v3() },
@@ -252,15 +252,22 @@ void main() {
     // what lies inside the box is not there: a hill with a tunnel's mouth cut in it
     if (all(lessThan(abs(vHole), vec3(1.0)))) discard;
   #endif
-  // Textures are laid straight across the screen with no regard for depth, the way a
-  // PlayStation did it, which makes them swim. From a distance that is the look. Up close
-  // it is all there is to see (and a polygon that passes behind the eye has no sane answer
-  // at all), so the swim eases off toward the eye and is never let carry a texture far.
-  float far = smoothstep(uCalm.x, uCalm.y, 1.0 / gl_FragCoord.w);
-  vec2 swim = (vAff.xy / vAff.z - vUv) * uAffine * mix(uCalm.z, 1.0, far);
-  float most = uCalm.w * mix(0.2, 1.0, far);
-  swim *= min(1.0, most / max(length(swim), 1e-5));
-  vec2 uv = vUv + swim;
+  // A PlayStation laid its textures straight across the screen with no regard for depth, which
+  // makes them swim. On a small face a long way off that is the look. On a big face seen close and
+  // at a slant it is not a swim but a smear, half a tile wide and worse the nearer and the bigger.
+  // So the texture is laid properly, and only nudged toward where the old way would have put it:
+  // by never more than a pixel or so of the picture (uCalm.w), whatever the face, and by less than
+  // that up close. How far that is across the texture is read off the texture's own lie on the
+  // screen, so the nudge is the same small thing on a wall at arm's length and a hill a mile off.
+  vec2 swim = (vAff.xy / vAff.z - vUv) * uAffine;
+  vec2 ux = dFdx(vUv);
+  vec2 uy = dFdy(vUv);
+  float det = ux.x * uy.y - ux.y * uy.x;
+  // (how far across the picture that would move it, in pixels: nothing, where there is no telling)
+  vec2 px = abs(det) > 1e-12 && dot(swim, swim) < 1e12 ? vec2(swim.x * uy.y - swim.y * uy.x, swim.y * ux.x - swim.x * ux.y) / det : vec2(0.0);
+  float most = uCalm.w * mix(uCalm.z, 1.0, smoothstep(uCalm.x, uCalm.y, 1.0 / gl_FragCoord.w));
+  px *= min(1.0, most / max(length(px), 1e-5));
+  vec2 uv = vUv + ux * px.x + uy * px.y;
   vec4 t = texture2D(map, uv);
   #ifdef CUTOUT
     if (t.a < 0.5) discard;

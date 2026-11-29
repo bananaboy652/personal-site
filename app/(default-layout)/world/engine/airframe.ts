@@ -569,11 +569,21 @@ export class Airframe {
 
 /** What of the aeroplane somebody on foot can stand on, as triangles in its own space (for a Deck: see
  *  deck.ts): the top of the wing from tip to tip, the top of the cowl, the windscreen (which is a way
- *  up from the one to the other), the spine back to the tail, the tailplane, and on floats the deck of
- *  each float. Nothing of it gets in a walker's way: these are only floors. */
+ *  up from the one to the other), the spine back to the tail, the tailplane, on floats the deck of
+ *  each float and on skis the top of each ski. And what of it is walked into and not through: the
+ *  sides of its body and its nose. (Its struts, its propeller and its wings overhead stop nobody.) */
 export function standing(gear: PlaneGear): Builder {
   const b = new Builder();
   const floor = (p: V3, q: V3, r: V3, s: V3) => face(b, p, q, r, s, [0, 1, 0], [1, 1, 1]);
+  // the body: each side from the nose back to the tail post, at its widest, and the face of the cowl
+  // (they stop a hand short of its top, which is walked on)
+  for (let i = 0; i + 1 < BODY.length; i++) {
+    const [p, q] = [BODY[i], BODY[i + 1]];
+    for (const s of [-1, 1]) face(b, [s * p.ws, p.y0, p.z], [s * q.ws, q.y0, q.z], [s * q.ws, q.y1 - 0.06, q.z], [s * p.ws, p.y1 - 0.06, p.z], [s, 0, 0], [1, 1, 1]);
+  }
+  face(b, [-BODY[0].ws, BODY[0].y0, BODY[0].z], [BODY[0].ws, BODY[0].y0, BODY[0].z], [BODY[0].ws, BODY[0].y1 - 0.06, BODY[0].z], [-BODY[0].ws, BODY[0].y1 - 0.06, BODY[0].z], [0, 0, -1], [1, 1, 1]);
+  // (a ski, as it is built above: taken a hand's breadth wider than it is drawn, like a float's deck)
+  if (gear === 'skis') for (const s of [-1, 1]) floor([s * 1.1 - 0.25, -1.485, -1.72], [s * 1.1 + 0.25, -1.485, -1.72], [s * 1.1 + 0.25, -1.485, 0.3], [s * 1.1 - 0.25, -1.485, 0.3]);
   // the wing: each half as two strips, before and behind its crest, and the glass roof between the roots
   for (const s of [-1, 1]) {
     const [A, B] = [wingAt(s * 0.5), wingAt(s * 5.3)];

@@ -54,6 +54,8 @@ interface Voice {
   red: number;
   /** firing strokes to a turn of the crank: this is the note */
   order: number;
+  /** the wave the note is made of (a saw, unless it says otherwise: a rounder one has no buzz in it) */
+  wave?: OscillatorType;
   /** a second voice under it: its pitch against the first, its wave, its level */
   sub: [number, OscillatorType, number];
   /** and a third over it: its pitch against the first, its level */
@@ -83,8 +85,10 @@ const VOICES: Record<MakeName, Voice | null> = {
   pickup: { idle: 650, red: 5200, order: 4, sub: [1 / 8, 'sawtooth', 0.7], over: [0.5, 0.5], lp: [480, 1700, 1500], body: [125, 5, 1.1], rasp: [650, 8, 1.1], hp: 42, drive: [1.6, 3.2], hiss: [0.7, 500, 1900], lope: [0.055, 0.3, 1.15], level: 0.23, horn: [311, 392, 0.5, 'sawtooth'] },
   // one cylinder: every bang heard separately
   buggy: { idle: 1100, red: 7200, order: 0.5, sub: [2, 'square', 0.3], over: [4.01, 0.18], lp: [900, 3000, 2200], body: [260, 5, 1.4], rasp: [1700, 9, 1.5], hp: 90, drive: [1.8, 3.4], hiss: [1.1, 1000, 3000], lope: [0.02, 0.1, 2.6], level: 0.19, horn: [880, 880, 0.2, 'square'] },
-  // a two-stroke on the transom: a rattling putter, half of it under water
-  outboard: { idle: 700, red: 5500, order: 2, sub: [0.5, 'square', 0.4], over: [2.01, 0.2], lp: [800, 2200, 1300], body: [360, 6, 1.6], rasp: [1500, 8, 1.8], hp: 120, drive: [1.6, 2.4], hiss: [0.9, 700, 2100], lope: [0.03, 0.2, 2.3], level: 0.17, horn: [233, 277, 0.6, 'sawtooth'] },
+  // A small outboard on the transom, heard by whoever has the tiller: a soft, round putter with most
+  // of it under water. (It was a rattle of square waves driven hard, with the rasp turned up: the
+  // loudest and harshest thing in any of the worlds. Round waves, barely driven, behind a low filter.)
+  outboard: { idle: 700, red: 5200, order: 2, wave: 'triangle', sub: [0.5, 'sine', 0.6], over: [2.01, 0.08], lp: [360, 560, 340], body: [165, 4, 0.9], rasp: [640, 1.5, 0.8], hp: 55, drive: [0.7, 0.7], hiss: [0.5, 380, 520], lope: [0.03, 0.18, 2.3], level: 0.44, horn: [233, 277, 0.6, 'triangle'] },
   // oars
   skiff: null,
   // (an aeroplane's engine and propeller are another voice altogether: here it is only wheels on the ground)
@@ -118,11 +122,16 @@ const GROUND: Record<Surface, Ground> = {
   sand: { low: [300, 0.7], mid: [1200, 0.5, 0.6], high: [4500, 0.1], grain: 0.3, per: 8, level: 0.55, slide: [1500, 0.6, 0.55] },
   snow: { low: [260, 0.5], mid: [1500, 1.1, 0.75], high: [5200, 0.12], grain: 0.75, per: 9, level: 0.75, slide: [1700, 0.9, 0.65] },
   ice: { low: [300, 0.25], mid: [2600, 2.5, 0.3], high: [6000, 0.3], grain: 0.2, per: 2, level: 0.4, slide: [3200, 3, 0.5] },
-  water: { low: [500, 0.7], mid: [1300, 0.5, 0.9], high: [4200, 0.1], grain: 0.3, per: 1.5, level: 0.8, slide: [1800, 0.6, 0.4] },
+  // (water against a hull: a low wash with a broad, quiet middle and a little hiss on top, coming and
+  // going in slow laps. Its middle was once the loudest part of it, and narrow: a boat sounded like
+  // a detuned radio.)
+  water: { low: [270, 1.0], mid: [600, 0.35, 0.28], high: [3000, 0.045], grain: 0.6, per: 0.3, level: 0.5, slide: [900, 0.5, 0.22] },
 };
 
-/** how loud a vehicle is against everything else (the music and the weather sit around 0.1) */
-const LEVEL = 0.47;
+/** How loud a vehicle is against everything else (the music and the weather sit around 0.1). Measured
+ *  as it comes out, flat out, a truck or a boat is now about as loud as the music it drives through;
+ *  it was three times that (0.47), which is what "my ears" was about. */
+const LEVEL = 0.14;
 
 type Ctx = BaseAudioContext;
 
@@ -213,14 +222,18 @@ export class Motor {
         this.burst(n, t, 'lowpass', 320, 180, 0.7, 0.09, 0.3);
         this.burst(n, t + 0.02, 'bandpass', 1900, 1900, 3, 0.03, 0.1);
       }
-      if (s.on && v) {
+      if (s.on && v && boat) {
+        this.crank = 0.5;
+        // the cord pulled twice: a soft whirr each time, and nothing with a note in it
+        for (let i = 0; i < 2; i++) this.burst(n, t + 0.05 + i * 0.21, 'bandpass', 420, 760, 0.8, 0.17, 0.13, 0.035);
+      } else if (s.on && v) {
         this.crank = 0.5;
         // the starter: a few quick heaves
         for (let i = 0; i < 4; i++) {
           this.tone(n, t + 0.06 + i * 0.105, 78 + i * 7, 112 + i * 6, 0.085, 0.13, 'sawtooth', 620);
           this.burst(n, t + 0.06 + i * 0.105, 'bandpass', 1500, 1900, 2, 0.06, 0.035);
         }
-      } else if (!s.on && v) this.burst(n, t + 0.45, 'bandpass', 3100, 2600, 9, 0.04, 0.05);     // and a tick as it cools
+      } else if (!s.on && v && !boat) this.burst(n, t + 0.45, 'bandpass', 3100, 2600, 9, 0.04, 0.05);     // and a tick as it cools
     }
     if (this.crank > 0) {
       this.crank -= dt;
@@ -251,14 +264,14 @@ export class Motor {
 
       // lifting off at speed, it pops and burbles down the pipe
       this.pop -= dt;
-      if (s.on && s.load < 0.08 && s.rpm > 0.38 && this.pop <= 0) {
+      if (!boat && s.on && s.load < 0.08 && s.rpm > 0.38 && this.pop <= 0) {
         this.pop = 0.05 + this.r() * 0.26;
         const k = 0.5 + this.r() * 0.5;
         this.burst(n, t, 'lowpass', 500 + this.r() * 700, 300, 0.8, 0.035, 0.11 * k * smooth(0.38, 0.7, s.rpm));
         this.tone(n, t, 120, 70, 0.04, 0.05 * k, 'triangle');
       }
       // a change of gear: the clunk of it (the revs falling is the engine's own doing)
-      if (s.shifted) {
+      if (s.shifted && !boat) {
         this.tone(n, t, 160, 85, 0.05, 0.1, 'triangle');
         this.burst(n, t + 0.01, 'bandpass', 2300, 2300, 4, 0.02, 0.07);
       }
@@ -276,9 +289,9 @@ export class Motor {
     if (this.make === 'skiff' && s.stroke !== undefined) {
       const ph = Math.sin(s.stroke), was = Math.sin(this.lastStroke);
       if (s.load > 0.05 && was <= 0.2 && ph > 0.2) {
-        this.burst(n, t, 'bandpass', 620, 840, 7, 0.22, 0.3);
-        this.burst(n, t + 0.05, 'lowpass', 900, 500, 0.7, 0.3, 0.6);
-        this.burst(n, t + 0.08, 'bandpass', 2300, 1800, 0.8, 0.26, 0.2);
+        this.burst(n, t, 'bandpass', 520, 640, 2.5, 0.22, 0.14, 0.03);
+        this.burst(n, t + 0.05, 'lowpass', 700, 380, 0.7, 0.3, 0.4, 0.04);
+        this.burst(n, t + 0.08, 'bandpass', 1700, 1200, 0.6, 0.3, 0.08, 0.06);
       }
       this.lastStroke = s.stroke;
     }
@@ -324,7 +337,12 @@ export class Motor {
     }
 
     // -- coming down
-    if (s.landed > 1.5) {
+    if (s.landed > 1.5 && boat) {
+      // (a hull coming down off a wave: a soft thump and the water it throws)
+      const k = Math.pow(clamp(s.landed / 13), 0.8);
+      this.burst(n, t, 'lowpass', 220, 110, 0.7, 0.24, 0.5 * k, 0.012);
+      this.burst(n, t + 0.03, 'bandpass', 1300, 700, 0.5, 0.4, 0.1 * k, 0.07);
+    } else if (s.landed > 1.5) {
       const k = Math.pow(clamp(s.landed / 13), 0.8);
       const heavy = this.make === 'pickup' ? 0.82 : this.make === 'buggy' ? 1.25 : 1;
       this.tone(n, t, 88 * heavy, 40 * heavy, 0.24, 0.5 * k, 'sine');                          // the body
@@ -342,8 +360,9 @@ export class Motor {
     if (s.knocked > 0.7) {
       const k = Math.pow(clamp(s.knocked / 11), 0.8);
       if (boat) {
-        this.tone(n, t, 130, 70, 0.16, 0.3 * k, 'sine');
-        this.burst(n, t, 'lowpass', 420, 200, 0.7, 0.18, 0.4 * k);
+        // (wood on something: two dull thumps of noise, one inside the other)
+        this.burst(n, t, 'lowpass', 190, 100, 0.7, 0.2, 0.5 * k, 0.008);
+        this.burst(n, t, 'lowpass', 420, 200, 0.7, 0.18, 0.3 * k, 0.01);
       } else {
         this.burst(n, t, 'lowpass', 780, 220, 0.8, 0.17, 0.7 * k);
         this.tone(n, t, 190, 110, 0.13, 0.32 * k, 'triangle');
@@ -357,9 +376,10 @@ export class Motor {
       this.slap -= dt;
       if (this.slap <= 0) {
         this.slap = 2.4 / speed + this.r() * 0.6;
+        // (a lap against the bows: it swells and goes, with no edge to it and a breath of spray after)
         const k = clamp(speed / 10);
-        this.burst(n, t, 'lowpass', 300, 160, 0.7, 0.13, 0.3 * k);
-        this.burst(n, t + 0.02, 'bandpass', 2600, 1900, 0.7, 0.2, 0.09 * k);
+        this.burst(n, t, 'lowpass', 250, 150, 0.6, 0.26, 0.17 * k, 0.06);
+        this.burst(n, t + 0.05, 'bandpass', 1400, 850, 0.45, 0.34, 0.035 * k, 0.09);
       }
     }
 
@@ -472,9 +492,9 @@ export class Motor {
     let a: OscillatorNode | null = null, b: OscillatorNode | null = null, c: OscillatorNode | null = null;
     let pre: GainNode | null = null, lp: BiquadFilterNode | null = null, hissBand: BiquadFilterNode | null = null, hissGain: GainNode | null = null, eng: GainNode | null = null;
     if (v) {
-      a = osc('sawtooth', 30);
+      a = osc(v.wave ?? 'sawtooth', 30);
       b = osc(v.sub[1], 30 * v.sub[0], -6);
-      c = osc('sawtooth', 30 * v.over[0], 9);
+      c = osc(v.wave ?? 'sawtooth', 30 * v.over[0], 9);
       pre = gain(1.5);
       const ga = gain(0.5), gb = gain(0.5 * v.sub[2]), gc = gain(0.5 * v.over[1]);
       a.connect(ga).connect(pre);
@@ -512,16 +532,20 @@ export class Motor {
     noise.connect(low).connect(lowG).connect(grain);
     noise.connect(mid).connect(midG).connect(grain);
     noise.connect(high).connect(highG).connect(grain);
-    // the pattern of grains: sixteen of them in two seconds, each a quick rise and a slower fall
+    // the pattern of grains: sixteen of them in two seconds, each a quick rise and a slower fall.
+    // (Under a hull they are laps of water, not grit: each swells slowly and is as slow to go, and
+    // they run into one another.)
+    const afloat = this.make === 'outboard' || this.make === 'skiff';
     const len = Math.floor(ctx.sampleRate * 2);
     const pattern = ctx.createBuffer(1, len, ctx.sampleRate);
     const d = pattern.getChannelData(0);
     const r = rng(77);
+    const rise = ctx.sampleRate * (afloat ? 0.045 : 0.003);
     for (let k = 0; k < 16; k++) {
       const at = Math.floor(((k + r() * 0.7) / 16) * len);
       const size = 0.45 + r() * 0.55;
-      const fall = ctx.sampleRate * (0.02 + r() * 0.05);
-      for (let i = 0; i < fall * 5 && at + i < len; i++) d[at + i] = Math.max(d[at + i], size * Math.exp(-i / fall) * Math.min(1, i / (ctx.sampleRate * 0.003)));
+      const fall = ctx.sampleRate * (afloat ? 0.09 + r() * 0.08 : 0.02 + r() * 0.05);
+      for (let i = 0; i < fall * 5 && at + i < len; i++) d[at + i] = Math.max(d[at + i], size * Math.exp(-i / fall) * Math.min(1, i / rise));
     }
     const grainSrc = loop(pattern, 0);
     const grainDepth = gain(0);
@@ -560,8 +584,9 @@ export class Motor {
     o.stop(t + dur * 2.6 + 0.1);
   }
 
-  /** A puff, thump or crunch of filtered noise, into this vehicle's own bus. */
-  private burst(n: Nodes, t: number, type: BiquadFilterType, f0: number, f1: number, q: number, dur: number, level: number) {
+  /** A puff, thump or crunch of filtered noise, into this vehicle's own bus. `attack`: how long it
+   *  takes to come up, seconds (a few thousandths is a knock; a few hundredths has no edge at all). */
+  private burst(n: Nodes, t: number, type: BiquadFilterType, f0: number, f1: number, q: number, dur: number, level: number, attack = 0.004) {
     const ctx = n.ctx;
     const s = ctx.createBufferSource();
     s.buffer = n.white;
@@ -573,8 +598,8 @@ export class Motor {
     b.Q.value = q;
     const g = ctx.createGain();
     g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(level, t + 0.004);
-    g.gain.setTargetAtTime(0, t + Math.max(0.004, dur * 0.4), dur * 0.28);
+    g.gain.linearRampToValueAtTime(level, t + attack);
+    g.gain.setTargetAtTime(0, t + Math.max(attack, dur * 0.4), dur * 0.28);
     s.connect(b).connect(g).connect(n.bus);
     s.start(t, this.r() * 2.5);
     s.stop(t + dur * 2.4 + 0.1);

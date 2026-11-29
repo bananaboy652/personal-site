@@ -12,10 +12,15 @@ export class Steps {
   private fall = 0;
   private stroke = 0;
   private left = false;
+  /** how fast they were going up at the last look */
+  private vy = 0;
 
   /** Call every frame while somebody is on foot (not while they are driving). `on` is what they are
-   *  stood on where that is not the level's to say: the boards of a boat, the wing of an aeroplane. */
-  update(dt: number, pl: Player, walk: Walk, audio: AudioEngine, on?: Surface) {
+   *  stood on where that is not the level's to say: the boards of a boat, the wing of an aeroplane.
+   *  `jump`: the jump key is down (a landing with it held is one bounce of many). */
+  update(dt: number, pl: Player, walk: Walk, audio: AudioEngine, on?: Surface, jump = false) {
+    const rose = pl.vy - this.vy;
+    this.vy = pl.vy;
     if (!audio.running || pl.flying) {
       this.wasSwim = pl.swimming;
       this.wasGround = pl.onGround;
@@ -34,21 +39,33 @@ export class Steps {
         audio.noise({ dur: 0.28, gain: 0.1, type: 'bandpass', f: [900, 420], q: 0.8, attack: 0.06, pan: this.left ? -0.25 : 0.25, send: 0.2 });
       }
       this.fall = 0;
-    } else if (pl.onGround) {
+    } else {
+      // Coming down is heard every time. Somebody with the jump key held lands and is off the ground
+      // again inside one frame, so their feet are never found on it: this goes by the landing itself
+      // (Player.landed), not by where they are now. A bounce like that is a touch lighter than a
+      // landing that stays landed.
+      const hop = pl.landed > 0 && (!pl.onGround || jump);
+      // (and one that came down too gently to count as a landing, and is going up again all the same)
+      const skip = !pl.landed && !pl.onGround && !this.wasGround && rose > 5 && pl.vy > 3;
       if (pl.landed > 0) {
-        land(audio, at(), Math.min(1, pl.landed / 16));
+        land(audio, at(), Math.min(1, pl.landed / 16), hop);
         // (a jump lands at about nine metres a second; from the top of a house, sixteen)
         if (pl.landed > 15) crash(audio, at(), Math.min(1, (pl.landed - 15) / 24));
+      } else if (skip) step(audio, at(), 0.8);
+      if (pl.landed > 0) this.fall = 0;
+      if (pl.onGround) {
+        if (pl.landed > 0) {
+          // (said already)
+        } else if (this.wasSwim) audio.noise({ dur: 0.3, gain: 0.1, type: 'bandpass', f: [1400, 500], q: 0.7, attack: 0.03 });
+        else if (pl.footfall) {
+          this.left = !this.left;
+          step(audio, at(), speed > 6 ? 1 : 0.62, this.left ? -0.16 : 0.16);
+        }
+        this.fall = 0;
+      } else if ((this.wasGround || hop || skip) && pl.vy > 3) {
+        // the feet leaving the ground
+        audio.noise({ dur: 0.07, gain: 0.07, type: 'bandpass', f: 1500, q: 0.8 });
       }
-      else if (this.wasSwim) audio.noise({ dur: 0.3, gain: 0.1, type: 'bandpass', f: [1400, 500], q: 0.7, attack: 0.03 });
-      else if (pl.footfall) {
-        this.left = !this.left;
-        step(audio, at(), speed > 6 ? 1 : 0.62, this.left ? -0.16 : 0.16);
-      }
-      this.fall = 0;
-    } else if (this.wasGround && pl.vy > 3) {
-      // the feet leaving the ground
-      audio.noise({ dur: 0.07, gain: 0.07, type: 'bandpass', f: 1500, q: 0.8 });
     }
     this.wasSwim = pl.swimming;
     this.wasGround = pl.onGround;
@@ -112,12 +129,14 @@ export function step(a: AudioEngine, s: Surface, k: number, pan = 0) {
   }
 }
 
-/** Coming down after a jump or a drop. `k` is how hard, 0..1. */
-export function land(a: AudioEngine, s: Surface, k: number) {
-  step(a, s, 1, -0.1);
-  step(a, s, 1, 0.1);
-  a.tone({ f: [120 - k * 30, 46], dur: 0.14 + k * 0.1, gain: 0.07 + k * 0.1, lp: 420 });
-  a.noise({ dur: 0.1 + k * 0.12, gain: 0.05 + k * 0.1, type: 'lowpass', f: 300 + k * 200 });
+/** Coming down after a jump or a drop. `k` is how hard, 0..1. `light`: one bounce of a run of them,
+ *  off again as soon as it is down: the same sound with a little less weight in it. */
+export function land(a: AudioEngine, s: Surface, k: number, light = false) {
+  const w = light ? 0.78 : 1;
+  step(a, s, light ? 0.8 : 1, -0.1);
+  step(a, s, light ? 0.8 : 1, 0.1);
+  a.tone({ f: [120 - k * 30, 46], dur: 0.14 + k * 0.1, gain: (0.07 + k * 0.1) * w, lp: 420 });
+  a.noise({ dur: (0.1 + k * 0.12) * w, gain: (0.05 + k * 0.1) * w, type: 'lowpass', f: 300 + k * 200 });
 }
 
 /** Coming down from a long way up: the thump of a body arriving, the ground giving under it, whatever

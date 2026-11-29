@@ -97,8 +97,15 @@ export interface Walk {
   spawn?: { pos: [number, number, number]; yaw: number };
   /** things that can be driven */
   vehicles?: Vehicle[];
+  /** Whatever else moves and can be stood on (deck.ts), that is the level's own to move and nobody's
+   *  to drive: a snow plough on its rounds. (A vehicle's own deck is found on the vehicle.) */
+  decks?: Deck[];
   /** eye height, metres (default 1.62) */
   eye?: number;
+  /** Every frame while somebody is walking about, before anybody has moved: the level moves whatever
+   *  of its own can be stood on (`decks`) here, so that whoever is on it goes with it in the same
+   *  frame and is not left a frame behind. `dt` is the world's own time, which may be standing still. */
+  before?(dt: number): void;
   /** every frame while somebody is walking about */
   tick?(dt: number, player: Player, vehicle: Vehicle | null): void;
 }
@@ -325,6 +332,8 @@ export class Engine {
   private ground = new Ground();
   /** the deck the walker is stood on (or in the air over), which takes them with it: see afoot */
   private riding: Deck | null = null;
+  /** how much of the world's own time this frame is (see Walk.before) */
+  private worldDt = 0;
   /** lying on your back somewhere, looking at the sky (see rest), or sat on the ground (see sit): `t` runs 0..1 as you go down */
   private lying = { on: false, t: 0, x: 0, y: 0, z: 0, yaw: 0, sit: false, pitch: 0, use: null as (() => void) | null };
   onFirstFrame: (() => void) | null = null;
@@ -634,7 +643,9 @@ export class Engine {
   private pick(): Interactable | null {
     const level = this.level;
     const walking = this.explore.on;
-    if (!level || (this.pointer.ui && !walking) || this.hud.menu || this.scope.on || this.carry) return null;
+    // (Somebody driving, sailing or flying has their hands full: nothing is offered them and nothing
+    // answers but the thing they are in, which E gets them out of. See use.)
+    if (!level || (this.pointer.ui && !walking) || this.hud.menu || this.scope.on || this.carry || (walking && this.explore.vehicle)) return null;
     const cam = this.camera;
     const dir = walking ? cam.getWorldDirection(this.ray) : this.ray.set(this.pointer.nx, this.pointer.ny, 0.5).unproject(cam).sub(cam.position).normalize();
     const own = level.interactables;
@@ -1211,7 +1222,8 @@ export class Engine {
       this.exitScope();
       return true;
     }
-    if (ex.vehicle && !this.hovered) {
+    // (at the wheel, the tiller or the stick it gets out, and does nothing else: see pick)
+    if (ex.vehicle) {
       this.leave();
       return true;
     }
@@ -1245,18 +1257,25 @@ export class Engine {
     const pl = this.player;
     const water = w.water ?? null;
     ex.hint = Math.max(0, ex.hint - dt);
+    w.before?.(this.worldDt);
     for (const v of w.vehicles ?? []) {
       if (v === ex.vehicle) v.update(dt, c.r, c.f, c.jump, w.solid, water, w.surface);
       else if (Math.abs(v.speed) > 0.05 || v.moved) v.update(dt, 0, 0, false, w.solid, water, w.surface);
     }
-    // what can be stood on that moves (deck.ts): where each of those is now
+    // what can be stood on that moves (deck.ts): where each of those is now. (Not what is being
+    // driven, which its driver is inside; and nothing that is not there to be seen.)
     const ground = this.ground;
     ground.solid = w.solid;
     ground.decks.length = 0;
     for (const each of w.vehicles ?? []) {
-      if (!each.deck || each === ex.vehicle) continue;
+      if (!each.deck || each === ex.vehicle || !each.deck.shown) continue;
       each.deck.refresh();
       ground.decks.push(each.deck);
+    }
+    for (const deck of w.decks ?? []) {
+      if (!deck.shown) continue;
+      deck.refresh();
+      ground.decks.push(deck);
     }
     const v = ex.vehicle;
     if (v) {
@@ -1411,10 +1430,11 @@ export class Engine {
   step(dt: number, real = dt) {
     this.time += dt;
     this.shared.uTime.value = this.time;
+    this.worldDt = dt;
     this.walkAbout(real);
     // (what their feet sound like; a vehicle has its own voice)
     const w = this.level?.walk;
-    if (this.explore.on && w && !this.explore.vehicle) this.steps.update(real, this.player, w, this.audio, this.riding?.surface);
+    if (this.explore.on && w && !this.explore.vehicle) this.steps.update(real, this.player, w, this.audio, this.riding?.surface, this.controls.jump);
     this.fall.update(real, this.player, this.explore.on && !this.explore.vehicle && this.lying.t <= 0 && !this.carry, this.audio);
     this.updateCamera(dt, real);
     // scrolling the page changes the scene (the level decides how), not the view

@@ -41,8 +41,9 @@ export interface FlightSound {
 const IDLE = 620;
 const FULL = 2670;
 const ORDER = 2;
-/** how loud it is against everything else (the music and the weather sit around 0.1) */
-const LEVEL = 0.6;
+/** How loud it is against everything else (the music and the weather sit around 0.1). Measured as it
+ *  comes out, taking off, it is now about as loud as the music under it; it was three times that (0.6). */
+const LEVEL = 0.18;
 
 type Ctx = BaseAudioContext;
 

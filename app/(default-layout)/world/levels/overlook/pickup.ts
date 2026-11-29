@@ -18,6 +18,7 @@
 import { type DataTexture, Group, Mesh, type Object3D, type ShaderMaterial, Vector3 } from 'three';
 import { spotLight } from '../../engine/atmos';
 import { Builder, type V3 } from '../../engine/builder';
+import { Deck, DeckShape } from '../../engine/deck';
 import type { Engine } from '../../engine/engine';
 import type { GlowBatch } from '../../engine/fx';
 import { type RGB, clamp, hash2, lerp, mixRGB, noise2 } from '../../engine/math';
@@ -412,6 +413,27 @@ export class Pickup {
         [-TOP, ROOF, SCREEN], [TOP, ROOF, SCREEN], [-TOP, ROOF, BACKLIGHT], [TOP, ROOF, BACKLIGHT],
       ],
     });
+    // What of it is solid to somebody on foot, and can be jumped onto and ridden (deck.ts): its body
+    // all round up to the belt line; the bonnet, the windscreen (which is a way up from the one to the
+    // other) and the roof; the sides and the back of the cab; the bed, and the tops of its sides and
+    // of its tailgate, which are stepped over coming and going.
+    this.vehicle.deck = new Deck(
+      this.group,
+      new DeckShape()
+        .box(-BODY, BODY, NOSE - 0.1, TAIL + 0.1, 0.3, BELT, false)
+        .face([-0.78, 0.89, NOSE], [0.78, 0.89, NOSE], [0.78, BELT + 0.01, SCUTTLE], [-0.78, BELT + 0.01, SCUTTLE])
+        .face([-GLASS, BELT, SCUTTLE], [GLASS, BELT, SCUTTLE], [TOP, ROOF + 0.03, SCREEN], [-TOP, ROOF + 0.03, SCREEN])
+        .floor(-TOP, TOP, SCREEN, BACKLIGHT, ROOF + 0.03)
+        .face([-GLASS, BELT, SCUTTLE], [-GLASS, BELT, CAB], [-TOP, ROOF, BACKLIGHT], [-TOP, ROOF, SCREEN])
+        .face([GLASS, BELT, SCUTTLE], [GLASS, BELT, CAB], [TOP, ROOF, BACKLIGHT], [TOP, ROOF, SCREEN])
+        .face([-GLASS, BELT, CAB], [GLASS, BELT, CAB], [TOP, ROOF, BACKLIGHT], [-TOP, ROOF, BACKLIGHT])
+        .floor(-0.73, 0.73, CAB + 0.06, TAIL - 0.06, 0.58)
+        .floor(-BODY, -0.71, CAB, TAIL, BELT)
+        .floor(0.71, BODY, CAB, TAIL, BELT)
+        .floor(-BODY, BODY, TAIL - 0.08, TAIL + 0.02, BELT)
+        .build(),
+      'metal',
+    );
   }
 
   /** It is not where it was parked. */
