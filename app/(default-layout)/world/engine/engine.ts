@@ -365,7 +365,12 @@ export class Engine {
   private shotT = 1;
   private shotDur = 1;
   private shotEase: (k: number) => number = (k) => smooth(0, 1, k);
-  private scope = { on: false, t: 0 };
+  /** Looking closely at something (enterScope): how far into it the view is; how far the glass has been
+   *  swung from where it was first pointed, degrees to the right and up, and how far it may be; whether
+   *  it is a plain look with no glass round it; (on foot) that the view is to be put back where the
+   *  page keeps it once the eye has come away; and where the pointer was when the glass was taken up,
+   *  and at the last look. */
+  private scope = { on: false, t: 0, yaw: 0, pitch: 0, arc: [0, 0] as [number, number], plain: false, back: false, px: 0, py: 0, lx: 0, ly: 0 };
   private fade = { v: 0, from: 0, to: 0, t: 1, dur: 1, done: null as (() => void) | null };
   private flashV = new Vector3();
   private observer: ResizeObserver;
@@ -786,12 +791,18 @@ export class Engine {
     this.shotEase = ease ?? ((k) => smooth(0, 1, k));
   }
 
-  /** Put an eye to something: the view closes to a circle on `shot`. Any
-   *  click, Escape or scroll steps back. */
-  enterScope(shot: Shot) {
+  /** Put an eye to something: the view closes to a circle on `shot`. Any click, Escape or scroll steps
+   *  back. While it is looked through, a telescope is steered: by the mouse or the look stick on foot,
+   *  and from the page by moving the pointer away from where it was when the glass was taken up (the
+   *  further, the faster it swings; a finger drags the view with it). `arc` is how far it swings
+   *  either way from where it was first pointed, degrees across and degrees up and down (a telescope on
+   *  its stand, unless told otherwise). `plain`: no glass at all, only the eye brought in close on the
+   *  thing (a mirror looked into): no circle is drawn round the view, and it stays on what it is on. */
+  enterScope(shot: Shot, o: { arc?: [number, number]; plain?: boolean } = {}) {
     if (this.scope.on) return;
     this.moveTo(shot, 1.3);
-    this.scope.on = true;
+    const at = this.pointer;
+    Object.assign(this.scope, { on: true, yaw: 0, pitch: 0, arc: o.plain ? [0, 0] : (o.arc ?? [32, 16]), plain: !!o.plain, back: false, px: at.tx, py: at.ty, lx: at.tx, ly: at.ty });
     this.hovered = null;
     this.onCursor?.(false);
     this.onScope?.(true);
@@ -801,7 +812,10 @@ export class Engine {
   exitScope() {
     if (!this.scope.on) return;
     this.scope.on = false;
-    this.moveTo(this.shotName, 1.1);
+    // (On foot the eye simply comes away from it, back to where the walker's own is: the page's view is
+    // not travelled to on the way, and is put back once it has. See updateCamera.)
+    if (this.explore.on) this.scope.back = true;
+    else this.moveTo(this.shotName, 1.1);
     this.onScope?.(false);
     this.audio.ui('close');
   }
@@ -886,6 +900,7 @@ export class Engine {
     }
     const m = this.settings.motion ? 1 : 0;
     const p = this.pointer;
+    const ex0 = this.explore;
     // (what little a touch moves it, it moves slowly)
     const k = 1 - Math.exp(-dt * (this.touch ? 1.1 : 3));
     p.x += (p.tx * m - p.x) * k;
@@ -894,6 +909,29 @@ export class Engine {
     if (this.shotT < 1) this.shotT = Math.min(1, this.shotT + dt / this.shotDur);
     const sk = this.scope;
     sk.t = clamp(sk.t + (sk.on ? dt / 1.1 : -dt / 0.7));
+    if (sk.back && sk.t <= 0) {
+      sk.back = false;
+      this.cut(this.named(this.shotName));
+    }
+    // From the page a telescope is swung by the pointer. A mouse leans it: moved away from where it
+    // was when the glass was taken up, it swings the glass that way, the further the faster (a view's
+    // width and a half a second at most), and brought back it leaves it where it has got to. A finger
+    // drags the view along with it. (A finger put down somewhere new is not a drag.)
+    if (sk.on && !ex0.on && !this.pointer.ui) {
+      const [mx, my] = [p.tx - sk.lx, p.ty - sk.ly];
+      if (this.touch) {
+        if (Math.abs(mx) + Math.abs(my) < 0.3) {
+          sk.yaw = clamp(sk.yaw - mx * this.to.fov * cam.aspect * 0.5, -sk.arc[0], sk.arc[0]);
+          sk.pitch = clamp(sk.pitch - my * this.to.fov * 0.5, -sk.arc[1], sk.arc[1]);
+        }
+      } else {
+        const push = (v: number) => Math.sign(v) * clamp((Math.abs(v) - 0.16) / 0.5);
+        sk.yaw = clamp(sk.yaw + push(p.tx - sk.px) * this.to.fov * 1.6 * dt, -sk.arc[0], sk.arc[0]);
+        sk.pitch = clamp(sk.pitch + push(p.ty - sk.py) * this.to.fov * 1.6 * dt, -sk.arc[1], sk.arc[1]);
+      }
+    }
+    sk.lx = p.tx;
+    sk.ly = p.ty;
     if (!m) {
       // with motion off nothing eases: the view simply is where it should be
       this.scroll.t = this.scroll.target;
@@ -948,12 +986,13 @@ export class Engine {
     }
     this.pose = s;
     cam.fov = s.fov + narrow * 9;
-    // through a telescope the pointer looks around; otherwise it only leans
-    const lookX = lerp(2.4, s.fov * 0.55, sk.t);
-    const lookY = lerp(1.4, s.fov * 0.35, sk.t);
-    const drift = (this.touch ? 2.6 : 1) * (1 - sk.t * 0.8) * m;
-    const yaw = s.yaw + p.x * lookX + Math.sin(this.time * 0.19) * 0.3 * drift;
-    const pitch = s.pitch + p.y * lookY + Math.sin(this.time * 0.15 + 1.3) * 0.18 * drift;
+    // through a telescope the pointer looks around (and the glass is swung: see enterScope); in a
+    // plain close look it does nothing at all; otherwise it only leans
+    const lookX = lerp(2.4, sk.plain ? 0 : s.fov * 0.55, sk.t);
+    const lookY = lerp(1.4, sk.plain ? 0 : s.fov * 0.35, sk.t);
+    const drift = (this.touch ? 2.6 : 1) * (1 - sk.t * (sk.plain ? 1 : 0.8)) * m;
+    const yaw = s.yaw + sk.yaw * sk.t + p.x * lookX + Math.sin(this.time * 0.19) * 0.3 * drift;
+    const pitch = s.pitch + sk.pitch * sk.t + p.y * lookY + Math.sin(this.time * 0.15 + 1.3) * 0.18 * drift;
     const yr = rad(yaw);
     const lean = 1 - sk.t;
     cam.position.set(s.x + Math.cos(yr) * p.x * 0.4 * lean, s.y + p.y * 0.16 * lean, s.z + Math.sin(yr) * p.x * 0.4 * lean);
@@ -1242,6 +1281,15 @@ export class Engine {
   lookBy(dx: number, dy: number) {
     const ex = this.explore;
     if (!ex.on) return;
+    // (with an eye to a telescope it is the telescope that is turned, as far as its stand lets it and
+    // the more finely the closer it looks; a plain close look stays where it is)
+    const sk = this.scope;
+    if (sk.on) {
+      const fine = clamp(this.to.fov / 40, 0.03, 1);
+      sk.yaw = clamp(sk.yaw + dx * fine, -sk.arc[0], sk.arc[0]);
+      sk.pitch = clamp(sk.pitch - dy * fine, -sk.arc[1], sk.arc[1]);
+      return;
+    }
     ex.idle = 0;
     if (ex.vehicle) {
       ex.orbit += dx;
@@ -1467,7 +1515,7 @@ export class Engine {
     (u.uFlash.value as Vector3).copy(this.flashV);
     const sk = this.scope.t;
     const ek = sk * sk * (3 - 2 * sk);
-    (u.uScope.value as Vector4).set(0.5, 0.5, lerp(1.4, 0.43, ek), sk > 0 ? 1 : 0);
+    (u.uScope.value as Vector4).set(0.5, 0.5, lerp(1.4, 0.43, ek), sk > 0 && !this.scope.plain ? 1 : 0);
 
     const r = this.renderer;
     this.mirrors.forEach((m) => m.render(r, this.scene, this.camera, this.last / 1000));

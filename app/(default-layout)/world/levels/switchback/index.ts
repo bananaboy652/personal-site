@@ -56,7 +56,7 @@ import { buildShrine, shrineCedars } from './gate';
 import { EMBER, type Fox, TRUCK, type Truck, buildFox, buildPole, buildShelter, buildTruck, buildVending } from './props';
 import { Ground, Hull, type P3, inGap } from './road';
 import { Emitters, lampBuzz, machineHum, sockFlap, wireSong } from './sound';
-import { FLOOR, HEAD_SHORTER, type RoadPoint, TRACK_N, at, buildTerrain, descent, heightAt, plantPines, polar, railLine, riverN } from './terrain';
+import { FLOOR, HEAD_SHORTER, type RoadPoint, TRACK_N, at, buildTerrain, descent, heightAt, plantPines, springGlade, polar, railLine, riverN } from './terrain';
 import { type LocalTextures, createLocalTextures } from './textures';
 import { addCut, buildTunnel, inSummit, summitAbout, summitCut, summitTurn } from './tunnel';
 import { type Spark, inCorridor, runTrain } from './town';
@@ -760,17 +760,12 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     // (close enough that the glass fills the view: on an upright screen it is the width that it has to fit)
     const fit = Math.min(1, e.camera.aspect * 0.92);
     const fov = clamp((Math.atan(0.6 / (Math.max(d, 1) * fit)) * 360) / Math.PI, 3.2, 40);
-    // Through a glass the pointer looks around, and it is resting on the mirror (off to one
-    // side of the window) when this starts: lean the other way by as much, so that the mirror
-    // begins in the middle of it.
-    let yaw = 0;
-    let pitch = 0;
-    const at = { x: 0, y: 0 };
-    if (!e.exploring && !e.touch && e.project(m, at)) {
-      yaw = -((at.x / e.stats.w) * 2 - 1) * fov * 0.55;
-      pitch = -(1 - (at.y / e.stats.h) * 2) * fov * 0.35;
-    }
-    e.enterScope({ pos: [from[0], from[1], from[2]], look: [m.x, m.y, m.z], yaw, pitch, fov });
+    // The eye is simply brought in on it, from where it is, and stays on it: nothing is drawn round
+    // the view and the pointer does not look about (see Engine.enterScope: a plain look).
+    const shot: Shot = { pos: [from[0], from[1], from[2]], look: [m.x, m.y, m.z], yaw: 0, pitch: 0, fov };
+    e.enterScope(shot, { plain: true });
+    // (on foot there is no framed view to travel from)
+    if (e.exploring) e.cut(shot);
   }
 
   shooFox() {
@@ -930,7 +925,8 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       crownB.pop();
     });
     // (and the cedars round the lower shrine, which are planted by hand: see gate.ts)
-    const trees = [...plantPines().filter((_, i) => !FELLED.includes(i)), ...shrineCedars(this.drawn)];
+    // (...and the young ones in the glade where the old spring was, which come after all the rest: see springGlade)
+    const trees = [...plantPines().filter((_, i) => !FELLED.includes(i)), ...shrineCedars(this.drawn), ...springGlade(this.drawn).pines];
     // (a trunk is something to walk into; the boughs are not)
     this.solids.push(() => {
       for (const t of trees) this.ground.circle(t.x, t.z, Math.max(0.3, t.h * t.w * 0.034), t.y - 1, t.y + t.h * 0.5);
@@ -1190,7 +1186,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.add(rim, psxMaterial(shared, { map: this.local.mirror, lit: false, cut: true, tint: [1.15, 1.15, 1.15] }));
     // (the way the glass faces, and its middle: a finger's breadth behind the rim)
     const facing: [number, number, number] = [Math.sin(toYou) * Math.cos(MIRROR_TILT), -Math.sin(MIRROR_TILT), Math.cos(toYou) * Math.cos(MIRROR_TILT)];
-    this.mirror = new Mirror(this.engine, { at: [qx + facing[0] * 0.055, qy + facing[1] * 0.055, qz + facing[2] * 0.055], facing, radius: 0.415, size: 128, range: 80 });
+    this.mirror = new Mirror(this.engine, { at: [qx + facing[0] * 0.055, qy + facing[1] * 0.055, qz + facing[2] * 0.055], facing, radius: 0.415, size: 512, range: 80 });
     this.root.add(this.mirror.mesh);
     this.mirrorPos.set(qx, qy, qz);
 

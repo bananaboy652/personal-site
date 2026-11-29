@@ -346,7 +346,8 @@ export function ribbon(b: Builder, pts: P3[], width: number, color: RGB, lift = 
     const [ax, az] = across(pts, i);
     const [bx, bz] = across(pts, i + 1);
     const len = Math.hypot(q.x - p.x, q.z - p.z);
-    b.quad([p.x - ax * h, p.y + lift, p.z - az * h], [p.x + ax * h, p.y + lift, p.z + az * h], [q.x + bx * h, q.y + lift, q.z + bz * h], [q.x - bx * h, q.y + lift, q.z - bz * h], [0, v, 1, v + len / 7], color);
+    // (a tile to seven metres both ways: a wide road takes two across)
+    b.quad([p.x - ax * h, p.y + lift, p.z - az * h], [p.x + ax * h, p.y + lift, p.z + az * h], [q.x + bx * h, q.y + lift, q.z + bz * h], [q.x - bx * h, q.y + lift, q.z - bz * h], [0, v, Math.max(1, Math.round(width / 7)), v + len / 7], color);
     v += len / 7;
   }
 }
@@ -395,23 +396,31 @@ export function banks(b: Builder, pts: P3[], width: number, color: RGB, ground: 
     return [lerp(ex, fx, k), lerp(p.y, fy, k) + Math.max(0, up), lerp(ez, fz, k)];
   };
   const grit: RGB = [color[0] * 0.78, color[1] * 0.8, color[2] * 0.84];
+  // (The snow on them is laid by the metre, as it is on the land beside them: so much of a tile across
+  // the ridge, so much down the slope, and on along the road without a break. It was one tile to each
+  // face whatever the face's size, and on a long one it was drawn out into streaks.)
+  const US = 0.22;
+  let v = 0;
   for (let i = 0; i < pts.length - 1; i++) {
     const [p, q] = [pts[i], pts[i + 1]];
     const [ax, az] = across(pts, i);
     const [bx, bz] = across(pts, i + 1);
+    const v1 = v + Math.hypot(q.x - p.x, q.z - p.z) * US;
     for (const s of [-1, 1]) {
       const [e0, e1]: [number, number, number][] = [[p.x + ax * h * s, p.y, p.z + az * h * s], [q.x + bx * h * s, q.y, q.z + bz * h * s]];
       const [c0, c1] = [crest(p, i, ax, az, s), crest(q, i + 1, bx, bz, s)];
       const [f0, f1] = [foot(p, ax, az, s), foot(q, bx, bz, s)];
+      const [ue, uf] = [1.05 * US, -Math.hypot(f0[0] - c0[0], f0[2] - c0[2]) * US];
       // (each face is wound to look up, whichever side of the road it is on)
       if (s < 0) {
-        b.quad(c0, e0, e1, c1, [0, 0, 1, 1], color, grit, grit, color);
-        b.quad(f0, c0, c1, f1, [0, 0, 1, 1], color);
+        b.quad(c0, e0, e1, c1, [0, v, ue, v1], color, grit, grit, color);
+        b.quad(f0, c0, c1, f1, [uf, v, 0, v1], color);
       } else {
-        b.quad(e0, c0, c1, e1, [0, 0, 1, 1], grit, color, color, grit);
-        b.quad(c0, f0, f1, c1, [0, 0, 1, 1], color);
+        b.quad(e0, c0, c1, e1, [ue, v, 0, v1], grit, color, color, grit);
+        b.quad(c0, f0, f1, c1, [0, v, uf, v1], color);
       }
     }
+    v = v1;
   }
 }
 
@@ -442,7 +451,7 @@ export function bankEnds(b: Builder, pts: P3[], width: number, color: RGB, groun
     };
     const [eL, eR]: V[] = [[p.x - ax * h, p.y, p.z - az * h], [p.x + ax * h, p.y, p.z + az * h]];
     // across the end, and a fan round each corner to where the side's own bank comes down
-    facing(b, eL, eR, foot(h, 1), foot(-h, 1), UP, [0, 0, 1, 1], color, color, low, low);
+    facing(b, eL, eR, foot(h, 1), foot(-h, 1), UP, [0, 0, width * 0.22, out * 0.22], color, color, low, low);
     for (const s of [-1, 1]) {
       const e = s < 0 ? eL : eR;
       const corner = foot(s * (h + 1), 1);

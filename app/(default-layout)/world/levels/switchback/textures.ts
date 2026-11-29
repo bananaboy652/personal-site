@@ -8,12 +8,16 @@ import { makeTexture, ramp } from '../../engine/textures';
 type Pixel = [number, number, number, number?];
 const pal = (...c: string[]) => c.map(hex);
 
-/** Lying snow: soft drifts, a little sparkle. Averages about 0.86. */
+/** Lying snow: soft drifts, a finer grain over them, a little sparkle. Averages about 0.86.
+ *  (It is twice as fine as it was, and most of what was noise from one dot to the next is now grain
+ *  a hand across: at 64 dots to four and a half metres of ground, each a different shade from its
+ *  neighbour, the land was a coarse check that crawled at a glancing angle, and looked it beside
+ *  anything better made. The drifts are the same size on the ground as they were.) */
 function snow() {
-  const p: RGB[] = [0.7, 0.78, 0.84, 0.9, 0.95, 1].map((k) => [k * 0.97, k * 0.985, k]);
-  return makeTexture(64, 64, (x, y) => {
-    const n = fbm(x / 16, y / 16, 3, 3, 4) * 0.75 + hash2(x, y, 9) * 0.25;
-    const glint = hash2(x, y, 31) > 0.985 ? 0.5 : 0;
+  const p: RGB[] = [0.72, 0.79, 0.845, 0.9, 0.95, 1].map((k) => [k * 0.97, k * 0.985, k]);
+  return makeTexture(128, 128, (x, y) => {
+    const n = fbm(x / 32, y / 32, 3, 3, 4) * 0.66 + fbm(x / 8, y / 8, 17, 2, 16) * 0.24 + hash2(x, y, 9) * 0.1;
+    const glint = hash2(x, y, 31) > 0.992 ? 0.5 : 0;
     return ramp(p, clamp((n - 0.2) * 1.7) + glint, x, y) as Pixel;
   });
 }

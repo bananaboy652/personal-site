@@ -164,10 +164,14 @@ export function buildShrine(kit: ShrineKit): Shrine {
   };
   const ground = (x: number, z: number) => land(...out(x, z));
   /** a triangle of lying snow or packed ground, wound whichever way faces it up, textured by where it lies */
-  const up = (b: Builder, a: V3, bb: V3, c: V3, ca: RGB, cb: RGB = ca, cc: RGB = ca) => {
+  const up = (b: Builder, a: V3, bb: V3, c: V3, ca: RGB, cb: RGB = ca, cc: RGB = ca, even = false) => {
     const uv = (p: V3): [number, number] => [p[0] * 0.22, p[2] * 0.22];
-    if ((c[2] - bb[2]) * (a[0] - bb[0]) - (c[0] - bb[0]) * (a[2] - bb[2]) >= 0) b.tri(a, bb, c, uv(a), uv(bb), uv(c), ca, cb, cc);
-    else b.tri(a, c, bb, uv(a), uv(c), uv(bb), ca, cc, cb);
+    // (`even`: lit as one level floor and not face by face. The yard is a fan of big triangles, none
+    // quite in the plane of the next: lit each by its own tilt, they showed as a wheel of light and
+    // dark wedges.)
+    const n: [V3, V3, V3] | undefined = even ? [[0, 1, 0], [0, 1, 0], [0, 1, 0]] : undefined;
+    if ((c[2] - bb[2]) * (a[0] - bb[0]) - (c[0] - bb[0]) * (a[2] - bb[2]) >= 0) b.tri(a, bb, c, uv(a), uv(bb), uv(c), ca, cb, cc, n);
+    else b.tri(a, c, bb, uv(a), uv(c), uv(bb), ca, cc, cb, n);
   };
   const mix = (a: RGB, b: RGB, k: number): RGB => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)];
   const lights: BakedLight[] = [];
@@ -228,16 +232,17 @@ export function buildShrine(kit: ShrineKit): Shrine {
       const [x, z] = [lerp(cx, q.x, j / RINGS), lerp(cz, q.z, j / RINGS)];
       return [x, yardAt(x, z), z];
     };
-    const shade = (j: number) => mix(PACKED, BANK, (j / RINGS) ** 2 * 0.7);
+    // (packed snow all over, paling a little toward its edge)
+    const shade = (j: number) => mix(PACKED, BANK, (j / RINGS) ** 2 * 0.4);
     hull.add(
       snow,
       () => {
         snow.reset();
         for (let i = 0; i < rim.length; i++) {
-          up(snow, v(i, 0), v(i, 1), v(i + 1, 1), shade(0), shade(1), shade(1));
+          up(snow, v(i, 0), v(i, 1), v(i + 1, 1), shade(0), shade(1), shade(1), true);
           for (let j = 1; j < RINGS; j++) {
-            up(snow, v(i, j), v(i, j + 1), v(i + 1, j + 1), shade(j), shade(j + 1), shade(j + 1));
-            up(snow, v(i, j), v(i + 1, j + 1), v(i + 1, j), shade(j), shade(j + 1), shade(j));
+            up(snow, v(i, j), v(i, j + 1), v(i + 1, j + 1), shade(j), shade(j + 1), shade(j + 1), true);
+            up(snow, v(i, j), v(i + 1, j + 1), v(i + 1, j), shade(j), shade(j + 1), shade(j), true);
           }
           if (!rim[i].skirt) continue;
           // the bank: down to the land, a couple of paces out
@@ -435,20 +440,10 @@ export function buildShrine(kit: ShrineKit): Shrine {
   /* ---- the plough's way round the yard ---- */
 
   const loop: P3[] = turning().map(([x, z]) => ({ x, y: yardAt(x, z), z }));
-  // where it goes round the snow is packed harder and darker: its track, laid a finger above the yard
-  // (once along the way in, which is also the way out)
-  const edge = (i: number, side: number): V3 => {
-    const [a, b] = [loop[Math.max(i - 1, 0)], loop[Math.min(i + 1, loop.length - 1)]];
-    const l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
-    const [x, z] = [loop[i].x - ((b.z - a.z) / l) * 1.65 * side, loop[i].z + ((b.x - a.x) / l) * 1.65 * side];
-    return [x, yardAt(x, z) + 0.07, z];
-  };
-  const TRACK: RGB = [0.33, 0.36, 0.48];
-  snow.reset();
-  for (let i = 0; i < loop.length - 7; i++) {
-    up(snow, edge(i, -1), edge(i, 1), edge(i + 1, 1), TRACK);
-    up(snow, edge(i, -1), edge(i + 1, 1), edge(i + 1, -1), TRACK);
-  }
+  // (Its track was once drawn: a band of darker snow three paces wide laid a finger above the yard,
+  // round the loop and out across the road and the road's banks. Nobody took it for a track. It was a
+  // road-coloured teardrop lying on the yard for no reason anybody could see, and it fought the banks
+  // where it crossed them. The yard is packed snow all over, and the plough turns on that.)
 
   const [gx, gz] = out(0, zG);
   return {

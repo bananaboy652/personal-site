@@ -327,14 +327,23 @@ export class Bath {
     const corners: [number, number][] = [[TW, NS], [TE, NS], [TE, NN], [TW, NN]];
     corners.forEach(([t0, n0], i) => {
       const [t1, n1] = corners[(i + 1) % 4];
-      // (which way is out from this side)
-      const [ot, on] = [[0, -1], [1, 0], [0, 1], [-1, 0]][i];
+      // (which way is out from this side; and from the sides it meets at either end)
+      const OUT = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+      const [ot, on] = OUT[i];
       const parts = Math.ceil(Math.hypot(t1 - t0, n1 - n0) / 2.3);
       for (let k = 0; k < parts; k++) {
         const [ta, na] = [lerp(t0, t1, k / parts), lerp(n0, n1, k / parts)];
         const [tb, nb] = [lerp(t0, t1, (k + 1) / parts), lerp(n0, n1, (k + 1) / parts)];
-        const foot = (t: number, n: number): V3 => rc(t + ot * 0.14, n + on * 0.14, ground(...at(t + ot * 0.14, n + on * 0.14)) - 0.5);
-        hull.add(stone, () => face(stone.reset(), [foot(ta, na), foot(tb, nb), rc(tb, nb, T), rc(ta, na, T)], rc(ta + ot * 9, na + on * 9, T), [WALL_A, WALL_A, WALL_B, WALL_B], 0.3), false, true);
+        // The wall leans out to its foot. At a corner its foot is out both ways, where the next wall's
+        // foot is too: each used to lean its own way only, and between the two there was a gap the
+        // shape of a wedge, open from the ground to the coping, to see the hill through. (And its foot
+        // goes well down into the snow: the land dips between one length of it and the next.)
+        const foot = (t: number, n: number, end: number): V3 => {
+          const [et, en] = end < 0 ? OUT[(i + 3) % 4] : end > 0 ? OUT[(i + 1) % 4] : [0, 0];
+          const [ft, fn] = [t + (ot + et) * 0.14, n + (on + en) * 0.14];
+          return rc(ft, fn, ground(...at(ft, fn)) - 0.9);
+        };
+        hull.add(stone, () => face(stone.reset(), [foot(ta, na, k === 0 ? -1 : 0), foot(tb, nb, k === parts - 1 ? 1 : 0), rc(tb, nb, T), rc(ta, na, T)], rc(ta + ot * 9, na + on * 9, T), [WALL_A, WALL_A, WALL_B, WALL_B], 0.3), false, true);
       }
     });
     // (a course of coping along the top of each, standing a hand's breadth proud of it: under snow on
@@ -546,47 +555,58 @@ export class Bath {
 
     /* ---- the hut: a board floor, three walls, a doorway toward the pool, a roof that falls to the back ---- */
 
-    hull.add(wood, () => put(wood, HT, HN, T).box(3.9, 0.12, 2.3, DARK, TIMBER, 1), true, false);
+    // It is built for whoever walks into it: the lintel is a head and a half over the floor, the roof
+    // at the back is not much lower, and there is a long stride of floor between the bench and the
+    // doorway. (It was a head lower all round and a stride shallower: whoever went in looked out
+    // over the top of its walls with the roof at their chin.) Its front stands where it stood.
+    const FRONT = HN + 1.15;
+    const BACK = HN - 1.55;
+    const MID = (FRONT + BACK) / 2;
+    /** how high the roof is over the terrace at a place: it falls to the back */
+    const roofAt = (n: number) => T + 2.44 + (n - BACK) * Math.tan(0.115);
+    hull.add(wood, () => put(wood, HT, MID, T).box(3.9, 0.12, FRONT - BACK, DARK, TIMBER, 1), true, false);
     for (const dt of [-1.95, 1.95]) {
-      put(wood, HT + dt, HN + 1.15, T).box(0.11, 2.1, 0.11, DARK, TIMBER);
-      put(wood, HT + dt, HN - 1.15, T).box(0.11, 1.8, 0.11, DARK, TIMBER);
-      hull.add(wood, () => put(wood, HT + dt, HN, T).box(0.05, 1.8, 2.2, DARK, TIMBER, 1.2), false, true);
+      put(wood, HT + dt, FRONT, T).box(0.11, 2.72, 0.11, DARK, TIMBER);
+      put(wood, HT + dt, BACK, T).box(0.11, 2.42, 0.11, DARK, TIMBER);
+      hull.add(wood, () => put(wood, HT + dt, MID, T).box(0.05, 2.42, FRONT - BACK - 0.1, DARK, TIMBER, 1.2), false, true);
       // (toward the pool it is boarded to the waist either side of the doorway, and open above)
-      hull.add(wood, () => put(wood, HT + dt * 0.69, HN + 1.15, T).box(1.1, 0.95, 0.05, DARK, TIMBER, 1.2), false, true);
-      put(wood, HT + dt * 0.375, HN + 1.15, T).box(0.1, 2.08, 0.1, DARK, TIMBER);
+      hull.add(wood, () => put(wood, HT + dt * 0.69, FRONT, T).box(1.1, 0.95, 0.05, DARK, TIMBER, 1.2), false, true);
+      put(wood, HT + dt * 0.375, FRONT, T).box(0.1, 2.7, 0.1, DARK, TIMBER);
     }
-    hull.add(wood, () => put(wood, HT, HN - 1.15, T).box(3.8, 1.8, 0.05, DARK, TIMBER, 1.2), false, true);
-    put(wood, HT, HN + 1.15, T + 1.93).box(4.0, 0.1, 0.1, DARK, TIMBER);
-    put(wood, HT, HN - 1.15, T + 1.74).box(4.0, 0.08, 0.1, DARK, TIMBER);
-    put(wood, HT, HN + 0.2, T + 1.96).rotateX(-0.115).box(4.5, 0.06, 3.5, [0.2, 0.17, 0.17], [0.3, 0.26, 0.25]);
-    put(snow, HT, HN + 0.2, T + 1.96).rotateX(-0.115).translate(0, 0.06, -0.04).box(4.4, 0.17, 3.36, SNOW_LO, SNOW);
+    hull.add(wood, () => put(wood, HT, BACK, T).box(3.8, 2.42, 0.05, DARK, TIMBER, 1.2), false, true);
+    put(wood, HT, FRONT, T + 2.58).box(4.0, 0.1, 0.1, DARK, TIMBER);
+    put(wood, HT, BACK, T + 2.36).box(4.0, 0.08, 0.1, DARK, TIMBER);
+    put(wood, HT, MID + 0.25, roofAt(MID + 0.25)).rotateX(-0.115).box(4.5, 0.06, FRONT - BACK + 1.2, [0.2, 0.17, 0.17], [0.3, 0.26, 0.25]);
+    put(snow, HT, MID + 0.25, roofAt(MID + 0.25)).rotateX(-0.115).translate(0, 0.06, -0.04).box(4.4, 0.17, FRONT - BACK + 1.06, SNOW_LO, SNOW);
     // inside: a bench along the back, a shelf over it with three baskets, pegs and somebody's towel
-    hull.add(wood, () => put(wood, HT - 0.4, HN - 0.85, T + 0.48).box(2.6, 0.05, 0.38, TIMBER, TIMBER_HI, 1), true, false);
-    for (const dt of [-1.1, 1.1]) put(wood, HT - 0.4 + dt, HN - 0.85, T + 0.12).box(0.06, 0.36, 0.34, DARK, TIMBER);
-    put(wood, HT, HN - 0.97, T + 1.3).box(3.6, 0.04, 0.32, TIMBER, TIMBER_HI, 1);
+    hull.add(wood, () => put(wood, HT - 0.4, BACK + 0.3, T + 0.48).box(2.6, 0.05, 0.38, TIMBER, TIMBER_HI, 1), true, false);
+    for (const dt of [-1.1, 1.1]) put(wood, HT - 0.4 + dt, BACK + 0.3, T + 0.12).box(0.06, 0.36, 0.34, DARK, TIMBER);
+    put(wood, HT, BACK + 0.18, T + 1.3).box(3.6, 0.04, 0.32, TIMBER, TIMBER_HI, 1);
     for (const dt of [-1.15, 0, 1.15]) {
-      put(wood, HT + dt, HN - 0.97, T + 1.34).scale(0.46, 1, 0.3).prism(0.6, 0.7071, 0.11, 4, { twist: 0.5, color: [0.46, 0.36, 0.22], colorTop: [0.8, 0.66, 0.42], uRepeat: 6, vRepeat: 2 });
-      put(wood, HT + dt, HN - 0.97, T + 1.345).box(0.36, 0.012, 0.22, [0.3, 0.24, 0.16]);
-      this.baskets.push(rc(HT + dt, HN - 0.97, T + 1.357));
+      put(wood, HT + dt, BACK + 0.18, T + 1.34).scale(0.46, 1, 0.3).prism(0.6, 0.7071, 0.11, 4, { twist: 0.5, color: [0.46, 0.36, 0.22], colorTop: [0.8, 0.66, 0.42], uRepeat: 6, vRepeat: 2 });
+      put(wood, HT + dt, BACK + 0.18, T + 1.345).box(0.36, 0.012, 0.22, [0.3, 0.24, 0.16]);
+      this.baskets.push(rc(HT + dt, BACK + 0.18, T + 1.357));
     }
     for (const dn of [-0.45, 0.05, 0.55]) put(wood, HT + 1.89, HN + dn, T + 1.5).box(0.09, 0.03, 0.03, DARK);
     put(bits, HT + 1.85, HN + 0.05, T + 0.98).box(0.02, 0.53, 0.26, [0.82, 0.8, 0.74], CREAM);
-    // the curtain in the doorway: three short lengths of blue cloth on a rod, a pale band along their hems
-    put(wood, HT, HN + 1.2, T + 1.9).box(1.42, 0.03, 0.03, DARK);
+    // the curtain in the doorway: three short lengths of blue cloth on a rod under the lintel, a pale
+    // band along their hems, which hang clear of the head of whoever comes in
+    put(wood, HT, FRONT + 0.05, T + 2.52).box(1.42, 0.03, 0.03, DARK);
     for (let i = -1; i <= 1; i++) {
-      const cloth = () => put(bits, HT + i * 0.45, HN + 1.2, T + 1.9).rotateX(i * 0.05);
-      cloth().translate(0, -0.54, 0).box(0.43, 0.54, 0.012, [INDIGO[0] * 0.8, INDIGO[1] * 0.8, INDIGO[2] * 0.8], INDIGO);
-      cloth().translate(0, -0.47, 0.008).box(0.43, 0.05, 0.004, CREAM);
+      const cloth = () => put(bits, HT + i * 0.45, FRONT + 0.05, T + 2.52).rotateX(i * 0.05);
+      cloth().translate(0, -0.38, 0).box(0.43, 0.38, 0.012, [INDIGO[0] * 0.8, INDIGO[1] * 0.8, INDIGO[2] * 0.8], INDIGO);
+      cloth().translate(0, -0.33, 0.008).box(0.43, 0.05, 0.004, CREAM);
     }
     // a paper lantern hung under the eave, beside the doorway
     {
       const [lt, ln] = [HT + 1.35, HN + 1.62];
-      put(bits, lt, ln, T + 1.88).box(0.012, 0.25, 0.012, [0.1, 0.1, 0.12]);
-      put(bits, lt, ln, T + 1.56).prism(0.085, 0.13, 0.15, 8, { color: [PAPER[0] * 0.8, PAPER[1] * 0.75, PAPER[2] * 0.7], colorTop: PAPER });
-      put(bits, lt, ln, T + 1.71).prism(0.13, 0.085, 0.15, 8, { color: PAPER, colorTop: [PAPER[0] * 0.85, PAPER[1] * 0.8, PAPER[2] * 0.75] });
-      put(bits, lt, ln, T + 1.535).prism(0.09, 0.09, 0.025, 8, { color: [0.1, 0.09, 0.1], capBottom: true });
-      put(bits, lt, ln, T + 1.86).prism(0.09, 0.09, 0.025, 8, { color: [0.1, 0.09, 0.1], capTop: true });
-      this.paper.set(...rc(lt, ln, T + 1.71));
+      const up = 0.62;
+      put(bits, lt, ln, T + 1.88 + up).box(0.012, 0.25, 0.012, [0.1, 0.1, 0.12]);
+      put(bits, lt, ln, T + 1.56 + up).prism(0.085, 0.13, 0.15, 8, { color: [PAPER[0] * 0.8, PAPER[1] * 0.75, PAPER[2] * 0.7], colorTop: PAPER });
+      put(bits, lt, ln, T + 1.71 + up).prism(0.13, 0.085, 0.15, 8, { color: PAPER, colorTop: [PAPER[0] * 0.85, PAPER[1] * 0.8, PAPER[2] * 0.75] });
+      put(bits, lt, ln, T + 1.535 + up).prism(0.09, 0.09, 0.025, 8, { color: [0.1, 0.09, 0.1], capBottom: true });
+      put(bits, lt, ln, T + 1.86 + up).prism(0.09, 0.09, 0.025, 8, { color: [0.1, 0.09, 0.1], capTop: true });
+      this.paper.set(...rc(lt, ln, T + 1.71 + up));
     }
 
     /* ---- the washing place: a slab, a stool, a bucket and ladle, a spout running into a trough ---- */

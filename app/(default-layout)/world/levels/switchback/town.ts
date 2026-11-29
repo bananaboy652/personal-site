@@ -598,6 +598,32 @@ export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
       hull.add(stone, () => place(stone).translate(0, -0.5, len / 2).box(0.36, 1.35, len, STONE_A, STONE_B, 0.3), false);
       place(snow).translate(0, 0.85, len / 2).box(0.42, 0.1, len, SNOW);
     }
+    // What is under it. The road was a sheet with a wall along each edge: from the ice it was not
+    // there at all, and its two ramps stood in the air over the river's banks. So: the underside of
+    // the slab, level with the foot of those walls; and under each ramp the abutment it stands on,
+    // a wall under either parapet down into the bank and one across where the ramp ends over it.
+    stone.reset().quad(wide(MAIN_T - half, n0, y0 - 0.5), wide(MAIN_T - half, n1, y1 - 0.5), wide(MAIN_T + half, n1, y1 - 0.5), wide(MAIN_T + half, n0, y0 - 0.5), [0, 0, 1, Math.abs(n1 - n0) / 7], STONE_A);
+    if (y0 === y1) return;
+    const under = (t: number, n: number) => ground(...at(t, n)) - 0.7;
+    const o = half + 0.36;
+    hull.add(
+      stone,
+      () => {
+        for (const s of [-1, 1]) {
+          const t = MAIN_T + s * o;
+          const q: [number, number, number][] = [wide(t, n0, under(t, n0)), wide(t, n1, under(t, n1)), wide(t, n1, y1 - 0.5), wide(t, n0, y0 - 0.5)];
+          // (wound to look out from the bridge, whichever side of it this is and whichever way the ramp runs)
+          if (s * (n1 - n0) > 0) stone.reset().quad(q[0], q[1], q[2], q[3], [0, 0, Math.abs(n1 - n0) / 4, 1], STONE_A, STONE_A, STONE_B, STONE_B);
+          else stone.reset().quad(q[1], q[0], q[3], q[2], [0, 0, Math.abs(n1 - n0) / 4, 1], STONE_A, STONE_A, STONE_B, STONE_B);
+        }
+        // the high end, across: it looks out over the river
+        const [nh, yh, toward] = y1 > y0 ? [n1, y1, n1 - n0] : [n0, y0, n0 - n1];
+        const e: [number, number, number][] = [wide(MAIN_T - o, nh, under(MAIN_T - o, nh)), wide(MAIN_T + o, nh, under(MAIN_T + o, nh)), wide(MAIN_T + o, nh, yh - 0.5), wide(MAIN_T - o, nh, yh - 0.5)];
+        if (toward < 0) stone.reset().quad(e[0], e[1], e[2], e[3], [0, 0, 2, 1], STONE_A, STONE_A, STONE_B, STONE_B);
+        else stone.reset().quad(e[1], e[0], e[3], e[2], [0, 0, 2, 1], STONE_A, STONE_A, STONE_B, STONE_B);
+      },
+      false,
+    );
   };
   const [fx0, fz0] = at(MAIN_T, b0);
   deck(b0, ground(fx0, fz0) + 0.14, b1, BRIDGE_Y);

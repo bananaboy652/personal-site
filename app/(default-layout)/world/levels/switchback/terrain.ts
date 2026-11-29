@@ -454,3 +454,55 @@ export function plantPines(): Tree[] {
   }
   return out;
 }
+
+/** The glade on the bench where the hot spring used to be, before the bath was built on its terrace
+ *  by the road. Nothing was ever planted here: the pines are kept out of the view from the bend down
+ *  to the lower shrine and the town (plantPines), and with the spring gone it was a bare field in
+ *  the middle of a wood. It is growing back: young pines, none of them tall enough to stand between
+ *  the bend and the shrine's gate; a few boulders the spring ran between; brush showing through the
+ *  snow. All of it from dice of its own, so that nothing else in the world is moved by it.
+ *  `land` is the height of the land as it is drawn. */
+export function springGlade(land: (x: number, z: number) => number): { pines: Tree[]; rocks: { x: number; y: number; z: number; r: number; turn: number }[]; brush: { x: number; y: number; z: number; s: number; turn: number }[] } {
+  const r = rng(13201);
+  const pines: Tree[] = [];
+  const rocks: { x: number; y: number; z: number; r: number; turn: number }[] = [];
+  const brush: { x: number; y: number; z: number; s: number; turn: number }[] = [];
+  const taken: [number, number, number][] = [];
+  const free = (x: number, z: number, d: number) => taken.every(([ax, az, ar]) => Math.hypot(x - ax, z - az) > d + ar);
+  /** somewhere in the glade: along the mountainside from t to t, down the bench from n to n (well clear of the road along its foot, and of the bath) */
+  const spot = (): [number, number] => at(5 + r() * 32.5, 89 + r() * 37);
+  /** how high anything may stand here and still be under the line of sight from the bend (the page's
+   *  own view is taken from there, 1.9 m up) to a little below the foot of the gate */
+  const sight = (x: number, z: number) => 1.9 - 0.2 * Math.hypot(x, z);
+  for (let i = 0; i < 500 && pines.length < 28; i++) {
+    const [x, z] = spot();
+    // (what is decided goes by the lie of the land as a rule, so that it is decided the same whoever asks;
+    // only where each thing stands is taken from the land as drawn)
+    const y = land(x, z);
+    const tall = Math.min(4.6 + r() * 6.4, sight(x, z) - heightAt(x, z) - 0.4);
+    const k = 0.84 + r() * 0.26;
+    const w = 0.9 + r() * 0.4;
+    const rot = r() * TAU;
+    const blue = 0.98 + r() * 0.06;
+    if (tall < 3.4 || !free(x, z, 2.4)) continue;
+    pines.push({ x, z, y: y - 0.3, h: tall, w, rot, tint: [k, k, k * blue] });
+    taken.push([x, z, 0.7]);
+  }
+  for (let i = 0; i < 200 && rocks.length < 8; i++) {
+    const [x, z] = spot();
+    const size = 0.5 + r() * r() * 0.9;
+    const turn = r() * TAU;
+    if (!free(x, z, 1.2 + size)) continue;
+    rocks.push({ x, y: land(x, z), z, r: size, turn });
+    taken.push([x, z, size]);
+  }
+  for (let i = 0; i < 300 && brush.length < 34; i++) {
+    const [x, z] = spot();
+    const s = 0.55 + r() * 0.6;
+    const turn = r() * TAU;
+    if (!free(x, z, 0.9)) continue;
+    brush.push({ x, y: land(x, z), z, s, turn });
+    taken.push([x, z, 0.3]);
+  }
+  return { pines, rocks, brush };
+}

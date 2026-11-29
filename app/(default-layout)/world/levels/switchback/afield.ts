@@ -33,7 +33,7 @@ import { type Ground, Hull, LOOP_GATE_AZ, type P3, ROAD, ROAD_W, across, banks, 
 import { Rail } from './ride';
 import { Run } from './run';
 import { Passage, type Shrine, buildShrine } from './shrine';
-import { D, FLOOR, at, nOf, polar, railLine, riverN, tOf } from './terrain';
+import { D, FLOOR, at, nOf, polar, railLine, riverN, tOf, springGlade } from './terrain';
 import type { LocalTextures } from './textures';
 import { BRIDGE, ICE_Y, MAIN_T, RIVER_HALF, type Spark, type Town, buildLevees } from './town';
 import { Wayside, heapSites, ridgeBy } from './wayside';
@@ -343,6 +343,29 @@ export class Afield {
     for (const l of shrine.lamps) this.lamp(l.at, l.color, l.size, l.flame);
     this.hearth = glows.add(shrine.hearth.x, shrine.hearth.y, shrine.hearth.z, 0.8, [0, 0, 0]);
     this.passage = new Passage({ engine, root, noise: tex.fogNoise, glows, gate: c.gate, mouth: c.mouth, hail: () => c.tower.flash(), say: (lines, seconds) => this.say(lines, seconds), rand: c.rand }, shrine);
+
+    /* ---- the glade where the spring was: boulders and brush among the young pines (the pines are the level's: see springGlade) ---- */
+
+    {
+      const glade = springGlade(drawn);
+      const ROCK_A: RGB = [0.3, 0.32, 0.4];
+      const ROCK_B: RGB = [0.6, 0.64, 0.76];
+      for (const q of glade.rocks) {
+        // a boulder half in the ground, snow on its shoulders; as solid as it looks
+        conc.reset().translate(q.x, q.y + q.r * 0.18, q.z).rotateY(q.turn).blob(q.r, { seed: Math.round(q.x * 7 + q.z * 13), jitter: 0.2, detail: 1, squash: [1.25, 0.72, 1], color: ROCK_A, colorTop: ROCK_B, uvScale: 1.4 });
+        snowB.reset().translate(q.x, q.y + q.r * 0.6, q.z).rotateY(q.turn).blob(q.r * 0.8, { seed: Math.round(q.x * 3 + q.z * 5), jitter: 0.14, detail: 1, squash: [1.2, 0.34, 1], color: [0.9, 0.95, 1.06], colorTop: [1.02, 1.07, 1.18], uvScale: 1.2 });
+        ground.circle(q.x, q.z, q.r * 0.95, q.y - 1, q.y + q.r * 0.75);
+      }
+      const TWIG: RGB = [0.3, 0.24, 0.19];
+      for (const q of glade.brush) {
+        // a few bare stems standing out of the snow, leaning apart, with snow caught in the fork of them
+        for (let k = 0; k < 4; k++) {
+          const a = q.turn + k * 1.7;
+          wood.reset().translate(q.x + Math.cos(a) * 0.07 * q.s, q.y - 0.1, q.z + Math.sin(a) * 0.07 * q.s).rotateY(-a).rotateZ(-0.22 - 0.16 * (k % 2)).prism(0.018, 0.008, (0.55 + 0.25 * ((k * 7) % 3)) * q.s, 4, { color: TWIG, colorTop: [0.42, 0.34, 0.27] });
+        }
+        snowB.reset().translate(q.x, q.y + 0.02, q.z).rotateY(q.turn).blob(0.2 * q.s, { seed: Math.round(q.x * 11 + q.z * 17), jitter: 0.16, detail: 0, squash: [1.3, 0.42, 1.1], color: [0.9, 0.95, 1.06], colorTop: [1.02, 1.07, 1.18], uvScale: 2 });
+      }
+    }
 
     /* ---- up the closed road: the airfield ---- */
 

@@ -269,7 +269,16 @@ export function buildStation(kit: Kit, k: Batch, yard: P3[]): Station {
     ribbon(k.on('road'), ring, 5, ROAD);
     F.at(k.on('road')).quad([-86.2, 0.03, 24.5], [-72.4, 0.03, 24.5], [-72.4, 0.03, 19.5], [-86.2, 0.03, 19.5], [0, 0, 2, 1], ROAD);
     // the island in the middle of it: a kerb, snow nobody has trodden, the town clock on its post
-    F.at(k.on('snow')).translate(cx, 0, cz).scale(1, 1, 0.105).prism(23.5, 22.6, 0.26, 20, { color: [0.9, 0.95, 1.06], colorTop: SNOW, capTop: true });
+    {
+      // (Its kerb is the side of a round thing squashed to this shape. Its top is laid apart, with the
+      // snow on it by the metre: as that round thing's lid it had one tile across the whole island,
+      // drawn out into streaks forty metres long.)
+      const sn = F.at(k.on('snow')).translate(cx, 0, cz);
+      sn.push().scale(1, 1, 0.105).prism(23.5, 22.6, 0.26, 20, { color: [0.9, 0.95, 1.06], colorTop: SNOW }).pop();
+      const rim = (i: number): [number, number, number] => [Math.cos((i / 20) * Math.PI * 2) * 22.6, 0.26, Math.sin((i / 20) * Math.PI * 2) * 22.6 * 0.105];
+      const uv = (q: [number, number, number]): [number, number] => [q[0] * 0.22, q[2] * 0.22];
+      for (let i = 0; i < 20; i++) sn.tri([0, 0.26, 0], rim(i + 1), rim(i), [0, 0], uv(rim(i + 1)), uv(rim(i)), SNOW, SNOW, SNOW);
+    }
     F.at(k.col).translate(cx, 0, cz).scale(1, 1, 0.105).prism(23.5, 22.6, 0.26, 20, { capTop: true });
     F.at(k.on('panel')).translate(cx, 0.1, cz).prism(0.11, 0.07, 3.3, 6, { color: IRON, colorTop: [0.4, 0.42, 0.5] });
     F.at(k.fence).translate(cx, 0, cz).box(0.24, 2.4, 0.24);
