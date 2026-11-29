@@ -313,6 +313,28 @@ export class Land {
     return u >= v ? a + (b - a) * u + (c - b) * v : a + (c - d) * u + (d - a) * v;
   }
 
+  /** Which way the drawn ground faces at (x, z): what the mesh's corners carry (see geometry), run across
+   *  the triangle as the picture runs it. Something laid on the ground with this is lit exactly as the
+   *  ground under it is. */
+  normal(x: number, z: number): [number, number, number] {
+    const { xs, zs, h } = this;
+    const w = xs.length;
+    const i = this.cell(xs, clamp(x, xs[0], xs[w - 1]));
+    const j = this.cell(zs, clamp(z, zs[0], zs[zs.length - 1]));
+    const u = clamp((x - xs[i]) / (xs[i + 1] - xs[i]));
+    const v = clamp((z - zs[j]) / (zs[j + 1] - zs[j]));
+    const at = (ii: number, jj: number): [number, number, number] => {
+      const il = Math.max(0, ii - 1), ir = Math.min(w - 1, ii + 1), jd = Math.max(0, jj - 1), ju = Math.min(zs.length - 1, jj + 1);
+      const sx = (h[jj * w + ir] - h[jj * w + il]) / (xs[ir] - xs[il]);
+      const sz = (h[ju * w + ii] - h[jd * w + ii]) / (zs[ju] - zs[jd]);
+      const l = Math.hypot(sx, 1, sz);
+      return [-sx / l, 1 / l, -sz / l];
+    };
+    const a = at(i, j), b = at(i + 1, j), c = at(i + 1, j + 1), d = at(i, j + 1);
+    const run = (k: 0 | 1 | 2) => (u >= v ? a[k] + (b[k] - a[k]) * u + (c[k] - b[k]) * v : a[k] + (c[k] - d[k]) * u + (d[k] - a[k]) * v);
+    return [run(0), run(1), run(2)];
+  }
+
   geometry(): BufferGeometry {
     const { xs, zs, h } = this;
     const w = xs.length;

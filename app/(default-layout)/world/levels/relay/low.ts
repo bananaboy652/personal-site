@@ -53,9 +53,24 @@
 //               going away in every direction: a great many masts. From the
 //               ground there are none. They answer the horn, nearest first.
 //
+// THE HEART. Tread on Will often enough and he throws you (people.ts): a long
+// way north, down through the cloud, onto the plain at the foot of the hill,
+// where the grid puts nothing (it is too near the hill). So what is there was
+// put there for whoever comes that way. They come down on the road that was
+// never laid, between its pegs, and slide the length of its lamps, which go out
+// over them one after another and strike again behind. Where they stop a kiosk
+// is ringing, a few strides off. A door stands one way at the edge of the grey,
+// a desk another, a mast a third, and on up the line of the road a crossing
+// winks. The air stands open for them a minute before it closes to its usual
+// breath, and the staff, who were told somebody was coming, are there in
+// seconds and not a minute.
+//
 // THE GROUND goes on. The hill's own mesh stops three and a half kilometres
 // out; past that its lines are carried on at the level of the plain (lowkit.ts),
 // drawn and made solid a few squares at a time round whoever is out there.
+// The grid of places has no edge either: a square's place is worked out from
+// its own two numbers. (Checked on foot and by count: on the open plain nobody
+// is ever four hundred metres from one, and seldom two hundred.)
 //
 // THE AIR is the same closing grey everywhere under the cloud, and it
 // breathes: thirty metres of sight to seventy and back, over a minute or so.
@@ -98,6 +113,27 @@ const FOOT: Record<Kind, { reach: number; flat: number; pts: [number, number][] 
 };
 const DOWN1 = 4.2;
 const LIFT = 4.4;
+/** The heart (see the top of this file). Where somebody Will has thrown stops, and the way they are going
+ *  when they get there: measured, not worked out (they come down some eighty-five metres short of it,
+ *  at a hundred and ten metres a second, and slide). If the throw is ever changed, measure again. */
+const HEART: [number, number] = [-21, -600];
+const HEART_WAY: [number, number] = [-0.0375, -0.9993];
+/** What stands there: each place's kind, how far on along that way it is and how far to the right of it
+ *  (metres, from where they stop), whether it lies along the way (a road does) or faces where they stop,
+ *  and its number. The row's lamps stand four metres left of the way: its carriageway is the way. Nothing
+ *  solid is within fifteen metres of the line they come in on, short of the crossing at the end of it. */
+const HEART_PLACES: [Kind, number, number, boolean, number][] = [
+  ['row', -40, -4.1, true, 0],
+  ['kiosk', 7, 16, false, 0],
+  ['door', 30, 40, false, 0],
+  // (its day book lies open at the page about a visitor)
+  ['desk', 50, -26, false, 3],
+  ['mast', 5, -64, false, 0],
+  ['crossing', 100, 0, true, 0],
+];
+/** how fast somebody on foot must be going to have been thrown, m/s; and how long the air stands open for them, seconds */
+const FLUNG = 45;
+const OPEN = 70;
 
 interface Fetch {
   at: V3;
@@ -126,6 +162,11 @@ export class Low implements Api {
   private under = 0;
   private last = { x: 0, z: 0 };
   private specs = new Map<string, Spec | null>();
+  /** the places of the heart: always the same ones, in the same spots */
+  private heart: Spec[];
+  /** somebody is arriving at a great speed (thrown); and how far the air is held open for them, 1..0 */
+  private flung = false;
+  private wide = 0;
   /** the other hills' feet, where they stand on the plain: nothing is built on them */
   private hills: { x: number; z: number; r: number }[];
   private bowl: Mesh;
@@ -179,6 +220,14 @@ export class Low implements Api {
         }
       }
       return { x: o.x, z: o.z, r: foot };
+    });
+
+    // the heart: where each of its places stands, and which way it faces
+    const [hx, hz] = HEART, [wx, wz] = HEART_WAY;
+    this.heart = HEART_PLACES.map(([kind, on, right, along, seed]) => {
+      const x = hx + wx * on - wz * right, z = hz + wz * on + wx * right;
+      const yaw = along ? Math.atan2(-wx, -wz) : Math.atan2(hx - x, hz - z);
+      return { key: `heart:${kind}`, kind, x, y: this.level(kind, x, z, yaw), z, yaw, seed };
     });
 
     // The air. Fog hides what is drawn with it; the sky, the moon, and anything made to show through
@@ -275,6 +324,18 @@ export class Low implements Api {
       this.last.z = pl.z;
       s.still = 0;
     } else s.still += dt;
+    // Somebody coming in on foot faster than anybody runs has been thrown. What they are coming to is made
+    // ready while they are still in the cloud, the air is opened for them, and when they have stopped the
+    // staff are not long.
+    const speed = e.explore.vehicle ? 0 : Math.hypot(pl.vx, pl.vz);
+    if (speed > FLUNG) {
+      this.flung = true;
+      this.wide = 1;
+    } else if (this.flung && (pl.onGround || under <= 0) && speed < 2) {
+      this.flung = false;
+      if (under > 0.85) this.staff.gather(2);
+    }
+    if (!this.flung) this.wide = Math.max(0, this.wide - dt / OPEN);
 
     this.air(dt, time, under, cam);
     this.ground(cam);
@@ -300,7 +361,8 @@ export class Low implements Api {
   private air(dt: number, time: number, under: number, cam: Vector3) {
     const kit = this.kit;
     const u = this.c.engine.shared;
-    const breath = 30 + 40 * smooth(0.28, 0.72, noise2(time * 0.017, 0.5, 311));
+    // (for somebody thrown down into it, it stands open a while first: see the heart)
+    const breath = lerp(30 + 40 * smooth(0.28, 0.72, noise2(time * 0.017, 0.5, 311)), 72, smooth(0, 0.35, this.wide));
     kit.closed += (kit.closing - kit.closed) * Math.min(1, dt * (kit.closing > kit.closed ? 7 : 1.4));
     kit.closing = 0;
     this.vis = this.sense.vis = lerp(breath, 5, kit.closed);
@@ -436,18 +498,23 @@ export class Low implements Api {
   /** A place of a kind at a spot, if the ground there will take it: clear of the hills, and near enough to one plane. */
   private fit(key: string, kind: Kind, x: number, z: number, h: number): Spec | null {
     const kit = this.kit;
-    const { reach, flat: r, pts } = FOOT[kind];
+    const { reach, flat: r } = FOOT[kind];
     if (this.home(x, z, reach) || this.island(x, z, reach)) return null;
     const g = kit.ground(x, z);
     const e = kit.ground(x + r, z), w = kit.ground(x - r, z), n = kit.ground(x, z - r), s = kit.ground(x, z + r);
     if (Math.hypot(e - w, s - n) / (2 * r) > 0.07) return null;
     if (kind !== 'row' && Math.max(Math.abs(e + w - 2 * g), Math.abs(n + s - 2 * g)) > 0.35) return null;
-    // (it is built level, at the highest the ground comes under any of it)
     const yaw = kind === 'row' ? (h - 0.5) * 0.24 : h * TAU;
+    return { key, kind, x, y: this.level(kind, x, z, yaw), z, yaw, seed: Math.floor(h * 1e6) };
+  }
+
+  /** The level a place of a kind is built at, at a spot and turned a way: the highest the ground comes under any of it. */
+  private level(kind: Kind, x: number, z: number, yaw: number) {
+    const kit = this.kit;
     const cs = Math.cos(yaw), sn = Math.sin(yaw);
-    let y = g;
-    for (const [lx, lz] of pts) y = Math.max(y, kit.ground(x + lx * cs + lz * sn, z - lx * sn + lz * cs));
-    return { key, kind, x, y, z, yaw, seed: Math.floor(h * 1e6) };
+    let y = kit.ground(x, z);
+    for (const [lx, lz] of FOOT[kind].pts) y = Math.max(y, kit.ground(x + lx * cs + lz * sn, z - lx * sn + lz * cs));
+    return y;
   }
 
   private places(cam: Vector3) {
@@ -456,8 +523,14 @@ export class Low implements Api {
       site.dispose();
       this.sites.delete(key);
     });
-    // (nothing new is made for somebody above the cloud; and one a frame is plenty)
-    if (this.under < 0.3) return;
+    // (nothing new is made for somebody above the cloud, unless they are on their way down through it at a
+    // great speed; and one a frame is plenty)
+    if (this.under < 0.3 && !this.flung) return;
+    for (const sp of this.heart) {
+      if (this.sites.has(sp.key) || Math.hypot(cam.x - sp.x, cam.z - sp.z) > MAKE + (sp.kind === 'row' ? 80 : 0)) continue;
+      this.sites.set(sp.key, buildPlace(this.kit, sp, this));
+      return;
+    }
     const i0 = Math.floor((cam.x - OX) / CELL), j0 = Math.floor(cam.z / CELL);
     for (let di = -1; di <= 1; di++) {
       for (let dj = -1; dj <= 1; dj++) {
@@ -759,6 +832,8 @@ export class Low implements Api {
     this.staff.clear(true);
     this.endFetch();
     this.white = 0;
+    this.flung = false;
+    this.wide = 0;
     this.bowl.visible = false;
     this.floor.visible = false;
     this.kit.closing = this.kit.closed = 0;

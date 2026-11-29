@@ -815,6 +815,9 @@ export class Cat {
         }
         this.stay = 1e9;
       }
+      // (sat where it took itself, and they have lain still a while: it purrs to itself, on and off, and they
+      // hear it past their feet)
+      if (this.place === away && this.lyingFor > 14 && this.lyingFor % 52 < 17) this.purr.on = Math.max(this.purr.on, 1.5);
       return;
     }
     if (this.stay > 1e8) {

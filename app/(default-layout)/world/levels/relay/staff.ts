@@ -146,6 +146,11 @@ export class Staff {
   set clock(v: number) {
     this.t = v;
   }
+  /** They were told somebody was coming (low.ts: the heart): their clock is put on so that `n` of them are
+   *  due at once, and the rest follow as they always do. They still come one at a time, where nobody is looking. */
+  gather(n: number) {
+    this.t = Math.max(this.t, FIRST + (Math.min(n, MOST) - 1) * EVERY);
+  }
 
   /** `clear` says whether a spot is free of whatever has been built in the country. */
   update(dt: number, s: Sense, clear: (x: number, z: number) => boolean) {

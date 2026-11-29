@@ -723,9 +723,16 @@ export function hutShell(b: Builders) {
   b.paint.reset().translate(x + 1.9, YARD + 0.9, z + hd + 0.09).box(0.5, 0.7, 0.18, [0.55, 0.58, 0.6], [0.7, 0.72, 0.75]);
   b.felt.reset().translate(x + 1.9, YARD + 1.6, z + hd + 0.04).box(0.05, h - 1.6, 0.05, [0.4, 0.4, 0.4]);
   b.paint.reset().translate(x + 2.6, YARD + 1.9, z + hd + 0.03).box(0.5, 0.36, 0.06, [0.5, 0.52, 0.55], [0.38, 0.4, 0.42]);
-  // on the roof: a cowl, a whip aerial
-  b.paint.reset().translate(x - 1.6, ROOF_Y, z - 0.6).prism(0.16, 0.16, 0.5, 8, { color: [0.5, 0.52, 0.56], colorTop: [0.66, 0.68, 0.72] });
-  b.paint.reset().translate(x - 1.6, ROOF_Y + 0.5, z - 0.6).prism(0.3, 0.08, 0.16, 8, { color: [0.55, 0.57, 0.6], capBottom: true });
+  // On the roof: a cowl, a whip aerial. The cowl is the stove's flue: a stub of pipe, a collar on it to shed
+  // the rain, and the mouth of the flue standing up through the collar, open. It is looked straight down
+  // into from the mast's ladder, so it has an inside: its lip (the thickness of the metal), the bore going
+  // down sooted into the dark, and a floor to that. (The bore is the same shape turned inside out.)
+  const cowl = (up: number) => b.paint.reset().translate(x - 1.6, ROOF_Y + up, z - 0.6);
+  cowl(0).prism(0.16, 0.16, 0.5, 8, { color: [0.5, 0.52, 0.56], colorTop: [0.66, 0.68, 0.72] });
+  cowl(0.5).prism(0.3, 0.085, 0.16, 8, { color: [0.55, 0.57, 0.6], capBottom: true });
+  cowl(0.66).prism(0.085, 0.085, 0.05, 8, { color: [0.52, 0.54, 0.58], colorTop: [0.64, 0.66, 0.7] });
+  cowl(0.71).prism(0.085, 0.066, 0.005, 8, { color: [0.64, 0.66, 0.7], colorTop: [0.36, 0.36, 0.38] });
+  cowl(0.28).scale(-1, 1, 1).prism(0.066, 0.066, 0.435, 8, { color: [0.05, 0.05, 0.06], colorTop: [0.3, 0.29, 0.28], capBottom: true });
   b.paint.reset().translate(x - 2.7, ROOF_Y, z + 1.6).prism(0.025, 0.012, 3.4, 4, { color: [0.8, 0.82, 0.86] });
   // The ladder up the north wall to the roof: stood off the wall on brackets, far enough to clear the eave;
   // its last rung is level with the roof, and its stiles go on a metre past that and are turned over and

@@ -3,7 +3,9 @@
 // standing at the top, then a hundred metres downhill to where the hill
 // stops. The station's aeroplane is kept at the top, nose to the north. None
 // of this can be seen from the tor: it lies under the brow of the yard. A
-// fingerpost at the yard's gate says where it is.
+// fingerpost outside the yard's back gate, where the way down to it starts,
+// says where it is. (There was another at the front gate, on the corner of the
+// fence: it stood in the way of the view of the yard, and has gone.)
 import { Builder, type V3 } from '../../engine/builder';
 import { type RGB, hash2, rng } from '../../engine/math';
 import { FENCE, STRIP, STRIP_LEN, stripY } from './land';
@@ -18,8 +20,6 @@ export const SHELTER: [number, number] = [STRIP.x - 13.4, STRIP.z0 - 4.5];
 export const SOCK: [number, number] = [STRIP.x + 11.5, STRIP.z0 - 13];
 /** the head of the windsock's pole, above the ground it stands in */
 export const SOCK_H = 3.2;
-/** the fingerpost at the yard's gate */
-export const FINGER: [number, number] = [FENCE[0] - 0.6, FENCE[3] + 0.5];
 /** the way down to the standing, from just under the brow behind the yard (where the tor cannot see it) */
 export const STRIP_PATH: [number, number][] = [[-8.6, -141.2], [-5.2, -152], [-5.5, -163]];
 
@@ -137,8 +137,8 @@ export function stripPath(g: Builder, ground: (x: number, z: number) => number) 
   }
 }
 
-/** A post with one finger on it, pointing north along the outside of the fence: the way round to
- *  the strip. (From the tor the finger is edge on, and so not seen.) */
+/** A post with one finger on it, pointing north: the way to the strip. (From the tor the finger is
+ *  edge on, and so not seen.) */
 export function fingerpost(b: Builders, x: number, y: number, z: number) {
   b.wood.reset().translate(x, y - 0.4, z).prism(0.075, 0.06, 2.75, 6, { color: [0.5, 0.46, 0.42], colorTop: [0.8, 0.76, 0.7], uRepeat: 1, vRepeat: 3 });
   // the finger: a board lettered on both faces, running north from the post
@@ -162,12 +162,25 @@ export function stripYard(b: Builders, ground: (x: number, z: number) => number)
   const r = rng(2121);
   // the shelter: four posts, a roof falling to the back, tin on three sides, open to the strip (east)
   const [sx, sz] = SHELTER;
-  const y = ground(sx, sz) - 0.05;
   const W = 3.0, L = 5.2, H0 = 2.5, H1 = 2.0;
+  // It stands level, and the ground it stands on does not lie level: the brow falls a third of a metre
+  // across it. So its floor is at the highest the ground comes anywhere under it (none of the hill comes
+  // up through the boards), on a footing of cast concrete that goes down into the ground all the way
+  // round (none of it hangs over the grass).
+  let high = -1e9, low = 1e9;
+  for (let ix = -3; ix <= 3; ix++) {
+    for (let iz = -4; iz <= 4; iz++) {
+      const gy = ground(sx + (ix / 3) * (W / 2 + 0.2), sz + (iz / 4) * (L / 2 + 0.2));
+      high = Math.max(high, gy);
+      low = Math.min(low, gy);
+    }
+  }
+  const y = high - 0.02;
   const at = () => b.paint.reset().translate(sx, y, sz);
   const lo = (c: RGB, k: number): RGB => [c[0] * k, c[1] * k, c[2] * k];
+  b.conc.reset().translate(sx, low - 0.35, sz).box(W + 0.34, y - 0.02 - (low - 0.35), L + 0.34, [0.56, 0.56, 0.56], [0.8, 0.8, 0.8], 0.6);
   for (const [px, pz, h] of [[W / 2, -L / 2, H0], [W / 2, L / 2, H0], [-W / 2, -L / 2, H1], [-W / 2, L / 2, H1], [W / 2, 0, H0]] as const) {
-    b.wood.reset().translate(sx + px, y - 0.3, sz + pz).box(0.12, h + 0.3, 0.12, [0.5, 0.46, 0.42], [0.72, 0.68, 0.62]);
+    b.wood.reset().translate(sx + px, y - 0.02, sz + pz).box(0.12, h + 0.02, 0.12, [0.5, 0.46, 0.42], [0.72, 0.68, 0.62]);
   }
   // roof, with an overhang at the front
   at().quad([-W / 2 - 0.15, H1 - 0.02, L / 2 + 0.25], [W / 2 + 0.55, H0 + 0.08, L / 2 + 0.25], [W / 2 + 0.55, H0 + 0.08, -L / 2 - 0.25], [-W / 2 - 0.15, H1 - 0.02, -L / 2 - 0.25], [0, 0, 2, 3], lo(TIN, 1.25));
@@ -240,7 +253,11 @@ export function stripYard(b: Builders, ground: (x: number, z: number) => number)
   strut(b.paint.reset(), [rx - 0.6, ry + 0.3, rz], [rx - 0.6, ry + 0.75, rz + 1.3], 0.04, TIN_DARK);
   strut(b.paint, [rx + 0.6, ry + 0.3, rz], [rx + 0.6, ry + 0.75, rz + 1.3], 0.04, TIN_DARK);
   strut(b.paint, [rx - 0.6, ry + 0.75, rz + 1.3], [rx + 0.6, ry + 0.75, rz + 1.3], 0.04, TIN_DARK);
-  for (let i = 0; i < 3; i++) b.paint.reset().translate(sx + 1.9 + r() * 0.5, y + 0.05, sz + 2.9 + i * 0.3).prism(0.08, 0.08, 0.14, 7, { color: [0.8, 0.8, 0.78], colorTop: [1.3, 1.3, 1.25], capTop: true });
+  // (the paint tins stand on the grass, clear of the footing)
+  for (let i = 0; i < 3; i++) {
+    const tx = sx + 1.9 + r() * 0.5, tz = sz + 2.9 + i * 0.3;
+    b.paint.reset().translate(tx, ground(tx, tz) - 0.01, tz).prism(0.08, 0.08, 0.15, 7, { color: [0.8, 0.8, 0.78], colorTop: [1.3, 1.3, 1.25], capTop: true });
+  }
 }
 
 /** The windsock: a tapered sleeve in orange and white, built hanging along +z from its ring (the

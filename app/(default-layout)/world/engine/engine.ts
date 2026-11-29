@@ -336,6 +336,10 @@ export class Engine {
   private worldDt = 0;
   /** lying on your back somewhere, looking at the sky (see rest), or sat on the ground (see sit): `t` runs 0..1 as you go down */
   private lying = { on: false, t: 0, x: 0, y: 0, z: 0, yaw: 0, sit: false, pitch: 0, use: null as (() => void) | null };
+  /** Whoever is walking about was lying down (asleep, in a bunk) when this world took the place of the last.
+   *  A world that has somewhere for them to wake may lay them down there when they step into it
+   *  (Level.explore); it is forgotten as soon as they have. */
+  asleep = false;
   onFirstFrame: (() => void) | null = null;
   /** the debug fly-about camera */
   readonly free = { on: false, x: 0, y: 2, z: 0, yaw: 0, pitch: 0, fov: 50, f: 0, r: 0, u: 0, fast: false };
@@ -428,6 +432,7 @@ export class Engine {
     this.talk.close();
     this.carry = null;
     this.riding = null;
+    this.asleep = this.lying.on && !this.lying.sit;
     this.lying.on = false;
     this.lying.t = 0;
     this.people.setLevel(level);
@@ -1079,6 +1084,7 @@ export class Engine {
     Object.assign(this.controls, { f: 0, r: 0, run: false, jump: false, up: 0 });
     this.hovered = null;
     level.explore?.(true);
+    this.asleep = false;
     this.audio.setInside(true);
     this.onExplore?.(true);
     return true;
@@ -1154,14 +1160,20 @@ export class Engine {
   /** Somebody walking about lies down on their back at a place and looks up at the sky. `yaw` is the way
    *  their feet point. They can still look about, as far as a head on the ground turns; any wish to
    *  move gets them up again. `use` is what E (or a tap) does while they lie there with nothing else
-   *  in front of them. A level can tell by `resting`, and make the sky worth it. */
-  rest(at: [number, number, number], yaw: number, use?: () => void) {
+   *  in front of them. A level can tell by `resting`, and make the sky worth it. `already` is for somebody
+   *  who wakes there: they are flat out and looking up from the first frame, and get up from that spot. */
+  rest(at: [number, number, number], yaw: number, use?: () => void, already = false) {
     const ex = this.explore;
     if (!ex.on || ex.vehicle || this.lying.on || this.carry) return;
     Object.assign(this.lying, { on: true, x: at[0], y: at[1], z: at[2], yaw, sit: false, use: use ?? null });
     Object.assign(this.controls, { f: 0, r: 0, run: false, jump: false, up: 0 });
     Object.assign(this.player, { vx: 0, vy: 0, vz: 0 });
     ex.hint = 0;
+    if (already) {
+      this.lying.t = 1;
+      this.player.place(at[0], at[1], at[2], yaw);
+      this.player.pitch = 80;
+    }
   }
 
   /** Somebody walking about sits down on the ground at a place. They are turned to face `yaw` as they go

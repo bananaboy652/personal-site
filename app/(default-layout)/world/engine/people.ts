@@ -53,6 +53,10 @@ class Host {
   /** the rest of him, for somebody pointing at him: half way up his back, and between his knees (kept up to date) */
   private body = new Vector3();
   private knees = new Vector3();
+  /** The air over him, for somebody lying beside him: their head turns only so far, and their eye never
+   *  comes lower than twenty degrees, which is above all of him. Turned his way, that will do for him. (Kept
+   *  up to date while somebody lies there; no bigger than a pin, on his face, when nobody does.) */
+  private over = { center: new Vector3(), radius: 0.01 };
   private bubble: { text: string; shown: number; clock: number; t: number; life: number } | null = null;
   private greeted = false;
   private talked = false;
@@ -94,6 +98,7 @@ class Host {
       more: [
         { center: this.body, radius: 0.38 },
         { center: this.knees, radius: 0.38 },
+        this.over,
       ],
       nested: true,
       anchor: this.head,
@@ -114,10 +119,20 @@ class Host {
         walkOnly: true,
         marker: false,
         hidden: () => engine.resting || engine.talk.open,
-        // lying there, E (or a tap) is talking to him
-        onClick: () => engine.rest(b, spot.yaw, () => this.converse()),
+        onClick: () => this.lieBeside(),
       });
     }
+  }
+
+  /** The visitor lies down beside him, where there is room to (a level says where: Spot.beside). Lying
+   *  there, E (or a tap) is talking to him, whatever they are looking at. `already` puts them there at
+   *  once, flat out and looking up: somebody who has woken there, not somebody lying down. False if he
+   *  is not lying anywhere himself. */
+  lieBeside(already = false): boolean {
+    const b = this.spot.beside;
+    if (this.spot.pose !== 'starfish' || !b) return false;
+    this.engine.rest(b, this.spot.yaw, () => this.converse(), already);
+    return true;
   }
 
   private place() {
@@ -129,6 +144,15 @@ class Host {
     else this.body.copy(this.face);
     if (fig.jointPos('shinL', this.knees) && fig.jointPos('shinR', this.tmp)) this.knees.lerp(this.tmp, 0.5);
     else this.knees.copy(this.body);
+    // (for somebody lying by him: a ball of air over his face, set where an eye turned his way at its
+    // lowest looks through the middle of it, and wide enough to be found without hunting)
+    const e = this.engine;
+    const eye = e.camera.position;
+    const d = Math.hypot(this.face.x - eye.x, this.face.z - eye.z);
+    const by = e.resting && d < 3;
+    this.over.radius = by ? 0.62 : 0.01;
+    if (by) this.over.center.set(this.face.x, eye.y + d * Math.tan(rad(30)), this.face.z);
+    else this.over.center.copy(this.face);
   }
 
   /** Whoever is looking is looking his way: he is somewhere in the middle of the view. */

@@ -80,7 +80,7 @@ import { CAGE, CRATE_AT, DISHES, DOOR_LAMP, MAST_DOOR, mastCage, mastWalls } fro
 import { BACKGATE } from './land';
 import { BAY, backWay, makeHull, onBackWay, wayLamps, yardLamps, yardWays, yardWorks } from './yard';
 import {
-  FINGER, PLANE_AT, PLANE_HEADING, SHELTER, SOCK, SOCK_H, WIND_TO, fingerpost, pathStones, stripDress, stripGround, stripLamps, stripMarkers, stripPaint, stripPath,
+  PLANE_AT, PLANE_HEADING, SHELTER, SOCK, SOCK_H, WIND_TO, fingerpost, pathStones, stripDress, stripGround, stripLamps, stripMarkers, stripPaint, stripPath,
   stripPools, stripYard, tiedDown, windsock,
 } from './strip';
 import { relayTextures } from './textures';
@@ -113,17 +113,19 @@ const GLOW_AZ = -9;
 const MOON_AZ = 4.4;
 
 const HOURS: Record<string, Hour> = {
-  // the resting state: the blue hour, the last of the light going. (It is a touch further on into night
-  // than it was: the same blues, about a tenth deeper overhead, so that the lamps and the windows tell.)
+  // the resting state: the blue hour, the last of the light going. (It is further on into night overhead
+  // than it was: the top of the sky is most of the way to the small hours', deep enough for the stars and
+  // the Milky Way to be out in it. The horizon has not followed: the band of blue along the cloud is as it
+  // was and a little more, and reads the bluer for the dark over it.)
   bluehour: {
     label: 'Blue hour',
-    zenith: k('#050a22', 0.78),
-    mid: k('#0f2258', 0.87),
-    horCool: k('#1b3870', 0.93),
-    horWarm: k('#3e7ab4', 0.97),
-    glowCore: k('#a8d2ea'),
+    zenith: k('#02061a', 0.8),
+    mid: k('#0b1c50', 0.8),
+    horCool: k('#1c3b76', 0.95),
+    horWarm: k('#4384c2'),
+    glowCore: k('#aed8f0'),
     glowAz: GLOW_AZ,
-    glowWidth: 2.4,
+    glowWidth: 2.3,
     fogDensity: 0.00013,
     fogMax: 0.92,
     mistTop: CLOUD + 7,
@@ -136,7 +138,7 @@ const HOURS: Record<string, Hour> = {
     sunCol: k('#3f6297', 0.7),
     fillCol: k('#0a1126', 0.92),
     rim: k('#7fa8d8', 0.55),
-    stars: 0.62,
+    stars: 0.95,
     moonEl: 20,
     moonTint: [0.92, 0.95, 1],
     cloudLit: k('#8098c6', 0.94),
@@ -309,6 +311,26 @@ const BELOW: Amb[] = [
   { kind: 'room', gain: 0.022, pitch: 147 },
 ];
 
+/** What plays under the cloud, once it has been quiet there a while (see where the voice is chosen, in
+ *  update): the hill's own instrument, set a fourth lower and nearly twice as slow, in chords that do not
+ *  resolve (a tritone and a minor ninth over the root; a seventh that leans on it), dark, and more out of
+ *  true. Its bell is struck seldom, low and soft, and left to ring. There is room in it for the place. */
+const LOW_MUSIC: AudioSpec = {
+  root: 38,
+  chords: [[0, 12, 18, 25], [0, 11, 18], [-2, 12, 17, 25], [0, 13, 18]],
+  bar: 34,
+  scale: [0, 1, 6, 7, 13],
+  pad: { gain: 0.075, cutoff: 380, detune: 15 },
+  bell: { gain: 0.03, every: 52, ratio: 2.76, decay: 9, octave: 1, index: 1.1 },
+  drone: { gain: 0.05, octave: -1 },
+  reverb: { seconds: 11, wet: 0.7 },
+  wow: 16,
+  ambience: BELOW,
+};
+/** seconds of quiet under the cloud before that comes in, and seconds it takes to */
+const LOW_QUIET = 45;
+const LOW_RISE = 50;
+
 /** what the set on the desk can be tuned to */
 const STATIONS = ['Carrier', 'Numbers', 'Dance band', 'The bay', 'The pass', 'Off'];
 
@@ -432,6 +454,11 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   private nightK = 0;
   private nightWas = 0;
   private voiceNow: 'open' | 'below' | 'rest' = 'open';
+  /** how much of the music is let through (none, going down into the cloud; then the other piece, slowly), and how long it has been under */
+  private musicK = 1;
+  private belowFor = 0;
+  /** seconds until the grass next moves by the ear of somebody lying in it */
+  private rustleT = 4;
   private land = new Land();
   private detail = new Detail();
   private tower: FarTower;
@@ -526,6 +553,9 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   private ride: { dir: 1 | -1; y: number; stage: 'on' | 'climb' | 'off'; t: number; from: Vector3; to: [number, number, number, number, number] } | null = null;
   private rideHint = false;
   private rideSway = 0;
+  /** hand over hand up the mast: how far through the reach for the next rung, 0..1, and how many have been taken */
+  private rideBeat = 0;
+  private rideGrips = 0;
   /** the words over the mast's door: how much longer they are up, and whether they have been said */
   private shoutT = 0;
   private toldClimb = false;
@@ -571,10 +601,14 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     const shared = engine.shared;
     for (const t of Object.values(this.rt)) this.own(t);
 
-    this.sky = new Sky(shared, this.tex, { stars: 1300, band: 1000, clouds: 9, cloudBand: [1.6, 7.5], seed: 31 });
+    // (night.ts keeps the engine's plain scatter of stars, which comes first, and leaves its band out: see there)
+    const plain = 1300;
+    this.sky = new Sky(shared, this.tex, { stars: plain, band: 1000, clouds: 9, cloudBand: [1.6, 7.5], seed: 31 });
     this.sky.drift = 0.0006;
     this.root.add(this.sky.group);
-    this.night = new Night(shared, this.sky);
+    this.night = new Night(shared, this.sky, plain);
+    // (the head of the mast, from where somebody lies looking up beside Will)
+    this.night.setLamp(MAST[0] - BESIDE[0], YARD + BEACON_Y + 0.2, MAST[1] - BESIDE[1]);
 
     // the hill
     this.groundMat = psxMaterial(shared, { map: this.tex.ground, vertexColors: true, texFade: [60, 240] });
@@ -1219,8 +1253,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     stripGround(verge);
     stripMarkers(b);
     pathStones(b, ground);
-    fingerpost(b, FINGER[0], ground(FINGER[0], FINGER[1]), FINGER[1]);
-    // (and another just outside the back gate, where the way down to it starts)
+    // (the airstrip's fingerpost: just outside the back gate, where the way down to it starts)
     fingerpost(b, BACKGATE[0] - 0.55, ground(BACKGATE[0] - 0.55, z0 - 0.6), z0 - 0.6);
     const tarMat = psxMaterial(shared, { map: this.rt.tarmac, vertexColors: true, texFade: [70, 220] });
     for (const m of [this.mesh(tar, tarMat), this.mesh(verge, this.groundMat)]) if (m) this.solid.add(m);
@@ -1448,6 +1481,30 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     for (const sx of [-1, 1]) strut(b, [sx * 0.082, 0.03, 0], [sx * 0.082, 0.285, 0], 0.012, dark);
     strut(b, [-0.082, 0.285, 0], [0.082, 0.285, 0], 0.012, dark);
     this.mesh(b, this.mats.paint);
+    // Its light on the ground. The hill's own mesh is cut seven metres to a side, and light is worked out at
+    // corners: so a small lamp lit the path (which is cut fine) up to a hard edge and the grass beside it not
+    // at all. Under the lantern, then, a round of the ground cut fine enough to hold a pool of light: it lies
+    // on the ground that is drawn there, between it and the path, and is that ground's own colour and lie
+    // (Land.normal, Kit.tint), so that the light is all there is to see of it.
+    const pool = new Builder();
+    const RINGS = 8, SEG = 18, REACH = 5.6;
+    const P = (ring: number, i: number): V3 => {
+      const rr = (REACH * ring) / RINGS, a = (i / SEG) * Math.PI * 2;
+      const px = x + Math.cos(a) * rr, pz = z + Math.sin(a) * rr;
+      return [px, this.land.ground(px, pz) + 0.03, pz];
+    };
+    const corner = (p: V3) => ({ p, uv: [p[0] / 4, p[2] / 4] as [number, number], c: this.low.kit.tint(p[0], p[2]), n: this.land.normal(p[0], p[2]) });
+    const face = (a: ReturnType<typeof corner>, c: ReturnType<typeof corner>, d: ReturnType<typeof corner>) => pool.tri(a.p, c.p, d.p, a.uv, c.uv, d.uv, a.c, c.c, d.c, [a.n, c.n, d.n]);
+    const o = corner(P(0, 0));
+    for (let i = 0; i < SEG; i++) {
+      face(o, corner(P(1, i + 1)), corner(P(1, i)));
+      for (let ring = 1; ring < RINGS; ring++) {
+        const a = corner(P(ring, i + 1)), c = corner(P(ring + 1, i + 1)), d = corner(P(ring + 1, i)), f = corner(P(ring, i));
+        face(a, c, d);
+        face(a, d, f);
+      }
+    }
+    this.mesh(pool, this.groundMat);
     this.lanternAt.set(x, y + 0.12, z);
     this.lanternGlow = this.glows.add(x, y + 0.125, z, 0.42, [0, 0, 0]);
     this.lanternHalo = this.glows.add(x, y + 0.2, z, 2.4, [0, 0, 0]);
@@ -1527,15 +1584,38 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.night.set(nk, w.stars);
     // (the picture of the sky is made in the first moments, a little a frame: more of the frame is given
     // to it while the opening has the screen dark, or somebody is already on foot)
-    this.night.update(dt, lying, e.exploring || time < 1.5);
+    this.night.beacon = this.pulse;
+    this.night.update(dt, lying, e.exploring || time < 1.5, e.camera.getWorldDirection(this.tmp));
     // It sounds different inside the cloud. And for somebody lying still the wind drops and the music
     // sits back, until it is quiet enough to hear the mast hum.
+    // Under the cloud the hill's music is not heard at all. Going down, it is cut (over a couple of
+    // seconds: nothing is sudden); for most of a minute there is only the place; and then another piece
+    // comes up under it, as slowly (LOW_MUSIC). Coming back up, the hill's own is there again.
     const voice = under > 0.6 ? 'below' : this.nightK > 0.06 ? 'rest' : 'open';
     if (voice !== this.voiceNow) {
       this.voiceNow = voice;
-      e.audio.setSpec(voice === 'below' ? { ...this.audio, ambience: BELOW, pad: { ...this.audio.pad, cutoff: 520 } } : voice === 'rest' ? { ...this.audio, ambience: STILL } : this.audio);
+      e.audio.setSpec(voice === 'below' ? LOW_MUSIC : voice === 'rest' ? { ...this.audio, ambience: STILL } : this.audio);
     }
-    e.audio.swell = 1 - 0.45 * nk;
+    if (voice === 'below') {
+      this.belowFor += dt;
+      this.musicK = this.belowFor < LOW_QUIET ? Math.max(0, this.musicK - dt * 2) : Math.min(0.9, this.musicK + (dt * 0.9) / LOW_RISE);
+    } else {
+      this.belowFor = 0;
+      this.musicK = Math.min(1, this.musicK + dt / 3);
+    }
+    e.audio.swell = (1 - 0.45 * nk) * this.musicK;
+    // Lying still, the small sounds come up: the grass moving by one ear or the other, now and then, and
+    // a blade or two against another. (The cat, if it has settled past their feet, sees to its own: cat.ts.)
+    if (this.nightK > 0.9 && dt > 0 && e.audio.running) {
+      this.rustleT -= dt;
+      if (this.rustleT <= 0) {
+        this.rustleT = 5 + Math.random() * 9;
+        const pan = (Math.random() < 0.5 ? -1 : 1) * (0.35 + Math.random() * 0.5);
+        const f = 3000 + Math.random() * 2600;
+        e.audio.noise({ dur: 1.5 + Math.random() * 1.5, gain: 0.014 + Math.random() * 0.012, type: 'bandpass', f: [f, f * 0.78], q: 0.9, attack: 0.6, pan, send: 0.06 });
+        if (Math.random() < 0.6) e.audio.noise({ dur: 0.08, gain: 0.016, type: 'highpass', f: 5200, attack: 0.02, pan, at: 0.5 + Math.random() });
+      }
+    } else this.rustleT = 4;
 
     this.flyPast();
     this.beat(dt, time, w);
@@ -1565,6 +1645,9 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     // (The sky turns far faster than a real one, which is right for a picture and wrong for lying under:
     // it slows almost to a stop, so that the only things seen to move up there are the things that do.)
     this.sky.update(dt * lerp(1, 0.025, nk));
+    // (in this world the stars do not go round: they go along the Milky Way and back, so that it is always
+    // overhead for somebody who lies down. night.ts says where they are.)
+    this.night.turn(dt * lerp(1, 0.025, nk));
     this.tower.update(dt, time);
     this.gate.update(dt, time);
     this.gateFill.uniforms.uAlpha.value = 0.2 + 0.03 * Math.sin(time * 0.8) + this.gate.energy * 0.5 + (e.hovered === this.gate.interactable ? 0.12 : 0);
@@ -2268,15 +2351,25 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     if (r.stage === 'climb') {
       const before = r.y;
       r.y = clamp(r.y + c.f * r.dir * (c.run ? 5.2 : 3.2) * dt, l.y0, l.y1);
-      if (Math.floor(r.y / 0.3) !== Math.floor(before / 0.3)) this.rungSound(r.y > before);
-      // hand over hand: the head goes a little from side to side, and nods at each rung
-      this.rideSway += ((r.y !== before ? 1 : 0) - this.rideSway) * Math.min(1, dt * 6);
-      const ph = (r.y / 0.6) * Math.PI;
+      // Hand over hand. It is a long ladder and the climb goes quicker than anybody's arms would, so what is
+      // heard and felt is not every rung that goes by (at a run that was seventeen a second: a rattle) but
+      // the climber's own measure: a hand, a boot, a hand, a boot, a little quicker in a hurry and no more.
+      // The head keeps that time too, and hardly moves: a climber looks where they are going.
+      const moving = r.y !== before;
+      this.rideSway += ((moving ? 1 : 0) - this.rideSway) * Math.min(1, dt * 6);
+      if (moving) {
+        this.rideBeat += dt / (c.run ? 0.27 : 0.36);
+        if (this.rideBeat >= 1) {
+          this.rideBeat -= 1;
+          this.gripSound(r.y > before, c.run);
+        }
+      }
+      const ph = (this.rideGrips + this.rideBeat) * Math.PI * 0.5;
       const s = this.rideSway;
-      Object.assign(p, { x: l.x, y: r.y, z: l.z, bob: Math.abs(Math.sin(ph)) * 0.035 * s });
-      turn(l.face + Math.sin(ph) * 1.5 * s, dt * 12);
-      p.pitch += (look + Math.sin(ph * 2) * 0.7 * s - p.pitch) * Math.min(1, dt * 10);
-      p.lean += (Math.sin(ph) * 1.3 * s - p.lean) * Math.min(1, dt * 9);
+      Object.assign(p, { x: l.x, y: r.y, z: l.z, bob: Math.abs(Math.sin(ph * 2)) * 0.01 * s });
+      turn(l.face + Math.sin(ph) * 0.4 * s, dt * 8);
+      p.pitch += (look + Math.sin(ph * 2) * 0.15 * s - p.pitch) * Math.min(1, dt * 8);
+      p.lean += (Math.sin(ph) * 0.4 * s - p.lean) * Math.min(1, dt * 7);
       const top = r.y >= l.y1 - 0.02, foot = r.y <= l.y0 + 0.02;
       if (c.jump) {
         // let go
@@ -2342,6 +2435,24 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     if (!this.climbHint) {
       this.climbHint = true;
       e.hud.toast(e.touch ? 'Push up to climb. Sideways steps off.' : 'W S climb    A D step off    Space lets go', 6);
+    }
+  }
+
+  /** On the mast's ladder: a hand closing on a rung, or a boot coming down on one, turn and turn about. Steel,
+   *  and a long way of it: each rings a little, up the mast. Harder in a hurry, never quicker than a climber. */
+  private gripSound(up: boolean, hurry: boolean) {
+    const a = this.engine.audio;
+    const boot = this.rideGrips++ % 2 === 1;
+    const k = hurry ? 1.2 : 1;
+    const pan = this.rideGrips % 4 < 2 ? -0.22 : 0.22;
+    if (boot) {
+      // (a sole on a rung: a low knock, and the rung's own note under it)
+      a.noise({ dur: 0.05, gain: 0.26 * k, type: 'lowpass', f: 520 + this.q() * 160, attack: 0.004, pan, send: 0.3 });
+      a.tone({ f: (up ? 196 : 174) + this.q() * 14, dur: 0.22, type: 'triangle', gain: 0.085 * k, attack: 0.004, lp: 900, pan, send: 0.45 });
+    } else {
+      // (a hand: the slap of a glove on cold steel, lighter and higher)
+      a.noise({ dur: 0.03, gain: 0.17 * k, f: 1900 + this.q() * 700, q: 4, pan, send: 0.3 });
+      a.tone({ f: (up ? 392 : 349) + this.q() * 30, dur: 0.12, type: 'triangle', gain: 0.04 * k, attack: 0.003, lp: 1600, pan, send: 0.45 });
     }
   }
 
@@ -2586,7 +2697,17 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
 
   explore(on: boolean) {
     const e = this.engine;
-    if (on) return;
+    if (on) {
+      // Somebody who fell asleep on the way here (the bunk on the Switchback's train) does not arrive on their
+      // feet on the tor: they wake where anybody would have lain down, in the grass beside Will, flat on
+      // their back with the whole night out over them, and get up when they move. Their eyes come open slowly.
+      if (e.asleep && e.people.will?.lieBeside(true)) {
+        this.nightK = 1;
+        e.setFade(1);
+        void e.fadeTo(0, 2.6);
+      }
+      return;
+    }
     // stepped back out to the page: the place is put back as the page shows it
     this.climbing = null;
     this.ride = null;
@@ -2612,6 +2733,8 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.under = 0;
     this.nightK = this.nightWas = 0;
     this.night.set(0, this.now.stars);
+    this.musicK = 1;
+    this.belowFor = 0;
     e.audio.swell = 1;
     if (this.voiceNow !== 'open') {
       this.voiceNow = 'open';

@@ -178,7 +178,7 @@ const BOARDS = {
   phone: { x: 48, y: 48, w: 40, h: 14, lines: ['PHONE'], ink: hex('#f0eee6'), ground: hex('#9c2a22') },
   // at the cattle grid
   private: { x: 88, y: 32, w: 40, h: 32, lines: ['PRIVATE', 'ROAD', 'NO 7'], ink: hex('#e8e6de'), ground: hex('#30343a'), border: hex('#8a8f96') },
-  // the fingerpost at the yard's gate
+  // the fingerpost outside the yard's back gate
   airstrip: { x: 0, y: 66, w: 48, h: 14, lines: ['AIRSTRIP'], ink: hex('#1c1d20'), ground: hex('#e6e3d8') },
   // on the shelter at the strip
   fuel: { x: 0, y: 82, w: 40, h: 14, lines: ['FUEL'], ink: hex('#f0eee6'), ground: hex('#9c2a22') },

@@ -10,7 +10,7 @@ import { type Group, Mesh, type ShaderMaterial, Vector3 } from 'three';
 import { Builder, type V3 } from '../../engine/builder';
 import type { Engine, Interactable } from '../../engine/engine';
 import type { GlowBatch } from '../../engine/fx';
-import { type RGB, noise2, rng } from '../../engine/math';
+import { type RGB, clamp, noise2, rng } from '../../engine/math';
 import type { Player, Vehicle } from '../../engine/player';
 import type { Solid } from '../../engine/solid';
 import { CLOUD, LAYBY, ROAD, ROAD_HALF, type RoadPoint } from './land';
@@ -66,25 +66,78 @@ export function buildBelow(
   const out: 1 | -1 = p.dz * p.x - p.dx * p.z > 0 ? 1 : -1;
   const yaw = Math.atan2(-p.dz * out, p.dx * out);         // local +z points back at the road
   const [cx, cz] = beside(p, out, ROAD_HALF + 3.2);
-  const y = p.y + 0.02;
-  // the hard standing: a slab of gravel built out from the road, with a bank down to the moor
-  const g = b.gravel.reset().translate(cx, y, cz).rotateY(yaw);
+  // (a finger's width over the road's own surface, which its inner edge lies on)
+  const y = p.y + 0.06;
   const L = 11;
   const W = 3.6;
-  // (in pieces, so that the lamps over it have something to light)
-  for (let ix = -L; ix < L; ix += 2) for (let iz = -W; iz < W; iz += 1.8) g.quad([ix, 0, iz + 1.8], [ix + 2, 0, iz + 1.8], [ix + 2, 0, iz], [ix, 0, iz], [ix / 2, iz / 2, ix / 2 + 1, iz / 2 + 0.9], [0.62, 0.62, 0.62]);
-  g.quad([-L, 0, -W], [L, 0, -W], [L + 1, -2.2, -W - 2.4], [-L - 1, -2.2, -W - 2.4], [0, 0, L, 1.5], [0.5, 0.52, 0.46], [0.5, 0.52, 0.46], [0.3, 0.33, 0.26], [0.3, 0.33, 0.26]);
-  g.quad([L, 0, W], [L + 2.4, -2.2, W], [L + 2.4, -2.2, -W - 2.4], [L, 0, -W], [0, 0, W, 1.5], [0.5, 0.52, 0.46], [0.3, 0.33, 0.26], [0.3, 0.33, 0.26], [0.5, 0.52, 0.46]);
-  g.quad([-L, 0, -W], [-L - 2.4, -2.2, -W - 2.4], [-L - 2.4, -2.2, W], [-L, 0, W], [0, 0, W, 1.5], [0.5, 0.52, 0.46], [0.3, 0.33, 0.26], [0.3, 0.33, 0.26], [0.5, 0.52, 0.46]);
-  const local = (lx: number, ly: number, lz: number): V3 => {
-    const s = Math.sin(yaw), c = Math.cos(yaw);
-    return [cx + lx * c + lz * s, y + ly, cz - lx * s + lz * c];
+  const ys = Math.sin(yaw), yc = Math.cos(yaw);
+  /** a spot of the lay-by in plan: x along the road and down it, z back toward the road */
+  const plan = (lx: number, lz: number): [number, number] => [cx + lx * yc + lz * ys, cz - lx * ys + lz * yc];
+  // The hard standing: gravel laid along the road's edge and falling with it, as a lay-by does (the road
+  // drops a metre in the length of this one: laid level, one end of it was sunk under the road and the
+  // other stood half a metre over it on nothing). The hill falls away from the road, so the standing is
+  // built out over it on a bank, which goes down to the moor wherever the moor is, on every side that is
+  // not the road: there is no seeing under it, and nothing of it hangs in the air.
+  const here0 = ROAD.indexOf(p);
+  /** how far the standing has fallen `lx` metres along it: what the road beside it has */
+  const fall = (lx: number) => {
+    const s = p.s + out * lx;
+    let i = here0;
+    while (i > 0 && ROAD[i].s > s) i--;
+    while (i < ROAD.length - 2 && ROAD[i + 1].s < s) i++;
+    const a = ROAD[i], c = ROAD[i + 1];
+    return a.y + (c.y - a.y) * clamp((s - a.s) / (c.s - a.s)) - p.y;
   };
-  const here = (bb: Builder, lx: number, ly: number, lz: number) => bb.reset().translate(cx, y, cz).rotateY(yaw).translate(lx, ly, lz);
+  const g = b.gravel.reset().translate(cx, y, cz).rotateY(yaw);
+  // (in pieces, so that the lamps over it have something to light)
+  for (let ix = -L; ix < L; ix += 2) {
+    const h0 = fall(ix), h1 = fall(ix + 2);
+    for (let iz = -W; iz < W; iz += 1.8) g.quad([ix, h0, iz + 1.8], [ix + 2, h1, iz + 1.8], [ix + 2, h1, iz], [ix, h0, iz], [ix / 2, iz / 2, ix / 2 + 1, iz / 2 + 0.9], [0.62, 0.62, 0.62]);
+    // (its edge under the road's own: a kerb's depth, where the two do not quite meet)
+    g.quad([ix + 2, h1, W], [ix, h0, W], [ix, h0 - 0.7, W], [ix + 2, h1 - 0.7, W], [ix / 2, 0, ix / 2 + 1, 0.35], [0.5, 0.5, 0.5], [0.5, 0.5, 0.5], [0.34, 0.34, 0.34], [0.34, 0.34, 0.34]);
+  }
+  // The bank: round the three sides away from the road, from the edge of the gravel down at one in one
+  // until it is under the moor. Each rib of it is found by going out and down until the ground is met.
+  const BANK_TOP: RGB = [0.5, 0.52, 0.46], BANK_FOOT: RGB = [0.3, 0.33, 0.26];
+  type Rib = { t: V3; f: V3; run: number };
+  const rib = (lx: number, lz: number, nx: number, nz: number): Rib => {
+    const top = fall(lx);
+    let r = 0.3;
+    for (; r < 16; r += 0.3) {
+      const [wx, wz] = plan(lx + nx * r, lz + nz * r);
+      if (y + top - r <= ground(wx, wz) - 0.25) break;
+    }
+    return { t: [lx, top, lz], f: [lx + nx * r, top - r, lz + nz * r], run: r };
+  };
+  const ribs: Rib[] = [];
+  // up the hill end, from the road outward; round the corner; along the outside; round; and back in to the road
+  for (let lz = W; lz > -W + 0.01; lz -= 1.8) ribs.push(rib(-L, lz, -1, 0));
+  for (let a = 0; a <= 3; a++) ribs.push(rib(-L, -W, -Math.cos((a / 3) * Math.PI / 2), -Math.sin((a / 3) * Math.PI / 2)));
+  for (let lx = -L + 2; lx < L - 0.01; lx += 2) ribs.push(rib(lx, -W, 0, -1));
+  for (let a = 0; a <= 3; a++) ribs.push(rib(L, -W, Math.sin((a / 3) * Math.PI / 2), -Math.cos((a / 3) * Math.PI / 2)));
+  for (let lz = -W + 1.8; lz < W + 0.01; lz += 1.8) ribs.push(rib(L, lz, 1, 0));
+  let along = 0;
+  for (let i = 0; i < ribs.length - 1; i++) {
+    const a = ribs[i], c = ribs[i + 1];
+    const step = Math.max(Math.hypot(c.t[0] - a.t[0], c.t[2] - a.t[2]), 0.5 * Math.hypot(c.f[0] - a.f[0], c.f[2] - a.f[2]));
+    const u0 = along / 2, u1 = (along + step) / 2;
+    along += step;
+    // (round a corner the two ribs start from the one spot: a single triangle)
+    if (Math.hypot(c.t[0] - a.t[0], c.t[2] - a.t[2]) < 1e-6) g.tri(a.t, c.f, a.f, [u0, 0], [u1, c.run * 0.7], [u0, a.run * 0.7], BANK_TOP, BANK_FOOT, BANK_FOOT);
+    else g.quad(a.t, c.t, c.f, a.f, [u0, 0, u1, Math.max(a.run, c.run) * 0.7], BANK_TOP, BANK_TOP, BANK_FOOT, BANK_FOOT);
+  }
+  /** How far above the middle of the standing whatever is being built stands. Each thing on it is built
+   *  level, at the height the gravel has where it is (the two that are wider than a stride on a footing). */
+  let lift = 0;
+  const local = (lx: number, ly: number, lz: number): V3 => [cx + lx * yc + lz * ys, y + lift + ly, cz - lx * ys + lz * yc];
+  const here = (bb: Builder, lx: number, ly: number, lz: number) => bb.reset().translate(cx, y + lift, cz).rotateY(yaw).translate(lx, ly, lz);
 
   // the shelter: three sides of steel and scratched glazing, a roof, a plank to sit on, a tube
   const SX = -3.2;
   const SZ = -1.9;
+  // (its footing: a cast slab let into the gravel, level, a hand proud of it at the down end)
+  lift = fall(SX - 2.05) + 0.03;
+  here(b.conc, SX, -0.5, SZ).box(4.1, 0.5, 2.1, [0.5, 0.5, 0.5], [0.74, 0.74, 0.76], 0.5);
   for (const [px, pz] of [[-1.7, -0.7], [1.7, -0.7], [-1.7, 0.7], [1.7, 0.7]] as const) here(b.paint, SX + px, 0, SZ + pz).box(0.08, 2.35, 0.08, STEEL);
   here(b.paint, SX, 2.35, SZ).box(3.8, 0.1, 1.8, [0.36, 0.38, 0.42], [0.5, 0.52, 0.56]);
   here(b.paint, SX, 0, SZ - 0.7).box(3.4, 0.9, 0.04, [0.3, 0.36, 0.42], [0.4, 0.46, 0.52]);
@@ -99,15 +152,17 @@ export function buildBelow(
   // the timetable, in a case on the end wall, and the flag on its own pole
   here(b.sign, SX + 1.66, 1.05, SZ).rotateY(-Math.PI / 2);
   panel(b.sign, 0.75, 0.5, SIGN.timetable);
-  here(b.paint, SX + 3.2, 0, SZ + 1.4).prism(0.045, 0.045, 2.7, 6, { color: STEEL });
-  here(b.sign, SX + 3.2, 2.2, SZ + 1.4).rotateY(0.2);
+  const ttAt = local(SX + 1.6, 1.3, SZ), seatAt = local(SX, 0.8, SZ - 0.4);
+  lift = fall(SX + 3.2) - 0.1;
+  here(b.paint, SX + 3.2, 0, SZ + 1.4).prism(0.045, 0.045, 2.8, 6, { color: STEEL });
+  here(b.sign, SX + 3.2, 2.3, SZ + 1.4).rotateY(0.2);
   panel(b.sign, 0.6, 0.42, SIGN.timetable);
-  thing('timetable', 'The timetable', local(SX + 1.6, 1.3, SZ), 0.5, () => {
+  thing('timetable', 'The timetable', ttAt, 0.5, () => {
     hud.toast('Route 14. Mondays and Fridays, 07:10. Nothing else stops here.', 6);
     a.noise({ dur: 0.05, gain: 0.2, type: 'highpass', f: 3000 });
   });
   let waited = 0;
-  thing('wait', 'Wait for the bus', local(SX, 0.8, SZ - 0.4), 0.8, () => {
+  thing('wait', 'Wait for the bus', seatAt, 0.8, () => {
     void engine.fadeTo(1, 1.4).then(() => {
       waited++;
       hud.toast(['It is not Monday.', 'It is not Friday either.', 'Something went by on the lower road. It did not stop.', 'No.'][Math.min(waited - 1, 3)], 5);
@@ -120,6 +175,9 @@ export function buildBelow(
   const KX = 2.6;
   const KZ = -2.1;
   const post: RGB = [0.62, 0.17, 0.14];
+  // (on a footing of its own, as the shelter is)
+  lift = fall(KX - 0.8) + 0.03;
+  here(b.conc, KX, -0.45, KZ).box(1.6, 0.45, 1.6, [0.5, 0.5, 0.5], [0.74, 0.74, 0.76], 0.5);
   for (const [px, pz] of [[-0.48, -0.48], [0.48, -0.48], [-0.48, 0.48], [0.48, 0.48]] as const) here(b.paint, KX + px, 0, KZ + pz).box(0.09, 2.3, 0.09, post, [0.8, 0.22, 0.18]);
   here(b.paint, KX, 2.3, KZ).box(1.16, 0.24, 1.16, [0.7, 0.2, 0.16], [0.85, 0.25, 0.2]);
   here(b.paint, KX, 0, KZ).box(1.02, 0.07, 1.02, DARK);
@@ -159,14 +217,18 @@ export function buildBelow(
     const s = Math.sin(face), c = Math.cos(face);
     return local(lx + s * 1.45, 6.7, lz + c * 1.45);
   };
+  lift = fall(8.6) - 0.12;
   const street = lampPole(8.6, -2.6, 0);
   // the fingerpost
+  lift = fall(-8.8) - 0.12;
   here(b.wood, -8.8, 0, 2.6).prism(0.07, 0.06, 2.5, 6, { color: [1.3, 1.3, 1.25] });
   here(b.sign, -8.8, 2.05, 2.6).rotateY(Math.PI / 2 + 0.25).translate(0.42, 0, 0.04);
   panel(b.sign, 0.9, 0.3, SIGN.finger);
   thing('finger', 'The fingerpost', local(-8.8, 2.1, 2.6), 0.5, () => hud.toast('RELAY 1. The other arm has gone.', 4.5));
   // a litter bin, a grit bin
+  lift = fall(-6.4) - 0.03;
   here(b.paint, -6.4, 0, -2.4).prism(0.26, 0.3, 0.85, 8, { color: [0.2, 0.26, 0.22], colorTop: [0.3, 0.38, 0.32], capTop: true });
+  lift = fall(6.2) - 0.05;
   here(b.paint, 6.2, 0, -2.6).box(1.1, 0.7, 0.7, [0.8, 0.62, 0.16], [0.95, 0.76, 0.22]);
 
   lamps.push({ p: tube, range: 12, col: TUBE }, { p: kiosk, range: 7.5, col: KIOSK }, { p: street, range: 27, col: SODIUM });
@@ -199,6 +261,8 @@ export function buildBelow(
     const o = ROAD[i];
     if (o.y > CLOUD + 6) continue;
     const s: 1 | -1 = o.dz * o.x - o.dx * o.z > 0 ? 1 : -1;
+    // (none in the mouth of the lay-by: there is gravel there to pull onto, and nothing to mark the edge of)
+    if (s === out && Math.abs(o.s - p.s) < L + 2) continue;
     const [px, pz] = beside(o, s, ROAD_HALF + 0.7);
     b.wood.reset().translate(px, o.y - 0.7, pz).box(0.09, 1.55, 0.09, [1.1, 1.1, 1.05], [1.5, 1.5, 1.45], 1);
     b.paint.reset().translate(px, o.y + 0.62, pz).box(0.1, 0.12, 0.1, [1.6, 0.25, 0.2]);
@@ -250,7 +314,7 @@ export function buildBelow(
     const m = new Mesh(b[key].build(), mats[key]);
     m.frustumCulled = false;
     parent.add(m);
-    if (key === 'gravel' || key === 'wood' || key === 'paint' || key === 'grate') solid.add(m);
+    if (key === 'gravel' || key === 'wood' || key === 'paint' || key === 'grate' || key === 'conc') solid.add(m);
   }
   void rt;
   addThings(things);
