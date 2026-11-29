@@ -111,7 +111,8 @@ const GROUND: Record<Surface, Ground> = {
   rock: { low: [450, 0.9], mid: [1600, 0.9, 0.5], high: [4500, 0.12], grain: 0.6, per: 4, level: 0.6, slide: [1500, 1.5, 0.5] },
   wood: { low: [240, 1.2], mid: [700, 1.5, 0.5], high: [3000, 0.03], grain: 0.8, per: 3.3, level: 0.75, slide: [900, 4, 0.4] },
   metal: { low: [300, 0.5], mid: [1350, 6, 0.9], high: [5200, 0.15], grain: 0.5, per: 2, level: 0.6, slide: [2100, 12, 0.45] },
-  gravel: { low: [350, 0.6], mid: [1900, 0.6, 0.9], high: [4200, 0.35], grain: 0.85, per: 14, level: 0.8, slide: [1800, 0.8, 0.7] },
+  // (most of it is in the middle: with as much again above four thousand, a tyre on grit was a hi-hat)
+  gravel: { low: [350, 0.7], mid: [1400, 0.7, 0.9], high: [4200, 0.07], grain: 0.85, per: 14, level: 0.65, slide: [1800, 0.8, 0.7] },
   dirt: { low: [320, 0.8], mid: [900, 0.7, 0.5], high: [3800, 0.08], grain: 0.5, per: 6, level: 0.6, slide: [1300, 0.8, 0.6] },
   grass: { low: [280, 0.5], mid: [2400, 0.6, 0.35], high: [5200, 0.2], grain: 0.35, per: 5, level: 0.45, slide: [2000, 0.7, 0.45] },
   sand: { low: [300, 0.7], mid: [1200, 0.5, 0.6], high: [4500, 0.1], grain: 0.3, per: 8, level: 0.55, slide: [1500, 0.6, 0.55] },
@@ -292,11 +293,19 @@ export class Motor {
     n.midG.gain.setTargetAtTime(ground.mid[2], t, 0.08);
     n.high.frequency.setTargetAtTime(ground.high[0], t, 0.08);
     n.highG.gain.setTargetAtTime(ground.high[1], t, 0.08);
-    n.grain.gain.setTargetAtTime(1 - ground.grain * 0.85, t, 0.08);
-    n.grainDepth.gain.setTargetAtTime(ground.grain * 1.9, t, 0.08);
-    // (the pattern holds eight grains a second at its own speed)
-    n.grainSrc.playbackRate.setTargetAtTime(clamp((ground.per * Math.max(speed, s.spin)) / 8, 0.12, 6), t, 0.1);
-    n.roll.gain.setTargetAtTime(s.airborne ? 0 : ground.level * (boat ? Math.pow(Math.min(1, speed / 9), 0.8) * 1.5 : going) * (1 + sliding * 0.8) * 0.9, t, s.airborne ? 0.03 : 0.07);
+    // Grains are heard one by one only while they come slowly. (The pattern holds eight of them a second
+    // at its own speed.) It was once played up to six times as fast: on a gritted road that was
+    // forty-eight sharp ticks a second from walking pace upward, round and round the same sixteen, and
+    // what that sounds like is a tin of nails, or tappets. So it is never played faster than twice its
+    // speed, and the faster the ground is passing, the more the grains run together into one steady rush.
+    const grains = (ground.per * Math.max(speed, s.spin)) / 8;
+    const grain = ground.grain * (1 - 0.8 * smooth(1.2, 5, grains));
+    n.grain.gain.setTargetAtTime(1 - grain * 0.85, t, 0.08);
+    n.grainDepth.gain.setTargetAtTime(grain * 1.9, t, 0.08);
+    n.grainSrc.playbackRate.setTargetAtTime(clamp(grains, 0.12, 2), t, 0.1);
+    // (run together, they are no louder than they were apart)
+    const even = (1 - 0.375 * ground.grain) / (1 - 0.375 * grain);
+    n.roll.gain.setTargetAtTime(s.airborne ? 0 : ground.level * (boat ? Math.pow(Math.min(1, speed / 9), 0.8) * 1.5 : going) * (1 + sliding * 0.8) * 0.9 * even, t, s.airborne ? 0.03 : 0.07);
     // a slide: a squeal on a hard road, a scrub on a loose one. And wheels in the air, spinning up with nothing to grip
     const wheel = speed + s.spin;
     if (s.airborne && !boat) {
