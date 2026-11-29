@@ -275,6 +275,12 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   private trackCount = 0;
   private cans: Mesh[] = [];
   private canT: number[] = [];
+  /** each can: 0 still in the machine, 1 lying where it rolled out to, 2 drunk and let go of */
+  private canState = [0, 0, 0];
+  /** the empty ones: how long until each leaves the hand, how it is moving, and whether it has come to rest */
+  private empties = [0, 1, 2].map(() => ({ wait: 0, vx: 0, vy: 0, vz: 0, still: true }));
+  /** seconds the "+1" has left in the frame */
+  private plusOne = 0;
 
   // lights that can be switched
   private lights = { truck: true, lamp: true, machine: true };
@@ -366,6 +372,8 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       { id: 'horn', label: 'Sound the horn', center: this.hornPos, radius: 0.75, hidden: () => !this.parked || atWheel(), onClick: () => this.honk() },
       { id: 'parcels', label: 'Deliver the drinks', center: this.parcelPos, radius: 0.5, hidden: () => !this.parked || this.stock > 0 || atWheel(), onClick: () => this.restock() },
       { id: 'machine', label: () => (this.stock > 0 ? 'Buy a hot drink' : 'Sold out'), center: this.machinePos, radius: 0.95, onClick: () => this.vend() },
+      // (a can that has rolled out and come to rest: looked at and used, it is drunk)
+      ...this.cans.map((can, i) => ({ id: `can-${i}`, label: 'Drink', center: can.position, radius: 0.22, reach: 3.2, walkOnly: true, marker: false, hidden: () => !can.visible || this.canState[i] !== 1 || this.canT[i] < 0.7, onClick: () => this.drink(i) })),
       { id: 'lamp', label: () => (this.lights.lamp ? 'Put out the lamp' : 'Light the lamp'), center: this.lampPos, radius: 0.8, reach: 9, onClick: () => this.toggleLamp() },
       { id: 'sign', label: '"Dip your lights for the mountain"', center: this.signPos, radius: 0.55, marker: false, onClick: () => this.readSign() },
       { id: 'mirror', label: 'Look in the mirror', center: this.mirrorPos, radius: 0.5, reach: 60, onClick: () => this.look() },
@@ -553,6 +561,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.train.t = 9999;
     this.train.wait = 7;
     for (const c of this.cans) c.visible = false;
+    this.canState.fill(0);
     this.placeTruck();
   }
 
@@ -637,7 +646,9 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     const can = this.cans[i];
     if (can) {
       can.visible = true;
+      can.rotation.order = 'XYZ';
       this.canT[i] = 0;
+      this.canState[i] = 1;
     }
     if (this.stock === 0) {
       // the last one: the machine has nothing left to light up for
@@ -653,10 +664,30 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.lights.machine = true;
     this.flicker = 1;
     for (const c of this.cans) c.visible = false;
+    this.canState.fill(0);
     const a = this.engine.audio;
     a.noise({ dur: 0.1, gain: 0.12, type: 'lowpass', f: 500, pan: 0.3 });
     [0, 7, 12, 14].forEach((s, i) => a.chime(s, { at: 0.25 + i * 0.1, gain: 0.09 }));
     this.engine.hud.toast('Delivered', 2);
+  }
+
+  /** A can is drunk the way one is in Half-Life: looked at, used, gone. No menu and nothing to watch:
+   *  the ring pull, three swallows, a small "+1" in the corner of the frame, and the empty can let go
+   *  of, to land by whoever drank it and roll (see updateCans). The machine's stock is not this
+   *  one's business: it ran down when the can was bought. */
+  drink(i: number) {
+    if (this.canState[i] !== 1) return;
+    const a = this.engine.audio;
+    this.canState[i] = 2;
+    this.cans[i].visible = false;
+    Object.assign(this.empties[i], { wait: 0.7, still: false });
+    a.tone({ f: [3400, 2100], dur: 0.03, gain: 0.07 });
+    a.noise({ dur: 0.1, gain: 0.07, type: 'highpass', f: 5200, at: 0.02 });
+    for (let k = 0; k < 3; k++) {
+      a.tone({ f: [215 - k * 14, 118], dur: 0.09, type: 'sine', gain: 0.13, at: 0.16 + k * 0.17 });
+      a.noise({ dur: 0.05, gain: 0.03, type: 'lowpass', f: 500, at: 0.16 + k * 0.17 });
+    }
+    this.plusOne = 1.8;
   }
 
   readSign() {
@@ -1343,7 +1374,12 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   }
 
   private updateCans(dt: number) {
+    this.plusOne = Math.max(0, this.plusOne - dt);
     this.cans.forEach((can, i) => {
+      if (this.canState[i] === 2) {
+        this.updateEmpty(dt, can, this.empties[i]);
+        return;
+      }
       if (!can.visible) return;
       const t = (this.canT[i] = Math.min(this.canT[i] + dt, 1.2));
       const { from, to, yaw } = can.userData as { from: Vector3; to: Vector3; yaw: number };
@@ -1357,6 +1393,61 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       can.rotation.set(0, yaw, kk * 7);
       if (t > 0.3 && t - dt <= 0.3) this.engine.audio.noise({ dur: 0.03, gain: 0.07, f: 1800, q: 2, pan: 0.4 });
     });
+  }
+
+  /** An empty can: it leaves the hand of whoever drank it at the hip, a step ahead of them, falls,
+   *  rings on whatever it lands on and rolls until it stops (down the fall of the ground, if there is
+   *  any). It can be kicked along afterwards (see walkTick). */
+  private updateEmpty(dt: number, can: Mesh, m: { wait: number; vx: number; vy: number; vz: number; still: boolean }) {
+    const e = this.engine;
+    if (m.wait > 0) {
+      if ((m.wait -= dt) > 0) return;
+      const pl = e.player;
+      const yaw = rad(pl.yaw);
+      const [fx, fz] = [Math.sin(yaw), -Math.cos(yaw)];
+      can.position.set(pl.x + fx * 0.5 - fz * 0.22, pl.y + 0.95, pl.z + fz * 0.5 + fx * 0.22);
+      can.rotation.order = 'YXZ';
+      can.visible = true;
+      Object.assign(m, { vx: pl.vx + fx * 0.9, vy: 0.3, vz: pl.vz + fz * 0.9, still: false });
+    }
+    if (m.still || dt <= 0) return;
+    const p = can.position;
+    m.vy -= 20 * dt;
+    p.x += m.vx * dt;
+    p.y += m.vy * dt;
+    p.z += m.vz * dt;
+    const floor = (x: number, z: number) => {
+      const y = this.ground.floor(x, z, p.y + 0.6);
+      return y > -1e8 ? y : heightAt(x, z);
+    };
+    const g = floor(p.x, p.z) + 0.036;
+    const speed = Math.hypot(m.vx, m.vz);
+    if (p.y > g) {
+      // in the air it goes end over end
+      can.rotation.z += 11 * dt;
+      return;
+    }
+    p.y = g;
+    if (m.vy < -1.2) {
+      // a tin can on packed snow, or on tarmac
+      e.audio.noise({ dur: 0.03, gain: Math.min(0.1, -m.vy * 0.025), f: 2900, q: 4 });
+      e.audio.tone({ f: [1900, 1500], dur: 0.04, type: 'square', gain: Math.min(0.03, -m.vy * 0.008), lp: 3000 });
+      m.vy *= -0.36;
+      m.vx *= 0.75;
+      m.vz *= 0.75;
+      return;
+    }
+    // on its side, rolling: the ground's own fall carries it, and the snow stops it (on anything but a real slope)
+    m.vy = 0;
+    const d = 0.12;
+    const [gx, gz] = [(floor(p.x + d, p.z) - floor(p.x - d, p.z)) / (2 * d), (floor(p.x, p.z + d) - floor(p.x, p.z - d)) / (2 * d)];
+    m.vx -= gx * 9 * dt;
+    m.vz -= gz * 9 * dt;
+    const drag = Math.max(0, 1 - 2.2 * dt);
+    m.vx *= drag;
+    m.vz *= drag;
+    if (speed > 0.3 || Math.hypot(gx, gz) > 0.12) can.rotation.set(can.rotation.x + (speed / 0.034) * dt, Math.atan2(m.vx, m.vz), 0);
+    else m.still = true;
   }
 
   private updateTrain(dt: number) {
@@ -1566,6 +1657,15 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     };
     if (this.present) shove(t, t.o.half[0] + 0.3, t.o.half[1] + 0.3);
     shove(this.afield.plane, 0.95, 3.5);
+    // an empty can underfoot is kicked along
+    const pace = Math.hypot(pl.vx, pl.vz);
+    this.cans.forEach((can, i) => {
+      const m = this.empties[i];
+      if (this.canState[i] !== 2 || m.wait > 0 || pace < 0.8 || Math.abs(pl.y - can.position.y) > 0.4 || Math.hypot(pl.x - can.position.x, pl.z - can.position.z) > 0.32) return;
+      if (m.vx * pl.vx + m.vz * pl.vz > pace * pace) return;                    // (it is already going faster than they are)
+      Object.assign(m, { vx: pl.vx * 1.5, vy: 1 + pace * 0.22, vz: pl.vz * 1.5, still: false });
+      e.audio.noise({ dur: 0.03, gain: 0.08, f: 2600, q: 3.5 });
+    });
     // snow underfoot
     const moved = Math.hypot(pl.vx, pl.vz) * dt;
     if (pl.onGround && moved > 0) {
@@ -1683,6 +1783,12 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   }
 
   hud(hud: Hud) {
+    if (this.plusOne > 0 && this.engine.exploring && !hud.menu) {
+      // what a can was worth, the way an old shooter says it: small, in the corner, and soon gone
+      const u = hud.unit;
+      const k = this.plusOne / 1.8;
+      hud.text('+1', Math.round(hud.safe.x0 * hud.w + 8 * u), Math.round(hud.safe.y1 * hud.h - (22 + (1 - k) * 5) * u), [1, 0.64, 0.1, Math.min(1, k * 4)], 2);
+    }
     this.afield?.hud(hud);
     this.radio.hud(hud);
     if (this.engine.inScope) {

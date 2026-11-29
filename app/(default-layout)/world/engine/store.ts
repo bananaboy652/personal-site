@@ -51,6 +51,13 @@ export const store = {
     v.notes[world] = [...have, what];
     write(v);
   },
+  /** Remember one thing of a kind in place of whatever was kept of that kind before: a best time, say
+   *  (`kind` "best:", `what` the seconds). Everything else the world has kept is left as it was. */
+  swap(world: string, kind: string, what: string) {
+    const v = read();
+    v.notes[world] = [...(v.notes[world] ?? []).filter((s) => !s.startsWith(kind)), kind + what];
+    write(v);
+  },
   /** How many things the worlds have kept between them. */
   get kept() {
     return Object.values(read().notes).reduce((n, list) => n + list.length, 0);

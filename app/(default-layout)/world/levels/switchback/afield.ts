@@ -7,9 +7,11 @@
 // It all hangs on one group that is hidden unless somebody is walking about,
 // and its lights are out then too: the framed view never sees any of it.
 import { type Group, type Material, Mesh, type ShaderMaterial, Vector3 } from 'three';
+import { person } from '../../cast/human';
 import type { BakedLight } from '../../engine/builder';
 import { Builder } from '../../engine/builder';
 import type { Engine, Interactable } from '../../engine/engine';
+import { Figure } from '../../engine/figure';
 import { G } from '../../engine/font';
 import type { GlowBatch, Particles } from '../../engine/fx';
 import { EMBER as HUD_EMBER, type Hud, INK, MUTED } from '../../engine/hud';
@@ -26,10 +28,12 @@ import type { Drive } from './drive';
 import { type Spring, type Wreck, buildSpring, buildWreck } from './finds';
 import type { Truck } from './props';
 import { type Ground, Hull, LOOP_GATE_AZ, type P3, ROAD, ROAD_W, across, banks, benchPath, descentPath, inGap, loopPath, loopWorks, nearest, poles, ribbon } from './road';
+import { Run } from './run';
 import { Passage, type Shrine, buildShrine } from './shrine';
 import { D, FLOOR, TRACK_N, at, nOf, polar, railLine, riverN, tOf } from './terrain';
 import type { LocalTextures } from './textures';
 import { BRIDGE, ICE_Y, MAIN_T, PLATFORM_Y, RIVER_HALF, type Spark, type Town, type Train, buildLevees, buildTown, buildTrain } from './town';
+import { Wayside, heapSites, ridgeBy } from './wayside';
 
 export interface Ctx {
   engine: Engine;
@@ -73,6 +77,12 @@ const LANTERNS = 34;
 
 const v3 = (p: P3, lift = 0) => new Vector3(p.x, p.y + lift, p.z);
 
+/** Who drives the plough: somebody from the road office in the town, in its orange jacket. */
+const PLOUGHMAN = person(
+  { id: 'ploughman', name: 'The plough driver', note: 'From the road office in the town: an orange work jacket, dark trousers, boots.', skin: '#e9bd9c', blush: '#dd9484', hair: '#26211f', eye: '#1f1819', lip: '#a85c55', shoe: '#1c1d22', sole: '#3b3d45', tab: '#e8793f', sock: '#20242c', head: 1.15, sweep: 1 },
+  { tee: '#e0762c', mark: '#f4ead8', markShape: 'moon', sleeve: 2, loose: 1.2, cargo: '#27303e', belt: '#14181e', console: '#30323a' },
+);
+
 // What this world remembers between visits that is nobody's business but its
 // own: 'round' once the three parcels have been delivered, 'shrine' once the
 // old one has.
@@ -93,6 +103,9 @@ export class Afield {
   old = 0;
   /** the ski plane on the snowfield behind the spur (see airfield.ts): something else to drive */
   readonly plane: Plane;
+  /** the round against the clock (see run.ts), and what is in the road to be driven at on the way (see wayside.ts) */
+  readonly run: Run;
+  private wayside: Wayside;
 
   private town: Town;
   private airfield: Airfield;
@@ -125,6 +138,8 @@ export class Afield {
   /** how far along the road each of its points is */
   private roadAt: number[] = [];
   private plough: { mesh: Mesh; beacon: number; x: number; y: number; z: number; fx: number; fz: number; near: boolean; rumble: number };
+  /** whoever is at the plough's wheel: made the first time it comes near enough to see into its cab */
+  private ploughman: Figure | null = null;
   /** the last spot the ground was asked about, and the answer (see `surface`) */
   private under = { x: 1e9, y: 0, z: 0, is: 'snow' as Surface };
   private boxes: [P3[], number, Surface, number, number, number, number][] = [];
@@ -152,12 +167,14 @@ export class Afield {
     const road = (this.road = descentPath(floor, BRIDGE[0]));
     hull.add(roadB, () => ribbon(roadB, road, 7.6, ROAD));
     // (What the plough throws aside lies in a ridge along both edges, except where another road comes in,
-    // and at the two ends of it, where it meets things that are built.)
+    // at the two ends of it, where it meets things that are built, and at the corners where it has
+    // pushed the lot straight on into a heap: see wayside.ts.)
+    const heaps = heapSites(road);
     const windrow = (line: P3[], other: () => P3[] | null) => (p: P3) => {
       const o = other();
       const meets = o ? smooth(5.5, 10, nearest(o, p.x, p.z).d) : 1;
       const ends = smooth(6, 20, Math.min(Math.hypot(p.x - line[0].x, p.z - line[0].z), Math.hypot(p.x - line[line.length - 1].x, p.z - line[line.length - 1].z)));
-      return meets * ends;
+      return meets * ends * (line === road ? ridgeBy(heaps, p) : 1);
     };
     hull.add(snowB, () => banks(snowB, road, 7.6, BANK, floor, 3.8, windrow(road, () => this.benchWay)), true, false);
     poles(bits, road, 7.6, 58);
@@ -350,8 +367,15 @@ export class Afield {
     const yellow: RGB = [1.0, 0.66, 0.2];
     const steel: RGB = [0.34, 0.36, 0.44];
     pb.reset().translate(0, 0.5, -0.5).box(2.0, 0.9, 4.4, [0.7, 0.45, 0.14], yellow, 0.5);
-    pb.reset().translate(0, 1.4, 0.75).box(1.9, 1.0, 1.6, [0.75, 0.48, 0.16], yellow, 0.5);
-    pb.reset().translate(0, 1.62, 1.56).box(1.6, 0.6, 0.03, [0.1, 0.12, 0.18]);
+    // Its cab is sills, four posts and a roof, open where the glass is, so that whoever is driving it
+    // can be seen (see `ploughman`): inside, a dashboard, a wheel on the right, the back of a seat.
+    const cab: RGB = [0.75, 0.48, 0.16];
+    for (const [x, z, w, d] of [[0, 1.52, 1.9, 0.06], [0, -0.02, 1.9, 0.06], [-0.92, 0.75, 0.06, 1.6], [0.92, 0.75, 0.06, 1.6]]) pb.reset().translate(x, 1.4, z).box(w, 0.36, d, cab, yellow, 0.5);
+    for (const [x, z] of [[-0.9, 1.5], [0.9, 1.5], [-0.9, 0], [0.9, 0]]) pb.reset().translate(x, 1.76, z).box(0.09, 0.56, 0.09, cab);
+    pb.reset().translate(0, 2.3, 0.75).box(1.9, 0.1, 1.6, cab, yellow, 0.5);
+    pb.reset().translate(0, 1.4, 1.3).box(1.78, 0.3, 0.36, [0.1, 0.11, 0.14]);
+    pb.reset().translate(-0.42, 1.66, 0.84).rotateX(1.15).translate(0, -0.015, 0).prism(0.17, 0.17, 0.03, 10, { color: [0.08, 0.08, 0.1], capTop: true, capBottom: true });
+    pb.reset().translate(-0.42, 1.4, 0.13).box(0.5, 0.66, 0.1, [0.14, 0.15, 0.2]);
     pb.reset().translate(0, 1.4, -1.4).box(1.8, 0.9, 2.3, steel, [0.56, 0.6, 0.7], 0.5);
     pb.reset().translate(0, 0.05, 2.3).rotateY(0.32).box(3.3, 1.0, 0.14, steel, [0.7, 0.74, 0.84], 0.5);
     for (const [wx, wz] of [[-0.95, 1.0], [0.95, 1.0], [-0.95, -1.7], [0.95, -1.7]]) pb.reset().translate(wx, 0.5, wz).rotateZ(Math.PI / 2).translate(0, -0.15, 0).prism(0.5, 0.5, 0.3, 8, { color: [0.08, 0.08, 0.1], capTop: true, capBottom: true });
@@ -379,6 +403,18 @@ export class Afield {
     for (const b of shrine.boards) boxed(b.line, b.half, 'wood');
     // (the strip is snow like the field round it, but packed: said here so that it is plain what it is)
     boxed(field.strip, STRIP.width / 2 + 0.4, 'snow');
+
+    // The round against the clock, and what there is in the road to drive at on the way down. A truck
+    // that is to go again is set down in the lay-by a few lengths short of the bridge, pointing down it.
+    {
+      const [l0, l1] = [loop.pts[0], loop.pts[1]];
+      const ll = Math.hypot(l1.x - l0.x, l1.z - l0.z);
+      const [sx, sz] = [l0.x - ((l1.x - l0.x) / ll) * 8, l0.z - ((l1.z - l0.z) / ll) * 8];
+      const start = { x: sx, y: floor(sx, sz), z: sz, heading: (Math.atan2(l1.x - l0.x, -(l1.z - l0.z)) * 180) / Math.PI };
+      this.run = new Run({ engine, truck: c.drive.vehicle, loop: loop.pts, start, wayside: () => this.wayside });
+      this.wayside = new Wayside({ engine, root, local, glows, ground, puffs: c.puffs, road, heaps, lamps: c.lamps, on: this.run.on });
+      this.interactables.push(...this.wayside.interactables);
+    }
 
     this.things();
   }
@@ -557,6 +593,7 @@ export class Afield {
     const n = this.delivered;
     this.c.truck.parcels.forEach((p, k) => (p.visible = k >= n));
     this.manifest = 9;
+    this.run.drop(ad.name, 3 - n);
     // a knock, the door, and the lights coming on
     for (const at0 of [0, 0.16]) a.tone({ f: [190, 150], dur: 0.06, gain: 0.07, at: at0, lp: 600 });
     a.noise({ dur: 0.12, gain: 0.1, type: 'lowpass', f: 500, at: 0.5 });
@@ -574,7 +611,8 @@ export class Afield {
     this.lanternT = 0;
     keep('round');
     this.memory = kept();
-    e.hud.toast('The round is done', 6);
+    // (on the clock, the run has already said so, and what the time was)
+    if (this.run.state !== 'done') e.hud.toast('The round is done', 6);
     [0, 2, 7, 9, 14, 12, 19].forEach((s, k) => a.chime(s, { at: 1.6 + k * 0.42, gain: 0.08, decay: 4.5 }));
     a.tone({ f: [a.hz(-12), a.hz(0)], dur: 3.2, type: 'sine', gain: 0.07, attack: 1.4, at: 1.2, send: 0.9 });
   }
@@ -662,7 +700,12 @@ export class Afield {
         this.still[i] = near ? this.still[i] + dt : 0;
         if (this.still[i] > 0.45) this.deliver(i);
       });
+      // and, the round done, standing outside the depot it came from: load up and go again
+      const d = this.town.depot;
+      if (this.run.over && v === t && Math.hypot(t.x - d.x, t.z - d.z) < 13 && Math.abs(t.speed) < 1.3 && !t.airborne) this.again();
     }
+    this.wayside.tick(dt, pl, v, this.plough);
+    this.run.tick(dt, v);
 
     // the plough is as solid as it looks, and can be heard coming
     const pl0 = this.plough;
@@ -712,6 +755,24 @@ export class Afield {
     const g = c.glows;
     if (!shown && !this.shown) return;
     this.shown = shown;
+    this.wayside.update(time, shown);
+    // The plough's driver: there once the plough has come near enough for anybody to see into its
+    // cab, and worked out only while it is. (On the right, hips on the seat, facing the way the
+    // plough does: its nose is its own +Z, a figure's is its -Z.)
+    const cab = shown && this.plough.mesh.visible && this.plough.near;
+    if (cab && !this.ploughman) {
+      const f = (this.ploughman = new Figure(c.engine, PLOUGHMAN));
+      f.pose = 'ride';
+      f.motion.grip = 'wheel';
+      f.motion.headroom = 0.92;
+      f.object.position.set(-0.42, 1.36, 0.42);
+      f.object.rotation.y = Math.PI;
+      this.plough.mesh.add(f.object);
+    }
+    if (this.ploughman) {
+      this.ploughman.object.visible = cab;
+      if (cab) this.ploughman.update(dt, time);
+    }
     const on = shown ? 1 : 0;
     if (!shown) {
       this.plough.mesh.visible = false;
@@ -874,10 +935,22 @@ export class Afield {
     return { head: { x: p.x + p.fx * 2.4, y: p.y + 1.1, z: p.z + p.fz * 2.4 }, tail: { x: p.x - p.fx * 2.8, y: p.y + 1.1, z: p.z - p.fz * 2.8 }, wait };
   }
 
+  /** The round is done and the truck is back at the depot: the same three parcels are on it again
+   *  (they always are), the three doors go dark and wait for them, and the plough tows the truck up
+   *  to the top of the road. */
+  private again() {
+    this.done.fill(false);
+    this.still.fill(0);
+    for (const p of this.c.truck.parcels) p.visible = true;
+    this.manifest = 10;
+    this.run.again();
+  }
+
   /** Somebody has stepped in, or back out: on the way out everything is as it was found. */
   explore(on: boolean) {
     this.manifest = on ? 0 : this.manifest;
     this.passage.explore(on);
+    this.run.explore();
     if (on) return;
     this.done.fill(false);
     this.still.fill(0);
@@ -906,6 +979,8 @@ export class Afield {
     const e = this.c.engine;
     this.passage.hud(hud);
     if (!e.exploring || hud.menu || e.inScope) return;
+    // (what the run has to say is for whoever is looking, in the truck or out of it)
+    this.run.hud(hud);
     // (it is the truck's sheet: at its wheel it is always up, on foot when there is reason, in the plane never)
     const v = e.explore.vehicle;
     if (v ? v !== this.c.drive.vehicle : this.manifest <= 0) return;
@@ -920,6 +995,11 @@ export class Afield {
       hud.text(`${this.done[i] ? G.dot : G.ring} ${ad.name}`, x, y, this.done[i] ? MUTED : INK);
       y += 10 * u;
     });
-    if (this.old === 1) hud.text(`${G.hollow} The shrine, above the bend`, x, y, INK);
+    if (this.old === 1) {
+      hud.text(`${G.hollow} The shrine, above the bend`, x, y, INK);
+      y += 10 * u;
+    }
+    // and under it, the clock
+    this.run.sheet(hud, x, y + 3 * u);
   }
 }

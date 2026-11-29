@@ -6,9 +6,9 @@
 import type { Atlas, FaceState, Kit, Look, Rect, V3 } from '../engine/figure';
 import { type RGB, clamp, hash2, lerp } from '../engine/math';
 import { type Build, Z_LOFT, along, arms, handheld, mix, mul, patches, playScreen, rgb, skeleton, spike, up } from './body';
-import { OUTFIT, cargos, paintOutfit, shirt, sleeves } from './outfit';
+import { OUTFIT, type Outfit, cargos, paintOutfit, shirt, sleeves } from './outfit';
 
-interface Person {
+export interface Person {
   id: string;
   name: string;
   note: string;
@@ -121,12 +121,12 @@ function drawFace(atlas: Atlas, p: Person, f: FaceState) {
 
 /* ---- the body ---------------------------------------------------------------------- */
 
-function build(kit: Kit, p: Person) {
+function build(kit: Kit, p: Person, o: Outfit) {
   const b = BUILD;
   skeleton(kit, b);
   const A = kit.atlas;
   patches(A);
-  paintOutfit(A);
+  paintOutfit(A, o);
   const skin = rgb(p.skin);
   const shade = mul(skin, 0.88);
   const hair = rgb(p.hair);
@@ -140,23 +140,23 @@ function build(kit: Kit, p: Person) {
   const strands = A.uv('fur');
 
   /* his cargos, and trainers under them */
-  cargos(kit, b, rgb(p.sock));
+  cargos(kit, b, rgb(p.sock), undefined, o);
   shoes(kit, b, p);
 
   /* his T-shirt, and a neck out of it */
-  shirt(kit, b);
+  shirt(kit, b, o);
   const c = kit.on('chest');
   const ch = b.chest;
   c.loft([up(ch * 0.9, 0.05, 0.048, shade), up(ch + 0.05, 0.047, 0.045, skin)], { sides: 6 });
 
   /* bare arms from the sleeves, and hands */
-  arms(kit, b, { fur: skin, ...sleeves(kit), thick: 0.041, bare: true });
+  arms(kit, b, { fur: skin, ...sleeves(kit, o), thick: 0.041, bare: true });
   hands(kit, b, skin);
 
   head(kit, p, { skin, shade, hair, strands });
 
   /* what he plays on */
-  handheld(kit, rgb(OUTFIT.console), rgb(p.tab));
+  handheld(kit, rgb(o.console), rgb(p.tab));
   // (no ears to duck under a roof with)
   kit.measures.ear = 0;
 }
@@ -337,7 +337,7 @@ const H: Person = {
   sweep: -1,
 };
 
-const look = (p: Person): Look => ({
+const look = (p: Person, o: Outfit = OUTFIT): Look => ({
   id: p.id,
   role: 'will',
   name: p.name,
@@ -347,10 +347,15 @@ const look = (p: Person): Look => ({
   shine: 0.8,
   skin: p.skin,
   hair: p.hair,
-  palette: [['skin', p.skin], ['hair', p.hair], ['eyes', p.eye], ['trainers', p.shoe], ['soles', p.sole], ['heel tab', p.tab], ['tee', OUTFIT.tee], ['mark', OUTFIT.mark], ['cargos', OUTFIT.cargo]],
-  build: (kit) => build(kit, p),
+  palette: [['skin', p.skin], ['hair', p.hair], ['eyes', p.eye], ['trainers', p.shoe], ['soles', p.sole], ['heel tab', p.tab], ['tee', o.tee], ['mark', o.mark], ['cargos', o.cargo]],
+  build: (kit) => build(kit, p, o),
   face: (atlas, f) => drawFace(atlas, p, f),
   screen: playScreen,
 });
 
 export const HUMAN: Look[] = [look(H)];
+
+/** Somebody else: the same build with other colouring and other clothes (outfit.ts says what an outfit
+ *  is). The people who live and work in a world are made with this; they are nobody's look to choose,
+ *  so they are not in cast/looks.ts. */
+export const person = (p: Person, outfit: Outfit): Look => look(p, outfit);
