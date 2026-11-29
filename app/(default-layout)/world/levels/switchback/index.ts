@@ -59,7 +59,7 @@ import { Emitters, lampBuzz, machineHum, sockFlap, wireSong } from './sound';
 import { FLOOR, HEAD_SHORTER, type RoadPoint, TRACK_N, at, buildTerrain, descent, heightAt, plantPines, polar, railLine, riverN } from './terrain';
 import { type LocalTextures, createLocalTextures } from './textures';
 import { addCut, buildTunnel, inSummit, summitAbout, summitCut, summitTurn } from './tunnel';
-import { type Spark, inCorridor } from './town';
+import { type Spark, inCorridor, runTrain } from './town';
 
 /** The sky and the light, plus what this world adds to them. */
 interface Hour extends Atmos {
@@ -356,7 +356,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   private town: { id: number; color: RGB; order: number; hide: boolean }[] = [];
   private townOn = 1;
   private snowAmt = 1;
-  private train = { t: 9999, wait: 7, ids: [] as number[], pos: new Vector3(), flash: 0 };
+  private train = { t: 9999, wait: 7, dwell: 0, gone: false, ids: [] as number[], pos: new Vector3(), flash: 0 };
   /** somebody else on the road below, going down to the town and coming back */
   private car = { s: 700, dir: 1, turn: -1, ids: [0, 0] };
   private road: RoadPoint[] = [];
@@ -420,7 +420,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       { id: 'sign', label: '"Dip your lights for the mountain"', center: this.signPos, radius: 0.55, marker: false, onClick: () => this.readSign() },
       { id: 'mirror', label: 'Look in the mirror', center: this.mirrorPos, radius: 0.5, reach: 60, onClick: () => this.look() },
       { id: 'fox', label: 'Say hello', center: this.fox.pos, radius: 0.42, marker: false, hidden: () => this.fox.state !== 'sit', onClick: () => this.shooFox() },
-      { id: 'train', label: 'Wave at the train', center: this.train.pos, radius: 40, reach: 4000, hidden: () => this.train.t > 1500, onClick: () => this.whistle() },
+      { id: 'train', label: 'Wave at the train', center: this.train.pos, radius: 40, reach: 4000, hidden: () => this.train.t > 1500 || (this.engine.exploring && this.train.pos.distanceTo(this.engine.camera.position) < 320), onClick: () => this.whistle() },
       this.radio.interactable,
       this.gate.interactable,
       { id: 'tower', label: 'Hail the tower', center: this.tower.mid, radius: 170, reach: 1e5, marker: false, onClick: () => this.hail() },
@@ -491,6 +491,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       station: this.yard,
       lamps: this.baked,
       train: () => ({ t: this.train.t, on: this.train.t <= 1500 }),
+      line: this.train,
       whistle: () => this.whistle(),
       // (dice of its own: nothing out there may change what happens at the bend)
       rand: rng(907),
@@ -1478,8 +1479,10 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     // the page scrolled down: the snow sets in with the cloud
     const storm = this.scrolled;
     this.heavy.object.visible = storm > 0.02;
-    this.heavy.material.uniforms.uAmount.value = storm * this.snowAmt;
-    this.snow.material.uniforms.uAmount.value = this.snowAmt;
+    // (no snow falls on anybody who is under a roof: in the station, aboard the train)
+    const sky = walking ? (this.afield?.rail.outdoors ?? 1) : 1;
+    this.heavy.material.uniforms.uAmount.value = storm * this.snowAmt * sky;
+    this.snow.material.uniforms.uAmount.value = this.snowAmt * sky;
     this.gate.energy = this.tower.awake > 0.6 ? 0.25 : 0;
     this.gate.update(dt, time);
     this.radio.update(dt, time);
@@ -1567,6 +1570,10 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
 
   private updateTrain(dt: number) {
     const tr = this.train;
+    // (For somebody out in the scene the train does not stay away: it comes in, and waits at the platform
+    // for as long as they like. Once it has left with them aboard, that was the night's train: ride.ts.)
+    const out = this.engine.exploring || this.engine.free.on;
+    if (tr.t > 1500 && out && !tr.gone) tr.wait = Math.min(tr.wait, 0);
     if (tr.t > 1500) {
       tr.wait -= dt;
       if (tr.wait <= 0) {
@@ -1580,7 +1587,8 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       }
     } else {
       const was = tr.t;
-      tr.t += dt * 58;
+      // (it draws up at the station, stands a while, and goes on: town.ts)
+      runTrain(tr, dt, out);
       // Its lit windows are going by under the tower: more often than not, the tower answers them.
       // (Nobody is told, and it is not on any clock but the railway's.)
       if (was < 380 && tr.t >= 380 && !this.timeline && this.whim() < 0.6) this.stir();
@@ -1588,13 +1596,13 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     tr.flash = Math.max(0, tr.flash - dt * 1.2);
     const lit = tr.t <= 1500 ? 1 : 0;
     tr.ids.forEach((id, i) => {
-      const [x, z] = at(tr.t - i * 24, TRACK_N);
+      const [x, z] = at(tr.t - i * 10.5, TRACK_N);
       this.glows.setPos(id, x, FLOOR + 5, z);
       const b = lit * (i === 0 ? 1.5 : 1 + tr.flash * 1.5);
       if (i === 0) this.glows.setColor(id, 1.3 * b, 1.25 * b, 1.1 * b);
       else this.glows.setColor(id, 1.15 * b, 0.82 * b, 0.42 * b);
     });
-    const [mx, mz] = at(tr.t - 84, TRACK_N);
+    const [mx, mz] = at(tr.t - 37, TRACK_N);
     tr.pos.set(mx, FLOOR + 5, mz);
   }
 
@@ -1798,7 +1806,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     });
     // snow underfoot
     const moved = Math.hypot(pl.vx, pl.vz) * dt;
-    if (pl.onGround && moved > 0) {
+    if (pl.onGround && moved > 0 && this.afield.rail.outdoors > 0.6) {
       this.afoot.stride += moved;
       if (this.afoot.stride > (e.controls.run ? 1.55 : 0.95)) {
         this.afoot.stride = 0;

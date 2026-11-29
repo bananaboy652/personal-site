@@ -1,6 +1,7 @@
 // Textures that only this world needs. Like the shared ones they are drawn
 // here in code, small and from short palettes, and sampled without filtering.
 import type { DataTexture } from 'three';
+import { fontAtlas } from '../../engine/font';
 import { type RGB, clamp, fbm, hash2, hex, noise2 } from '../../engine/math';
 import { makeTexture, ramp } from '../../engine/textures';
 
@@ -157,7 +158,61 @@ function house() {
   });
 }
 
+/* ---- the town, the station and the train (town.ts, station.ts, train.ts) ---- */
+
+/** Lacquered panelling: a dark board framed by a moulding, the grain only just showing. Drawn pale, so
+ *  that the colour laid on it (deep red-brown inside the train, blue outside it) is what is seen. */
+function lacquer() {
+  return makeTexture(32, 32, (x, y) => {
+    const edge = Math.min(x, 31 - x, y, 31 - y);
+    const grain = fbm(x / 32 * 2, y / 32 * 9, 55, 2, 2, 9) * 0.16;
+    // the rail and stile round the panel, a bright bead where the moulding turns in, the sunk field
+    const k = edge < 2 ? 0.74 : edge === 2 ? 1 : edge === 3 ? 0.62 : 0.84;
+    const v = k + grain - (hash2(x, y, 3) > 0.96 ? 0.06 : 0);
+    return [v, v, v, 1];
+  });
+}
+
+/** Woven cloth with a small figure in it: seats, carpets, a curtain. Pale, to be coloured. */
+function cloth() {
+  return makeTexture(16, 16, (x, y) => {
+    const weave = ((x + y) & 1) * 0.07;
+    const fig = (x % 8 === 3 && y % 8 === 3) || (x % 8 === 7 && y % 8 === 7) ? 0.2 : (x + y) % 8 === 0 || (x - y + 16) % 8 === 0 ? 0.07 : 0;
+    const v = 0.78 + weave + fig + hash2(x, y, 12) * 0.05;
+    return [v, v, v, 1];
+  });
+}
+
+/** A paper screen in its lattice. The paper is marked with alpha 0, which the material lights from
+ *  behind; the lattice stays dark against it. */
+function shoji() {
+  return makeTexture(16, 16, (x, y) => {
+    const bar = x % 8 === 0 || y % 8 === 0 || x === 15 || y === 15;
+    if (bar) return [0.2, 0.15, 0.13, 1];
+    const v = 0.9 + hash2(x, y, 8) * 0.1;
+    return [v, v * 0.93, v * 0.8, 0];
+  });
+}
+
+/** A corrugated shutter pulled down over a shop front. */
+function shutter() {
+  return makeTexture(8, 8, (_x, y) => {
+    const v = [0.62, 0.8, 0.94, 0.8, 0.62, 0.5, 0.44, 0.5][y];
+    return [v, v, v * 1.03, 1];
+  });
+}
+
+/** Windows in a wall that somebody has papered or frosted: a row of lit panes (alpha 0) between dark posts. */
+function panes() {
+  return makeTexture(16, 16, (x, y) => {
+    const frame = x % 8 === 0 || x % 8 === 7 || y < 2 || y > 13 || y === 8;
+    if (frame) return [0.2, 0.16, 0.14, 1];
+    const v = 0.85 + hash2(x >> 1, y >> 1, 4) * 0.15;
+    return [v, v * 0.9, v * 0.72, 0];
+  });
+}
+
 export function createLocalTextures() {
-  return { snow: snow(), snowNeedles: snowNeedles(), panel: panel(), vending: vending(), mirror: mirror(), chevron: chevron(), parcel: parcel(), concrete: concrete(), rail: rail(), house: house() };
+  return { snow: snow(), snowNeedles: snowNeedles(), panel: panel(), vending: vending(), mirror: mirror(), chevron: chevron(), parcel: parcel(), concrete: concrete(), rail: rail(), house: house(), lacquer: lacquer(), cloth: cloth(), shoji: shoji(), shutter: shutter(), panes: panes(), font: fontAtlas() };
 }
 export type LocalTextures = { [K in keyof ReturnType<typeof createLocalTextures>]: DataTexture };

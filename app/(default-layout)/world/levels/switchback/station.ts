@@ -1,0 +1,538 @@
+// THE STATION AT THE END OF THE BRANCH
+// Beyond the river the railway runs along the valley on a low bank (it has the
+// same river to cross on a girder bridge half a kilometre down, and has to be
+// clear of the ice). The town made up the ground between the river wall and
+// the line to the same level, and that is the FORECOURT: Main Street comes off
+// the bridge onto it, goes straight on over the line by a level crossing, and
+// gives out among the fields on the far side, which nobody ploughs in winter.
+// To the right of the street as you come off the bridge is the forecourt
+// proper: a loop for the bus to turn in round an island with the town clock on
+// it, the stop and its shelter by the river wall, a telephone box, a row of
+// lamps, bicycles left for the winter.
+//
+// The STATION stands on the platform's own level, six steps up from the
+// forecourt between two of those lamps: one timber building under a big roof,
+// a waiting room with a stove in the middle of it, and the office behind a
+// ticket window. You walk straight through it onto the PLATFORM, which has a
+// canopy on posts along its back, lamps hung under that, and the name of the
+// place on a board the way the railway writes it: this station large, the one
+// before and the one after small beneath. The sleeper stands at it (train.ts).
+//
+// Everything here is laid out in the line's own frame (see lineFrame): x runs
+// along the line the way the train goes, from where its nose stops; z is toward
+// the town; y is above the rails.
+import type { BakedLight, Builder } from '../../engine/builder';
+import { type RGB, lerp } from '../../engine/math';
+import { type Batch, BRASS, Frame, IRON, lantern, pendant, wall, wallSolid, write } from './make';
+import { buildShelter, buildVending } from './props';
+import { type P3, ROAD, banks, ribbon } from './road';
+import { D, FLOOR, TRACK_N, at, riverN } from './terrain';
+import { type Address, type Kit, PACKED, RAIL_Y, SNOW, STONE_A, STONE_B, STOP_T, type TownLamp, type Way, YARD } from './town';
+
+/** the line's own frame is turned this way: its x is the way the train goes */
+export const LINE_YAW = -Math.atan2(D[1], D[0]);
+export function lineFrame(): Frame {
+  const [x, z] = at(STOP_T, TRACK_N);
+  return new Frame(x, RAIL_Y, z, LINE_YAW);
+}
+/** The platform in that frame: from x0 to x1, between its edge (z0) and its back (z1), `top` above the rails. */
+export const PLAT = { x0: -80, x1: 4, z0: 1.6, z1: 8.5, top: 1.1 };
+/** the building: from x0 to x1, its back wall and its front wall; and the wall between the waiting room and the office */
+export const HALL = { x0: -77, x1: -55, z0: 6.4, z1: 12.2, wall: -62.3, door: -66, eave: 4.1, ridge: 6.0 };
+/** the river bridge the line crosses by, in that frame */
+const SPAN = { x0: 100, x1: 296 };
+
+const POST: RGB = [0.8, 0.6, 0.5];
+const BOARD: RGB = [1.05, 0.84, 0.68];
+const BOARD_T: RGB = [1.25, 1.02, 0.84];
+const INNER: RGB = [1.2, 0.98, 0.78];
+const PLASTER: RGB = [1.12, 1.08, 0.98];
+const BALLAST: RGB = [0.5, 0.52, 0.6];
+const RAIL: RGB = [0.5, 0.52, 0.62];
+const WHITE: RGB = [1.15, 1.15, 1.12];
+const NAVY: RGB = [0.16, 0.24, 0.5];
+const GOLD: RGB = [1.25, 0.95, 0.4];
+
+export interface Station {
+  address: Address;
+  lamps: TownLamp[];
+  /** what its lamps throw, for whatever else is built near them */
+  lights: BakedLight[];
+  ways: Way[];
+  /** where the station master stands, on the platform by the door */
+  master: P3;
+  /** the stove's fire, and the top of its flue */
+  fire: P3;
+  flue: P3;
+  timetable: P3;
+  bell: P3;
+}
+
+/** A length of track: the stone it lies in, its sleepers, its two rails. From x0 to x1 in `F`. */
+export function buildTrack(k: Batch, F: Frame, x0: number, x1: number, sleepers = true) {
+  const len = x1 - x0;
+  const mid = (x0 + x1) / 2;
+  F.at(k.on('conc')).quad([x0, -0.2, 2.3], [x1, -0.2, 2.3], [x1, -0.2, -2.3], [x0, -0.2, -2.3], [0, 0, len / 3, 1.5], BALLAST);
+  for (const s of [-0.72, 0.72]) F.at(k.on('panel')).translate(mid, -0.14, s).box(len, 0.14, 0.07, RAIL);
+  if (!sleepers) return;
+  for (let x = x0 + 0.4; x < x1; x += 0.8) F.at(k.on('mark')).quad([x - 0.12, -0.17, 1.25], [x + 0.12, -0.17, 1.25], [x + 0.12, -0.17, -1.25], [x - 0.12, -0.17, -1.25], [0, 0, 0.2, 1], [0.34, 0.3, 0.32]);
+}
+
+/** The platform and what stands on it: the slab with its ramps and its edge, the canopy on its posts,
+ *  the lamps hung under that, the name board. Built in `F`; solid if `solid`. Returns its lamps. */
+export function buildPlatform(k: Batch, F: Frame, solid: boolean): P3[] {
+  const { x0, x1, z0, z1, top } = PLAT;
+  const [mx, mz] = [(x0 + x1) / 2, (z0 + z1) / 2];
+  F.at(k.on('conc')).translate(mx, -0.3, mz).box(x1 - x0, top + 0.3, z1 - z0, STONE_A, STONE_B, 0.2);
+  if (solid) F.at(k.col).translate(mx, -0.3, mz).box(x1 - x0, top + 0.3, z1 - z0);
+  // a ramp down at each end
+  for (const [a, b] of [[x0, x0 - 5], [x1, x1 + 5]]) {
+    const up = (bd: Builder) => (a < b ? bd.quad([a, top, z1], [b, 0, z1], [b, 0, z0], [a, top, z0], [0, 0, 1, 1], STONE_B, STONE_A, STONE_A, STONE_B) : bd.quad([b, 0, z1], [a, top, z1], [a, top, z0], [b, 0, z0], [0, 0, 1, 1], STONE_A, STONE_B, STONE_B, STONE_A));
+    up(F.at(k.on('conc')));
+    if (solid) up(F.at(k.col));
+    for (const z of [z0, z1]) {
+      const out = (z === z1) === a < b;
+      if (out) F.at(k.on('conc')).tri([a, 0, z], [b, 0, z], [a, top, z], [0, 0], [1, 0], [0, 1], STONE_A);
+      else F.at(k.on('conc')).tri([b, 0, z], [a, 0, z], [a, top, z], [1, 0], [0, 0], [0, 1], STONE_A);
+    }
+  }
+  // its edge: a pale coping, and the line nobody stands beyond
+  const strip = (za: number, zb: number, c: RGB) => F.at(k.on('mark')).quad([x0, top + 0.004, zb], [x1, top + 0.004, zb], [x1, top + 0.004, za], [x0, top + 0.004, za], [0, 0, (x1 - x0) / 2, 0.2], c);
+  strip(z0, z0 + 0.32, [0.95, 0.97, 1.05]);
+  strip(z0 + 0.62, z0 + 0.76, WHITE);
+  // the canopy: a row of posts along the back, arms across, a shallow roof of boards under snow
+  const [ca, cb] = [x0 + 2, x1 - 12];
+  const [ridgeZ, ridgeY, frontZ, frontY, backZ, backY] = [5.0, top + 3.66, z0 - 0.4, top + 3.12, 7.7, top + 3.3];
+  for (let x = ca + 1; x <= cb - 0.5; x += 7) {
+    F.at(k.on('wood')).translate(x, top, 5.6).box(0.18, 3.36, 0.18, POST);
+    if (solid) F.at(k.fence).translate(x, top, 5.6).box(0.22, 2.4, 0.22);
+    F.at(k.on('wood')).translate(x, top + 3.12, (frontZ + backZ) / 2).box(0.14, 0.2, backZ - frontZ - 0.2, POST);
+    for (const s of [-1, 1]) F.at(k.on('wood')).translate(x, top + 2.42, 5.6 + s * 0.09).rotateX(s * 0.82).box(0.1, 1.05, 0.1, POST);
+  }
+  for (const [bd, lift, c] of [[k.on('wood'), 0, BOARD], [k.on('snow'), 0.1, SNOW]] as const) {
+    F.at(bd).quad([ca, ridgeY + lift, ridgeZ], [cb, ridgeY + lift, ridgeZ], [cb, frontY + lift, frontZ], [ca, frontY + lift, frontZ], [0, 0, (cb - ca) / 2, 2], c);
+    F.at(bd).quad([ca, backY + lift, backZ], [cb, backY + lift, backZ], [cb, ridgeY + lift, ridgeZ], [ca, ridgeY + lift, ridgeZ], [0, 0, (cb - ca) / 2, 2], c);
+  }
+  F.at(k.on('wood')).translate((ca + cb) / 2, frontY - 0.2, frontZ).box(cb - ca, 0.22, 0.06, POST);
+  const lamps: P3[] = [];
+  for (let x = ca + 4.5; x < cb; x += 14) {
+    pendant(k, (b) => F.at(b).translate(x, top + 3.5, 4.2), 0.5);
+    lamps.push(F.pt(x, top + 2.82, 4.2));
+  }
+  // The name of the place, as the railway writes it: this station large; the one the train has come
+  // from and the one it goes on to, small beneath, each on its own side with an arrow that way.
+  const bx = -48;
+  for (const s of [-1.42, 1.42]) F.at(k.on('wood')).translate(bx + s, top, 7.9).box(0.12, 2.5, 0.12, POST);
+  F.at(k.on('panel')).translate(bx, top + 1.22, 7.9).box(2.72, 1.2, 0.07, WHITE);
+  F.at(k.on('snow')).translate(bx, top + 2.42, 7.9).box(2.8, 0.08, 0.16, SNOW);
+  for (const turn of [Math.PI, 0]) {
+    const face = (b: Builder, lx: number, ly: number) => F.at(b).translate(bx, top + 1.22 + ly, 7.9).rotateY(turn).translate(lx, 0, 0.042);
+    face(k.on('mark'), 0, 0.37).translate(0, 0, 0.002).box(2.72, 0.2, 0.004, NAVY);
+    face(k.on('mark'), 0, 0.33).translate(0, 0, 0.003).box(2.72, 0.03, 0.004, GOLD);
+    write(face(k.on('text'), 0, 0.68), 'SWITCHBACK', 0.3, [0.12, 0.13, 0.2]);
+    // (seen from the track the next station is on the left; from the town, on the right)
+    const next = turn ? -1 : 1;
+    write(face(k.on('text'), next * 1.24, 0.1), next < 0 ? '\x83 RELAY' : 'RELAY \x84', 0.15, [0.12, 0.13, 0.2], next);
+    write(face(k.on('text'), -next * 1.24, 0.1), next < 0 ? 'OVERLOOK \x84' : '\x83 OVERLOOK', 0.15, [0.4, 0.42, 0.5], -next);
+  }
+  return lamps;
+}
+
+export function buildStation(kit: Kit, k: Batch, yard: P3[]): Station {
+  const { dark, ground } = kit;
+  const F = lineFrame();
+  const lamps: TownLamp[] = [];
+  const ways: Way[] = [];
+  const lights: BakedLight[] = [];
+  const shine = (p: P3, color: RGB, range: number) => {
+    const l = { pos: [p.x, p.y, p.z] as [number, number, number], color, range };
+    k.lights.push(l);
+    lights.push(l);
+    return p;
+  };
+  /** the far edge of the made-up ground: the river wall, as z in the line's frame */
+  const wallZ = (x: number) => TRACK_N - (riverN(x + STOP_T) + 26.6);
+
+  /* ---- the railway: a bank the length of the valley, a girder bridge where the river comes under it ---- */
+
+  for (let x = -790; x < 610; x += 35) {
+    const [a, b] = [x, x + 35];
+    if (b > SPAN.x0 && a < SPAN.x1) continue;
+    const low = (lx: number, lz: number) => ground(F.pt(lx, 0, lz).x, F.pt(lx, 0, lz).z) - RAIL_Y - 0.3;
+    for (const s of [-1, 1]) {
+      // (on the town's side the forecourt is made up level with it: no bank there)
+      if (s > 0 && b > YARD.t0 - STOP_T && a < YARD.t1 - STOP_T) continue;
+      const [fa, fb] = [Math.min(-0.5, low(a, s * 6.4)), Math.min(-0.5, low(b, s * 6.4))];
+      const quad = (bd: Builder) => (s < 0 ? bd.quad([a, -0.2, -2.3], [b, -0.2, -2.3], [b, fb, -6.4], [a, fa, -6.4], [0, 0, 5, 1], SNOW) : bd.quad([a, fa, 6.4], [b, fb, 6.4], [b, -0.2, 2.3], [a, -0.2, 2.3], [0, 0, 5, 1], SNOW));
+      quad(F.at(k.on('snow')));
+      quad(F.at(k.col));
+    }
+    F.at(k.col).quad([a, -0.2, 2.3], [b, -0.2, 2.3], [b, -0.2, -2.3], [a, -0.2, -2.3]);
+  }
+  buildTrack(k, F, -790, SPAN.x0, false);
+  buildTrack(k, F, SPAN.x1, 610, false);
+  // (sleepers where anybody will stand near enough to see them)
+  for (let x = -130; x < 30; x += 0.8) F.at(k.on('mark')).quad([x - 0.12, -0.17, 1.25], [x + 0.12, -0.17, 1.25], [x + 0.12, -0.17, -1.25], [x - 0.12, -0.17, -1.25], [0, 0, 0.2, 1], [0.34, 0.3, 0.32]);
+  {
+    const steel: RGB = [0.34, 0.42, 0.44];
+    const len = SPAN.x1 - SPAN.x0;
+    const mid = (SPAN.x0 + SPAN.x1) / 2;
+    F.at(k.on('wood')).quad([SPAN.x0, -0.2, 1.9], [SPAN.x1, -0.2, 1.9], [SPAN.x1, -0.2, -1.9], [SPAN.x0, -0.2, -1.9], [0, 0, len / 2, 2], [0.7, 0.6, 0.55]);
+    F.at(k.col).quad([SPAN.x0, -0.2, 1.9], [SPAN.x1, -0.2, 1.9], [SPAN.x1, -0.2, -1.9], [SPAN.x0, -0.2, -1.9]);
+    for (const s of [-0.72, 0.72]) F.at(k.on('panel')).translate(mid, -0.14, s).box(len, 0.14, 0.07, RAIL);
+    for (const s of [-2.05, 2.05]) {
+      F.at(k.on('panel')).translate(mid, -0.75, s).box(len, 1.8, 0.14, [steel[0] * 0.7, steel[1] * 0.7, steel[2] * 0.7], steel, 0.25);
+      F.at(k.fence).translate(mid, -0.75, s).box(len, 1.8, 0.2);
+      F.at(k.on('snow')).translate(mid, 1.05, s).box(len, 0.08, 0.36, SNOW);
+      for (let x = SPAN.x0 + 3.5; x < SPAN.x1; x += 7) F.at(k.on('panel')).translate(x, -0.75, s + Math.sign(s) * 0.12).box(0.12, 1.8, 0.14, steel);
+    }
+    for (let x = SPAN.x0; x <= SPAN.x1 + 0.1; x += 28) F.at(k.on('conc')).translate(x, FLOOR - RAIL_Y - 1, 0).box(2.2, RAIL_Y - FLOOR + 0.25, 6.2, STONE_A, STONE_B, 0.3);
+  }
+
+  /* ---- the forecourt: made-up ground from the river wall to the line ---- */
+
+  const xs: number[] = [];
+  for (let x = YARD.t0 - STOP_T; x <= -96; x += 6) xs.push(x);
+  xs.push(-94, -86);
+  for (let x = -84; x <= YARD.t1 - STOP_T; x += 6) xs.push(x);
+  const ymin = FLOOR - RAIL_Y - 0.6;
+  for (let i = 0; i < xs.length - 1; i++) {
+    const [a, b] = [xs[i], xs[i + 1]];
+    if (b - a < 1) continue;
+    // (under the foot of the bridge it stops at the ramp)
+    const ramp = a === -94;
+    const [za, zb] = ramp ? [17, 17] : [wallZ(a), wallZ(b)];
+    const quad = (bd: Builder) => bd.quad([a, 0, za], [b, 0, zb], [b, 0, 2.3], [a, 0, 2.3], [0, 0, (b - a) / 3, 6], PACKED);
+    quad(F.at(k.on('snow')));
+    quad(F.at(k.col));
+    if (ramp) continue;
+    // the river wall, and the parapet on it
+    const len = Math.hypot(b - a, zb - za);
+    const turn = -Math.atan2(zb - za, b - a);
+    for (const bd of [k.on('conc'), k.fence]) F.at(bd).translate((a + b) / 2, ICE_LOW, (za + zb) / 2 + 0.2).rotateY(turn).box(len + 0.3, 0.9 - ICE_LOW, 0.44, STONE_A, STONE_B, 0.3);
+    F.at(k.on('snow')).translate((a + b) / 2, 0.9, (za + zb) / 2 + 0.2).rotateY(turn).box(len + 0.3, 0.1, 0.5, SNOW);
+  }
+  for (const x of [xs[0], xs[xs.length - 1]]) {
+    const s = x < 0 ? -1 : 1;
+    for (const bd of [k.on('conc'), k.fence]) F.at(bd).translate(x + s * 0.25, ymin, (2.3 + wallZ(x)) / 2 + 0.3).box(0.5, -ymin, wallZ(x) - 2.3 + 0.9, STONE_A, STONE_B, 0.3);
+  }
+  // under the foot of the bridge: its sides filled in, and the wall closed across under the deck
+  {
+    const top = 1.7;                                            // the deck, above the rails, where it leaves the bridge
+    for (const s of [-1, 1]) {
+      const x = -90 + s * 3.56;
+      if (s < 0) F.at(k.on('conc')).tri([x, 0, 17], [x, 0, 37.9], [x, top, 37.9], [0, 0], [3, 0], [3, 1], STONE_A, STONE_A, STONE_B);
+      else F.at(k.on('conc')).tri([x, 0, 37.9], [x, 0, 17], [x, top, 37.9], [3, 0], [0, 0], [3, 1], STONE_A, STONE_A, STONE_B);
+    }
+    F.at(k.on('conc')).translate(-90, ICE_LOW, 37.7).box(7.5, top - ICE_LOW - 0.1, 0.5, STONE_A, STONE_B, 0.3);
+  }
+  // Main Street across it: from the foot of the bridge to the line, boards between the rails, and
+  // down the far side of the bank to where the ploughing stops.
+  F.at(k.on('road')).quad([-93.8, 0.03, 17], [-86.2, 0.03, 17], [-86.2, 0.03, 2.4], [-93.8, 0.03, 2.4], [0, 0, 1, 2], ROAD);
+  F.at(k.on('wood')).quad([-93.8, 0.012, 2.4], [-86.2, 0.012, 2.4], [-86.2, 0.012, -2.4], [-93.8, 0.012, -2.4], [0, 0, 4, 2.5], [0.8, 0.66, 0.58]);
+  F.at(k.col).quad([-93.8, 0.012, 2.4], [-86.2, 0.012, 2.4], [-86.2, 0.012, -2.4], [-93.8, 0.012, -2.4]);
+  {
+    const far: P3[] = [];
+    for (const z of [-2.4, -8, -14, -20, -26, -32, -42, -54, -68]) {
+      const p = F.pt(-90, 0, z);
+      const g = ground(p.x, p.z) + 0.14;
+      far.push({ x: p.x, y: Math.max(g, lerp(RAIL_Y + 0.012, g, Math.min(1, (-z - 2.4) / 27))), z: p.z });
+    }
+    ribbon(k.on('road'), far, 7.2, ROAD);
+    ribbon(k.col, far, 7.2, ROAD);
+    banks(k.on('snow'), far, 7.2, [0.8, 0.86, 1.0], ground, 3.4);
+    banks(k.col, far, 7.2, [0.8, 0.86, 1.0], ground, 3.4);
+    ways.push({ pts: far, half: 3.8, is: 'gravel' });
+    // where it gives out: a trestle across it, and what it says
+    const end = far[far.length - 1];
+    for (const s of [-2.2, 2.2]) F.at(k.on('wood')).translate(-90 + s, end.y - RAIL_Y - 0.1, -68).rotateX(0.2).box(0.1, 1.2, 0.1, POST);
+    F.at(k.on('panel')).translate(-90, end.y - RAIL_Y + 0.72, -67.9).box(5, 0.26, 0.06, [1.1, 0.7, 0.2]);
+    write(F.at(k.on('text')).translate(-90, end.y - RAIL_Y + 0.78, -67.86), 'SHUT TILL SPRING', 0.14, [0.1, 0.1, 0.12]);
+  }
+  // the crossing's two signs, one on each side of the line
+  for (const [x, z, turn] of [[-85.4, 3.6, 0], [-94.6, -3.6, Math.PI]] as const) {
+    F.at(k.on('panel')).translate(x, -0.2, z).box(0.1, 3.5, 0.1, [0.9, 0.9, 0.95]);
+    for (const a of [0.62, -0.62]) F.at(k.on('panel')).translate(x, 2.85, z).rotateY(turn).rotateZ(a).translate(0, -0.08, 0.07).box(1.5, 0.16, 0.03, WHITE);
+    for (const s of [-0.24, 0.24]) F.at(k.on('glow')).translate(x + s, 2.1, z).rotateY(turn).translate(0, 0, 0.08).prism(0.1, 0.1, 0.05, 8, { color: [0.3, 0.03, 0.03], capTop: true });
+    F.at(k.on('panel')).translate(x, 2.02, z).box(0.74, 0.3, 0.1, [0.1, 0.1, 0.12]);
+    F.at(k.fence).translate(x, 0, z).box(0.2, 2.4, 0.2);
+  }
+  // the loop the bus turns in, and the way into it from the street
+  {
+    const [cx, cz, ra, rb] = [-40, 22, 30, 6.5];
+    const ring: P3[] = [];
+    for (let i = 0; i <= 28; i++) {
+      const a = (i / 28) * Math.PI * 2;
+      const p = F.pt(cx + Math.cos(a) * ra, 0.03, cz + Math.sin(a) * rb);
+      ring.push(p);
+    }
+    ribbon(k.on('road'), ring, 5, ROAD);
+    F.at(k.on('road')).quad([-86.2, 0.03, 24.5], [-72.4, 0.03, 24.5], [-72.4, 0.03, 19.5], [-86.2, 0.03, 19.5], [0, 0, 2, 1], ROAD);
+    // the island in the middle of it: a kerb, snow nobody has trodden, the town clock on its post
+    F.at(k.on('snow')).translate(cx, 0, cz).scale(1, 1, 0.105).prism(23.5, 22.6, 0.26, 20, { color: [0.9, 0.95, 1.06], colorTop: SNOW, capTop: true });
+    F.at(k.col).translate(cx, 0, cz).scale(1, 1, 0.105).prism(23.5, 22.6, 0.26, 20, { capTop: true });
+    F.at(k.on('panel')).translate(cx, 0.1, cz).prism(0.11, 0.07, 3.3, 6, { color: IRON, colorTop: [0.4, 0.42, 0.5] });
+    F.at(k.fence).translate(cx, 0, cz).box(0.24, 2.4, 0.24);
+    for (const turn of [0, Math.PI]) {
+      const face = (b: Builder) => F.at(b).translate(cx, 3.75, cz).rotateY(turn);
+      face(k.on('panel')).rotateX(Math.PI / 2).translate(0, -0.06, 0).prism(0.48, 0.48, 0.12, 12, { color: IRON });
+      face(k.on('glow')).rotateX(Math.PI / 2).translate(0, 0.061, 0).prism(0.42, 0.42, 0.004, 12, { color: [1.5, 1.4, 1.1], capTop: true });
+      // (twenty to midnight)
+      face(k.on('mark')).translate(0, 0, 0.075).rotateZ(0.52).translate(0, 0.1, 0).box(0.04, 0.22, 0.005, [0.05, 0.05, 0.07]);
+      face(k.on('mark')).translate(0, 0, 0.075).rotateZ(2.09).translate(0, 0.16, 0).box(0.03, 0.34, 0.005, [0.05, 0.05, 0.07]);
+    }
+    F.at(k.on('snow')).translate(cx, 4.2, cz).box(0.5, 0.1, 0.2, SNOW);
+    lamps.push({ at: shine(F.pt(cx, 3.75, cz + 0.4), [1.2, 1.1, 0.85], 7), color: [1.0, 0.95, 0.75], size: 0.9 });
+  }
+
+  /* ---- the six lamps of the yard: the bend has always seen them, and here is what they hang on ---- */
+
+  yard.forEach((p, i) => {
+    const [lx, lz] = F.local(p.x, p.z);
+    const ly = p.y - RAIL_Y;
+    // (the first hangs over the street on an arm; the rest stand on posts of their own along the kerb)
+    const px = i === 0 ? lx + 4.5 : lx;
+    F.at(k.on('panel')).translate(px, 0, lz).prism(0.09, 0.06, ly + (i === 0 ? 0.5 : -0.3), 6, { color: IRON, colorTop: [0.4, 0.42, 0.5] });
+    F.at(k.fence).translate(px, 0, lz).box(0.22, 2.4, 0.22);
+    if (i === 0) F.at(k.on('panel')).translate((px + lx) / 2, ly + 0.36, lz).box(4.6, 0.07, 0.07, IRON);
+    lantern(k, (b) => F.at(b).translate(lx, ly - 0.3, lz), 0.56, [1.9, 1.9, 1.7]);
+    F.at(k.on('snow')).translate(lx, ly + 0.2, lz).box(0.34, 0.07, 0.34, SNOW);
+    shine(F.pt(lx, ly - 0.1, lz), [1.5, 1.5, 1.35], 17);
+  });
+
+  /* ---- the platform ---- */
+
+  for (const p of buildPlatform(k, F, true)) lamps.push({ at: shine(p, [1.9, 1.6, 1.1], 12), color: [1.3, 1.15, 0.8], size: 0.9 });
+  // a fence along its back, either side of the building
+  for (const [a, b] of [[PLAT.x0, HALL.x0 - 0.3], [HALL.x1 + 0.3, PLAT.x1]]) {
+    for (let x = a + 0.2; x <= b; x += 2.2) F.at(k.on('wood')).translate(x, PLAT.top, PLAT.z1 - 0.12).box(0.1, 1.05, 0.1, POST);
+    for (const y of [0.5, 0.95]) F.at(k.on('wood')).translate((a + b) / 2, PLAT.top + y, PLAT.z1 - 0.12).box(b - a, 0.08, 0.05, POST);
+    F.at(k.fence).translate((a + b) / 2, PLAT.top, PLAT.z1 - 0.12).box(b - a, 1.5, 0.14);
+  }
+
+  /* ---- the building ---- */
+
+  const { x0, x1, z0, z1, eave, ridge } = HALL;
+  const top = PLAT.top;
+  // what it stands on in front of the platform, and the steps up from the forecourt between two lamps
+  for (const bd of [k.on('conc'), k.col]) F.at(bd).translate((x0 + x1) / 2, -0.3, (PLAT.z1 + z1 + 0.15) / 2).box(x1 - x0 + 0.6, top + 0.3, z1 + 0.15 - PLAT.z1, STONE_A, STONE_B, 0.3);
+  for (let i = 0; i < 6; i++) {
+    const h = top - (i + 1) * (top / 6);
+    for (const bd of [k.on('conc'), k.col]) F.at(bd).translate(HALL.door, -0.2, z1 + 0.15 + (i + 0.5) * 0.34).box(9, h + 0.2, 0.34, STONE_A, STONE_B, 0.4);
+  }
+  const outer = { b: k.on('wood'), c: BOARD, top: BOARD_T, uv: 0.5 };
+  const inner = { b: k.on('wood'), c: INNER, top: [1.3, 1.1, 0.9] as RGB, uv: 0.5 };
+  const dz = HALL.door;
+  type Holes = [number, number, number, number][];
+  const walls: [(b: Builder) => Builder, number, number, Holes][] = [
+    // front: the door, two windows on the waiting room
+    [(b) => F.at(b).translate(0, 0, z1), x0, x1, [[dz - 0.9, dz + 0.9, top, top + 2.2], [-76, -73.4, top + 0.9, top + 2.2], [-72.6, -70.0, top + 0.9, top + 2.2]]],
+    // back: the door onto the platform, two windows
+    [(b) => F.at(b).translate(0, 0, z0).rotateY(Math.PI), -x1, -x0, [[-dz - 0.9, -dz + 0.9, top, top + 2.2], [72.5, 75.5, top + 0.9, top + 2.2], [68.5, 71.5, top + 0.9, top + 2.2]]],
+    // the west end, with a window; the east end
+    [(b) => F.at(b).translate(x0, 0, 0).rotateY(-Math.PI / 2), z0, z1, [[8.2, 10.4, top + 0.9, top + 2.2]]],
+    [(b) => F.at(b).translate(x1, 0, 0).rotateY(Math.PI / 2), -z1, -z0, []],
+    // between the waiting room and the office: the ticket window
+    [(b) => F.at(b).translate(HALL.wall, 0, 0).rotateY(Math.PI / 2), -z1, -z0, [[-9.8, -8.6, top + 0.95, top + 1.9]]],
+  ];
+  for (const [place, a, b, holes] of walls) {
+    wall(place, a, b, top, eave, 0.2, holes, outer, inner);
+    wallSolid(() => place(k.fence), a, b, top, 0.2, holes);
+    // glass in the windows, and a dark frame round each
+    for (const [ha, hb, hy0, hy1] of holes) {
+      if (hy0 < top + 0.5 || hb - ha < 1.5) continue;
+      place(k.on('glass')).quad([ha, hy0, 0], [hb, hy0, 0], [hb, hy1, 0], [ha, hy1, 0], [0, 0, 1, 1], [0.3, 0.36, 0.5]);
+      place(k.on('wood')).translate((ha + hb) / 2, hy0, 0).box(0.06, hy1 - hy0, 0.07, POST);
+      place(k.on('wood')).translate((ha + hb) / 2, (hy0 + hy1) / 2 - 0.03, 0).box(hb - ha, 0.06, 0.07, POST);
+    }
+  }
+  // the floor, the ceiling, and a band of plaster under the eaves outside
+  F.at(k.on('wood')).quad([x0, top + 0.012, z1], [x1, top + 0.012, z1], [x1, top + 0.012, z0], [x0, top + 0.012, z0], [0, 0, 11, 3], [1.0, 0.84, 0.7]);
+  F.at(k.on('wood')).quad([x0, eave, z0], [x1, eave, z0], [x1, eave, z1], [x0, eave, z1], [0, 0, 11, 3], [0.9, 0.75, 0.62]);
+  for (const zz of [z1 + 0.105, z0 - 0.105]) F.at(k.on('panel')).translate((x0 + x1) / 2, eave - 0.62, zz).box(x1 - x0 + 0.2, 0.62, 0.012, PLASTER);
+  // the office: its windows on the forecourt are dark until the parcel it is waiting for has come
+  {
+    const [a, b, zz] = [HALL.wall + 0.7, x1 - 0.5, z1 + 0.115];
+    // (two windows of the kind the houses have, in their frames)
+    for (const x of [HALL.wall + 1.3, HALL.wall + 5.3]) F.at(dark[2]).quad([x - 0.75, top + 0.75, zz], [x + 0.75, top + 0.75, zz], [x + 0.75, top + 2.45, zz], [x - 0.75, top + 2.45, zz], [0.1, 0.3, 0.4, 0.74], [1.3, 1.25, 1.2]);
+    // and on the platform it shows a lamp behind paper
+    F.at(k.on('paper')).translate((a + b) / 2, top + 1.0, z0 - 0.12).box(2.0, 1.1, 0.03, [1, 1, 1]);
+  }
+  // the roof: one big gable under snow, boards under it; the two ends boarded in
+  {
+    const [ex0, ex1, ez0, ez1, rz] = [x0 - 0.8, x1 + 0.8, z0 - 0.9, z1 + 0.9, (z0 + z1) / 2];
+    const slope = (ridge - eave) / ((z1 - z0) / 2);
+    const ey = eave - 0.9 * slope;
+    for (const [bd, lift, c] of [[k.on('wood'), 0, BOARD], [k.on('snow'), 0.12, SNOW]] as const) {
+      F.at(bd).quad([ex0, ey + lift, ez1], [ex1, ey + lift, ez1], [ex1, ridge + lift, rz], [ex0, ridge + lift, rz], [0, 0, 6, 2], c);
+      F.at(bd).quad([ex1, ey + lift, ez0], [ex0, ey + lift, ez0], [ex0, ridge + lift, rz], [ex1, ridge + lift, rz], [0, 0, 6, 2], c);
+    }
+    F.at(k.on('wood')).tri([x0, eave, z0], [x0, eave, z1], [x0, ridge, rz], [0, 0], [1, 0], [0.5, 1], BOARD);
+    F.at(k.on('wood')).tri([x1, eave, z1], [x1, eave, z0], [x1, ridge, rz], [0, 0], [1, 0], [0.5, 1], BOARD);
+  }
+  // the porch over the steps: two posts, a small gable, and the name of the place across it
+  {
+    const [pa, pb, pz, py, pr] = [dz - 4.6, dz + 4.6, z1 + 2.5, 3.55, 4.75];
+    for (const x of [pa + 0.4, pb - 0.4]) {
+      F.at(k.on('wood')).translate(x, 0, pz - 0.3).box(0.2, py, 0.2, POST);
+      F.at(k.fence).translate(x, 0, pz - 0.3).box(0.24, 2.4, 0.24);
+    }
+    for (const [bd, lift, c] of [[k.on('wood'), 0, BOARD], [k.on('snow'), 0.1, SNOW]] as const) {
+      F.at(bd).quad([dz, pr + lift, pz + 0.3], [dz, pr + lift, z1], [pa - 0.3, py + lift - 0.1, z1], [pa - 0.3, py + lift - 0.1, pz + 0.3], [0, 0, 1, 2], c);
+      F.at(bd).quad([dz, pr + lift, z1], [dz, pr + lift, pz + 0.3], [pb + 0.3, py + lift - 0.1, pz + 0.3], [pb + 0.3, py + lift - 0.1, z1], [0, 0, 1, 2], c);
+    }
+    F.at(k.on('wood')).tri([pa, py, pz], [pb, py, pz], [dz, pr - 0.1, pz], [0, 0], [3, 0], [1.5, 1], BOARD);
+    F.at(k.on('wood')).translate(dz, py - 0.2, pz - 0.3).box(pb - pa, 0.2, 0.16, POST);
+    F.at(k.on('panel')).translate(dz, py + 0.04, pz + 0.02).box(4.4, 0.52, 0.05, WHITE);
+    write(F.at(k.on('text')).translate(dz, py + 0.15, pz + 0.06), 'SWITCHBACK', 0.3, [0.12, 0.13, 0.2]);
+    lantern(k, (b) => F.at(b).translate(dz, py - 0.72, pz - 0.9), 0.46);
+    F.at(k.on('panel')).translate(dz, py - 0.26, pz - 0.9).box(0.03, 0.26, 0.03, IRON);
+    lamps.push({ at: shine(F.pt(dz, py - 0.5, pz - 0.9), [1.7, 1.2, 0.65], 9), color: [1.3, 0.9, 0.45], size: 0.8 });
+  }
+  // the waiting room's own lamp (the stove's light is a fire's, and is seen to elsewhere)
+  pendant(k, (b) => F.at(b).translate(-70, eave, 9.3), 0.55, [0.2, 0.34, 0.3], [2.2, 1.7, 1.0], 0.3);
+  shine(F.pt(-70, eave - 0.9, 9.3), [1.7, 1.25, 0.72], 9);
+  lamps.push({ at: F.pt(-70, eave - 0.8, 9.3), color: [1.2, 0.9, 0.5], size: 0.7 });
+  const fire = F.pt(-72.4, top + 0.42, 8.8);
+  shine({ x: fire.x, y: fire.y + 0.1, z: fire.z }, [1.8, 0.8, 0.3], 5);
+  // (the stove's flue comes out through the roof)
+  F.at(k.on('panel')).translate(-72.4, ridge - 0.9, 8.8).prism(0.1, 0.1, 1.6, 6, { color: IRON });
+  F.at(k.on('panel')).translate(-72.4, ridge + 0.7, 8.8).prism(0.2, 0.05, 0.14, 6, { color: IRON });
+
+  const stop = F.pt(-70, 0.2, 19);
+  const master = F.pt(-62.6, top, 4.3);
+  return {
+    address: {
+      name: 'The station',
+      thanks: '"The points heater, at last!"',
+      stop,
+      // (the parcel is left at the office's own door, along the platform from where he stands)
+      door: F.pt(-58.6, top + 0.2, HALL.z0 - 0.5),
+      windows: [HALL.wall + 1.3, HALL.wall + 5.3].map((x) => F.pt(x, top + 1.9, z1 + 0.4)),
+    },
+    lamps,
+    lights,
+    ways,
+    master,
+    fire,
+    flue: F.pt(-72.4, ridge + 0.9, 8.8),
+    timetable: F.pt(-63.8, top + 1.6, z0 + 0.2),
+    bell: F.pt(HALL.wall - 0.25, top + 1.05, 9.2),
+  };
+}
+
+/** how far below the rails the foot of the river wall is: just under the ice */
+const ICE_LOW = FLOOR + 1.6 - 0.7 - RAIL_Y;
+
+/** What is only worth building for somebody standing in the forecourt or the waiting room: the stove
+ *  and its benches, the ticket window and the timetable, the bus stop, the telephone box, two drinks
+ *  machines, bicycles left under the snow, benches on the platform. Returns the lamps among it. */
+export function furnishStation(k: Batch): TownLamp[] {
+  const F = lineFrame();
+  const lamps: TownLamp[] = [];
+  const top = PLAT.top;
+  const { z0, z1 } = HALL;
+  const seat: RGB = [1.15, 0.95, 0.78];
+  const bench = (x: number, z: number, turn: number, len = 2.2) => {
+    const at0 = (b: Builder) => F.at(b).translate(x, top, z).rotateY(turn);
+    at0(k.on('wood')).translate(0, 0.4, 0).box(len, 0.06, 0.44, seat);
+    at0(k.on('wood')).translate(0, 0.62, -0.2).rotateX(-0.12).box(len, 0.36, 0.05, seat);
+    for (const s of [-1, 1]) at0(k.on('wood')).translate(s * (len / 2 - 0.12), 0, 0).box(0.07, 0.42, 0.4, POST);
+    at0(k.fence).translate(0, 0, -0.04).box(len, 1.3, 0.5);
+  };
+  // the waiting room: benches round the walls, the stove in the middle on its tin, a kettle on it
+  bench(-76.3, 9.3, Math.PI / 2, 3.2);
+  bench(-71.4, z1 - 0.5, Math.PI, 2.4);
+  bench(-74.6, z0 + 0.5, 0, 2.6);
+  {
+    const [sx, sz] = [-72.4, 8.8];
+    const at0 = (b: Builder) => F.at(b).translate(sx, top + 0.012, sz);
+    const iron: RGB = [0.34, 0.34, 0.4];
+    at0(k.on('panel')).box(1.1, 0.02, 1.1, [0.5, 0.5, 0.56]);
+    for (const [ax, az] of [[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2]]) at0(k.on('panel')).translate(ax, 0.02, az).prism(0.03, 0.04, 0.16, 4, { color: iron });
+    // (a pot-bellied stove: it swells in the middle, and its door stands open on the fire)
+    at0(k.on('panel')).translate(0, 0.18, 0).prism(0.23, 0.31, 0.3, 8, { color: iron, colorTop: [0.5, 0.5, 0.58] });
+    at0(k.on('panel')).translate(0, 0.48, 0).prism(0.31, 0.2, 0.34, 8, { color: [0.5, 0.5, 0.58], colorTop: iron });
+    at0(k.on('panel')).translate(0, 0.82, 0).prism(0.24, 0.24, 0.04, 8, { color: [0.6, 0.6, 0.68], capTop: true });
+    at0(k.on('glow')).translate(0, 0.3, 0.27).box(0.2, 0.16, 0.04, [2.6, 1.2, 0.4], [3.2, 2.0, 0.8]);
+    at0(k.on('panel')).translate(0.13, 0.28, 0.33).rotateY(-1.1).box(0.2, 0.2, 0.02, iron);
+    at0(k.on('panel')).translate(0, 0.86, -0.04).prism(0.1, 0.1, HALL.eave - top - 0.86, 6, { color: [0.5, 0.5, 0.58], colorTop: iron });
+    at0(k.on('panel')).translate(0.02, 0.86, 0.1).prism(0.11, 0.08, 0.13, 6, { color: [1.3, 1.3, 1.5], colorTop: [1.9, 1.9, 2.1], capTop: true });
+    at0(k.fence).translate(0, 0, 0).box(0.66, 1.4, 0.66);
+    for (let i = 0; i < 5; i++) F.at(k.on('wood')).translate(-73.6 - (i % 3) * 0.2, top + 0.1 + Math.floor(i / 3) * 0.17, 7.9).rotateX(Math.PI / 2).prism(0.09, 0.085, 0.4, 5, { color: [0.9, 0.75, 0.6], colorTop: [1.3, 1.1, 0.85], capTop: true, capBottom: true });
+  }
+  // the ticket window: a ledge, a paper screen drawn across behind it, a brass bell, and what it is for
+  {
+    const x = HALL.wall;
+    F.at(k.on('wood')).translate(x - 0.2, top + 0.9, 9.2).box(0.4, 0.05, 1.4, seat);
+    F.at(k.on('paper')).translate(x + 0.16, top + 0.95, 9.2).box(0.02, 0.95, 1.2, [1, 1, 1]);
+    F.at(k.on('panel')).translate(x - 0.25, top + 0.95, 9.2).prism(0.07, 0.02, 0.07, 8, { color: BRASS, capTop: true });
+    F.at(k.on('panel')).translate(x - 0.12, top + 2.0, 9.2).rotateY(-Math.PI / 2).box(1.3, 0.24, 0.03, NAVY);
+    write(F.at(k.on('text')).translate(x - 0.14, top + 2.06, 9.2).rotateY(-Math.PI / 2), 'TICKETS', 0.13, GOLD);
+    // the door to the office, shut
+    F.at(k.on('wood')).translate(x - 0.11, top, 11.2).box(0.04, 2.0, 0.9, POST);
+  }
+  // the timetable, on the wall by the platform door: one train, and when it goes
+  {
+    const at0 = (b: Builder, ly: number) => F.at(b).translate(-63.8, top + ly, z0 + 0.105);
+    at0(k.on('panel'), 0.9).box(1.9, 1.4, 0.03, [0.14, 0.15, 0.2]);
+    write(at0(k.on('text'), 2.04).translate(0, 0, 0.03), 'DEPARTURES', 0.13, GOLD);
+    write(at0(k.on('text'), 1.72).translate(-0.85, 0, 0.03), 'SLEEPER', 0.11, WHITE, -1);
+    write(at0(k.on('text'), 1.72).translate(0.85, 0, 0.03), 'RELAY', 0.11, WHITE, 1);
+    write(at0(k.on('text'), 1.48).translate(-0.85, 0, 0.03), 'WHEN YOU ARE ABOARD', 0.09, [0.9, 0.7, 0.4], -1);
+    write(at0(k.on('text'), 1.14).translate(0, 0, 0.03), 'NO TRAIN BACK TONIGHT', 0.09, [0.7, 0.72, 0.8]);
+  }
+  // benches on the platform, their backs to the building
+  bench(-73.5, z0 - 0.45, Math.PI);
+  bench(-58.5, z0 - 0.45, Math.PI);
+  bench(-30, PLAT.z1 - 0.6, Math.PI);
+  // the forecourt: the bus stop and its shelter by the river wall
+  {
+    const p = F.pt(-40, 0, 30.5);
+    buildShelter(k.on('panel'), k.on('wood'), k.on('snow'), p.x, p.y, p.z, LINE_YAW + Math.PI);
+    F.at(k.fence).translate(-40, 0, 31.2).box(2.8, 2.2, 0.2);
+    F.at(k.on('panel')).translate(-37.2, 0, 29.6).box(0.07, 2.5, 0.07, [0.9, 0.9, 0.95]);
+    F.at(k.on('panel')).translate(-37.2, 2.3, 29.6).rotateX(Math.PI / 2).translate(0, -0.03, 0).prism(0.3, 0.3, 0.06, 10, { color: [0.2, 0.36, 0.85], capTop: true, capBottom: true });
+    write(F.at(k.on('text')).translate(-37.2, 2.22, 29.6).rotateY(Math.PI).translate(0, 0, 0.035), 'BUS', 0.14, WHITE);
+    F.at(k.on('panel')).translate(-37.2, 1.4, 29.6).box(0.34, 0.5, 0.03, WHITE);
+  }
+  // a telephone box, lit inside
+  {
+    const at0 = (b: Builder) => F.at(b).translate(-79.5, 0, 16.5);
+    const green: RGB = [0.2, 0.42, 0.36];
+    for (const [ax, az] of [[-0.42, -0.42], [0.42, -0.42], [-0.42, 0.42], [0.42, 0.42]]) at0(k.on('panel')).translate(ax, 0, az).box(0.07, 2.2, 0.07, green);
+    at0(k.on('panel')).translate(0, 2.2, 0).box(1.0, 0.16, 1.0, green);
+    at0(k.on('snow')).translate(0, 2.36, 0).box(0.94, 0.1, 0.94, SNOW);
+    at0(k.on('panel')).translate(0, 0, 0).box(0.9, 0.5, 0.9, green);
+    at0(k.on('glass')).translate(0, 0.5, 0).box(0.88, 1.7, 0.88, [0.5, 0.56, 0.6]);
+    at0(k.on('panel')).translate(0, 1.0, -0.3).box(0.3, 0.42, 0.14, [0.12, 0.12, 0.14]);
+    at0(k.on('glow')).translate(0, 2.14, 0).box(0.5, 0.05, 0.5, [1.6, 1.6, 1.3]);
+    at0(k.fence).box(0.96, 2.2, 0.96);
+    const p = F.pt(-79.5, 1.9, 16.5);
+    k.light(p, [1.3, 1.35, 1.1], 5);
+    lamps.push({ at: p, color: [0.9, 0.95, 0.75], size: 0.7 });
+  }
+  // two drinks machines against the platform wall, their fronts lit
+  for (const [x, c] of [[-51.4, [0.4, 0.78, 0.9]], [-50.2, [0.9, 0.5, 0.3]]] as [number, RGB][]) {
+    const p = F.pt(x, 0, PLAT.z1 + 0.5);
+    buildVending(k.on('panel'), k.on('vend'), k.on('snow'), p.x, p.y, p.z, LINE_YAW);
+    F.at(k.fence).translate(x, 0, PLAT.z1 + 0.5).box(1.0, 1.9, 0.8);
+    const q = F.pt(x, 1.2, PLAT.z1 + 1.3);
+    k.light(q, c, 5.5);
+    lamps.push({ at: q, color: [c[0] * 0.5, c[1] * 0.5, c[2] * 0.5], size: 0.8 });
+  }
+  // bicycles, left in a rack for the winter and snowed on
+  for (let i = 0; i < 4; i++) {
+    const at0 = (b: Builder) => F.at(b).translate(-76.2 + i * 0.62, 0, z1 + 1.6).rotateY(0.12 * (i % 2 ? 1 : -1));
+    const c: RGB = [[0.6, 0.2, 0.2], [0.2, 0.36, 0.6], [0.3, 0.5, 0.36], [0.6, 0.55, 0.3]][i] as RGB;
+    for (const wz of [-0.52, 0.52]) at0(k.on('panel')).translate(0, 0.34, wz).rotateZ(Math.PI / 2).translate(0, -0.02, 0).prism(0.34, 0.34, 0.04, 8, { color: [0.1, 0.1, 0.12] });
+    at0(k.on('panel')).translate(0, 0.34, -0.52).rotateX(0.75).box(0.04, 0.78, 0.04, c);
+    at0(k.on('panel')).translate(0, 0.34, 0.52).rotateX(-0.42).box(0.04, 0.62, 0.04, c);
+    at0(k.on('panel')).translate(0, 0.84, 0.0).box(0.04, 0.04, 0.62, c);
+    at0(k.on('snow')).translate(0, 0.9, 0.3).box(0.5, 0.1, 0.14, SNOW);
+    at0(k.on('snow')).translate(0, 0.9, -0.26).box(0.16, 0.1, 0.3, SNOW);
+  }
+  F.at(k.on('panel')).translate(-75.3, 0.3, z1 + 2.2).box(2.6, 0.05, 0.05, IRON);
+  F.at(k.fence).translate(-75.3, 0, z1 + 1.6).box(2.7, 1.2, 1.4);
+  return lamps;
+}

@@ -29,11 +29,12 @@ import { Bath, bathNook } from './bath';
 import { type Wreck, buildWreck } from './finds';
 import type { Truck } from './props';
 import { type Ground, Hull, LOOP_GATE_AZ, type P3, ROAD, ROAD_W, across, banks, benchPath, descentPath, inGap, loopPath, loopWorks, nearest, poles, ribbon } from './road';
+import { Rail } from './ride';
 import { Run } from './run';
 import { Passage, type Shrine, buildShrine } from './shrine';
-import { D, FLOOR, TRACK_N, at, nOf, polar, railLine, riverN, tOf } from './terrain';
+import { D, FLOOR, at, nOf, polar, railLine, riverN, tOf } from './terrain';
 import type { LocalTextures } from './textures';
-import { BRIDGE, ICE_Y, MAIN_T, PLATFORM_Y, RIVER_HALF, type Spark, type Town, type Train, buildLevees, buildTown, buildTrain } from './town';
+import { BRIDGE, ICE_Y, MAIN_T, RIVER_HALF, type Spark, type Town, buildLevees } from './town';
 import { Wayside, heapSites, ridgeBy } from './wayside';
 
 export interface Ctx {
@@ -62,6 +63,10 @@ export interface Ctx {
   lamps: BakedLight[];
   /** where the train's nose is along the line, and whether one is passing */
   train(): { t: number; on: boolean };
+  /** The night's one train, as the level keeps it: where its nose is along the line, how long until it
+   *  comes again when it is away, how long it has still to stand at the platform, and whether it has
+   *  left for good with somebody aboard (ride.ts). */
+  line: { t: number; wait: number; dwell: number; gone: boolean };
   whistle(): void;
   rand(): number;
 }
@@ -77,6 +82,9 @@ const BANK: RGB = [0.8, 0.86, 1.0];
 const DECK: RGB = [0.36, 0.38, 0.47];
 const WARM: RGB = [1.5, 0.9, 0.42];
 const LANTERNS = 34;
+
+/** where the town's streets come out into its main street (t, n): the plough leaves no ridge across them */
+const MOUTHS: [number, number][] = [[MAIN_T, 2283], [MAIN_T, 2350.5]];
 
 const v3 = (p: P3, lift = 0) => new Vector3(p.x, p.y + lift, p.z);
 
@@ -113,11 +121,12 @@ export class Afield {
   private wayside: Wayside;
 
   private town: Town;
+  /** the town, the station and the night train (ride.ts) */
+  readonly rail: Rail;
   private airfield: Airfield;
   private sock: Mesh;
   private bath: Bath;
   private wreck: Wreck;
-  private train: Train;
   private lamps: Lamp[] = [];
   private darkMats: ShaderMaterial[] = [];
   private warm = [0, 0, 0];
@@ -133,9 +142,6 @@ export class Afield {
   private manifest = 0;
   private atGate = false;
   private shown = false;
-  private rush = 0;
-  private clack = 0;
-  private whistled = false;
   /** what has been done here on earlier visits (see `kept`) */
   private memory = kept();
   /** how far along the road each of its points is; and how far round the yard each point of the plough's way there */
@@ -160,6 +166,8 @@ export class Afield {
     const bits = new Builder();
     const lit = new Builder();
     const dark = [new Builder(), new Builder(), new Builder()];
+    // (what lies on the river's ice: see the valley floor, below)
+    const frost = new Builder();
     // (never drawn: see Kit.ghost)
     const ghost = new Builder();
     // (never drawn either: what stops somebody at the shrine's rails and posts. See ShrineKit.fence.)
@@ -178,7 +186,8 @@ export class Afield {
       const o = other();
       const meets = o ? smooth(5.5, 10, nearest(o, p.x, p.z).d) : 1;
       const ends = smooth(6, 20, Math.min(Math.hypot(p.x - line[0].x, p.z - line[0].z), Math.hypot(p.x - line[line.length - 1].x, p.z - line[line.length - 1].z)));
-      return meets * ends * (line === road ? ridgeBy(heaps, p) : 1);
+      const mouth = Math.min(...MOUTHS.map(([t, n]) => smooth(4.5, 9, Math.hypot(p.x - at(t, n)[0], p.z - at(t, n)[1]))));
+      return meets * ends * mouth * (line === road ? ridgeBy(heaps, p) : 1);
     };
     hull.add(snowB, () => banks(snowB, road, 7.6, BANK, floor, 3.8, windrow(road, () => c.loop)), true, false);
     poles(bits, road, 7.6, 58);
@@ -271,10 +280,10 @@ export class Afield {
       const r = c.rand;
       const lay = (t: number, n: number, len: number, wide: number, turn: number, col: RGB, lift: number) => {
         const [x, z] = at(t, n);
-        snowB.reset().translate(x, ICE_Y + lift, z).rotateY(Math.atan2(D[0], D[1]) + turn);
+        frost.reset().translate(x, ICE_Y + lift, z).rotateY(Math.atan2(D[0], D[1]) + turn);
         const [h, l] = [wide / 2, len / 2];
         // (a lozenge: drifts and cracks both taper)
-        snowB.quad([-h, 0, 0], [0, 0, l], [h, 0, 0], [0, 0, -l], [0, 0, 1, len / 3], col);
+        frost.quad([-h, 0, 0], [0, 0, l], [h, 0, 0], [0, 0, -l], [0, 0, 1, len / 3], col);
       };
       for (let i = 0; i < 150; i++) {
         const t = MAIN_T - 190 + r() * 420;
@@ -289,12 +298,11 @@ export class Afield {
       }
     }
     const kit = { lit, dark, wood, stone: conc, snow: snowB, bits, hull, ghost, ground: floor };
-    const town = (this.town = buildTown(kit, c.sparks, c.station));
+    // (the town, the station and the night train are built and run by the railway: ride.ts)
+    this.rail = new Rail(c, kit);
+    const town = (this.town = this.rail.town);
     lights.push(...town.lights);
     for (const l of town.lamps) this.lamp(l.at, l.color, l.size);
-    this.train = buildTrain(shared, { panel: local.panel, white: tex.white });
-    this.train.group.visible = false;
-    root.add(this.train.group);
 
     /* ---- off the road ---- */
 
@@ -331,6 +339,17 @@ export class Afield {
     };
     add(roadB, psxMaterial(shared, { map: local.snow, vertexColors: true, baked: true, texFade: [80, 300] }));
     add(snowB, psxMaterial(shared, { map: local.snow, vertexColors: true, baked: true, texFade: [60, 240] }));
+    {
+      // The drifts and the cracks lie a finger's breadth over the ice. From a height, or a long way off,
+      // that is less than the depth buffer can tell apart, and they flickered against it: so they are
+      // drawn a hair nearer than they are.
+      const mat = psxMaterial(shared, { map: local.snow, vertexColors: true, baked: true, texFade: [60, 240] });
+      mat.polygonOffset = true;
+      mat.polygonOffsetFactor = -1;
+      mat.polygonOffsetUnits = -8;
+      frost.bake(lights);
+      add(frost, mat);
+    }
     add(conc, psxMaterial(shared, { map: local.concrete, vertexColors: true, baked: true, twoSided: true, texFade: [140, 420] }));
     add(wood, psxMaterial(shared, { map: tex.wood, vertexColors: true, baked: true, twoSided: true }));
     add(bits, psxMaterial(shared, { map: local.panel, vertexColors: true, baked: true }));
@@ -402,6 +421,7 @@ export class Afield {
     boxed(loop.pts, ROAD_W / 2 + 0.3, 'concrete');
     boxed(bench, ROAD_W / 2 + 0.2, 'gravel');
     boxed(road, 3.9, 'gravel');
+    for (const w of town.ways) boxed(w.pts, w.half, w.is);
     for (const b of shrine.boards) boxed(b.line, b.half, 'wood');
     // (the strip is snow like the field round it, but packed: said here so that it is plain what it is)
     boxed(field.strip, STRIP.width / 2 + 0.4, 'snow');
@@ -419,6 +439,7 @@ export class Afield {
     }
 
     this.things();
+    this.interactables.push(...this.rail.interactables);
   }
 
   /** What the ground is made of at a spot, for somebody whose feet or wheels are at height y there.
@@ -437,11 +458,13 @@ export class Afield {
   }
 
   private groundAt(x: number, z: number, y: number): Surface {
+    // (the station's boards and stone, and the floor of the train wherever it is)
+    const own = this.rail.surfaceAt(x, z, y);
+    if (own) return own;
     if (y < FLOOR + 12) {
       const t = tOf(x, z);
       const n = nOf(x, z);
       if (Math.abs(t - MAIN_T) < 3.7 && n > BRIDGE[0] && n < BRIDGE[3] && y > ICE_Y + 0.7) return 'concrete';
-      if (t > MAIN_T - 34 && t < MAIN_T + 62 && Math.abs(n - (TRACK_N - 6)) < 2.9 && Math.abs(y - PLATFORM_Y) < 0.6) return 'concrete';
       if (Math.abs(n - riverN(t)) < RIVER_HALF && Math.abs(y - ICE_Y) < 0.6) return 'ice';
     }
     for (const [pts, half, is, x0, z0, x1, z1] of this.boxes) {
@@ -701,25 +724,8 @@ export class Afield {
       if (c.rand() < 0.25) c.engine.audio.noise({ dur: 0.12, gain: 0.03 * k, f: 1900, q: 1.2 });
     }
 
-    // nobody gets to stand in front of the train: it shoulders whatever is on the line aside
-    const tr = c.train();
-    if (tr.on) {
-      const n = nOf(x, z);
-      const along = tr.t - tOf(x, z);
-      if (Math.abs(n - TRACK_N) < 2.3 && along > -3 && along < 196 && y < FLOOR + 5) {
-        const side = n < TRACK_N ? -1 : 1;
-        const [nx, nz] = at(tOf(x, z), TRACK_N + side * 2.4);
-        if (v) {
-          v.x = nx;
-          v.z = nz;
-          v.slow(0.6);
-        } else {
-          pl.x = nx;
-          pl.z = nz;
-        }
-        c.engine.audio.noise({ dur: 0.2, gain: 0.14, type: 'lowpass', f: 300 });
-      }
-    }
+    // the railway: who is aboard, and what the train does about anybody on the line
+    this.rail.tick(dt, pl, v);
   }
 
   /** Every frame, whether anybody is out there or not. `shown` is whether any of it is being drawn. */
@@ -783,7 +789,7 @@ export class Afield {
     }
 
     this.updateLanterns(dt, time, on);
-    this.updateTrain(dt, shown);
+    this.rail.update(dt, time, shown);
   }
 
   private updateLanterns(dt: number, time: number, on: number) {
@@ -822,41 +828,6 @@ export class Afield {
       c.engine.hud.toast('The tower has seen them', 6);
     }
     if (!alive) this.lanternT = -1;
-  }
-
-  private updateTrain(dt: number, shown: boolean) {
-    const c = this.c;
-    const tr = c.train();
-    const grp = this.train.group;
-    grp.visible = shown && tr.on;
-    if (!grp.visible) {
-      this.whistled = false;
-      return;
-    }
-    const [x, z] = at(tr.t, TRACK_N);
-    grp.position.set(x, FLOOR + 0.44, z);
-    // going by: a rush that swells and goes, the wheels over the joints, and a whistle for whoever is on the platform
-    const cam = c.engine.camera.position;
-    const along = clamp(tr.t - tOf(cam.x, cam.z), 0, 192);
-    const [nx, nz] = at(tr.t - along, TRACK_N);
-    const d = Math.hypot(cam.x - nx, cam.z - nz, cam.y - FLOOR - 2);
-    if (d > 260 || dt <= 0) return;
-    const a = c.engine.audio;
-    const k = (1 - d / 260) ** 2;
-    if (!this.whistled && tr.t - tOf(cam.x, cam.z) > -420) {
-      this.whistled = true;
-      c.whistle();
-    }
-    this.rush -= dt;
-    if (this.rush <= 0) {
-      this.rush = 0.22;
-      a.noise({ dur: 0.34, gain: 0.16 * k, type: 'lowpass', f: 300 + 500 * k, attack: 0.08 });
-    }
-    this.clack -= dt;
-    if (this.clack <= 0) {
-      this.clack = 0.41;
-      for (const at0 of [0, 0.075]) a.noise({ dur: 0.03, gain: 0.12 * k, f: 1500, q: 2.5, at: at0 });
-    }
   }
 
   /** Put the plough `s` metres down the road, heading down (dir 1) or back up; or, if `turn` is not
@@ -912,6 +883,7 @@ export class Afield {
 
   /** Somebody has stepped in, or back out: on the way out everything is as it was found. */
   explore(on: boolean) {
+    this.rail.explore(on);
     this.manifest = on ? 0 : this.manifest;
     this.passage.explore(on);
     this.run.explore();

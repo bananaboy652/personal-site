@@ -863,6 +863,7 @@ export class Engine {
       cam.fov = f.fov;
       cam.position.set(f.x, f.y, f.z);
       cam.rotation.set(pr, -yr, 0);
+      cam.near = this.nearPlane();
       cam.updateProjectionMatrix();
       cam.updateMatrixWorld();
       this.shared.uPx.value = this.stats.h / (2 * Math.tan(rad(cam.fov) / 2));
@@ -966,9 +967,25 @@ export class Engine {
     const up = li.x * (1 - ex.t * ex.t * (3 - 2 * ex.t)) * (1 - sk.t);
     if (up > 0.002) cam.setViewOffset(cam.aspect, 1, 0, up, cam.aspect, 1);
     else if (cam.view?.enabled) cam.clearViewOffset();
+    cam.near = this.nearPlane();
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
     this.shared.uPx.value = this.stats.h / (2 * Math.tan(rad(cam.fov) / 2));
+  }
+
+  /** How near the nearest thing drawn may be. A depth buffer is spent mostly on what is close: with the
+   *  near plane at arm's length, things a few hundred metres off that lie a hand's breadth apart (a road
+   *  on the snow, drifts on a frozen river) can no longer be told from one another, and flicker. On foot,
+   *  in something's own seat and in the page's view it has to be at arm's length, and is. From the camera
+   *  behind something driven or flown, or the debug camera, when that is high over the ground, nothing
+   *  is so near, and it is moved out: twenty metres up and more, to four metres. */
+  private nearPlane(): number {
+    const ex = this.explore;
+    const solid = this.level?.walk?.solid;
+    if (!solid || (ex.on ? !ex.vehicle || ex.seat : !this.free.on)) return 0.3;
+    const p = this.camera.position;
+    const g = solid.floor(p.x, p.z, p.y + 0.5);
+    return clamp((g > -1e8 ? p.y - g : 60) * 0.2 - 0.4, 0.3, 4);
   }
 
   /** On an upright phone: slide the picture up the frame by this fraction of it. */
