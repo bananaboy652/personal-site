@@ -16,9 +16,15 @@
 //   The road authority  street lamps, of the one pattern (the lay-by has the
 //                       first). Out here it got as far as lighting a road and
 //                       pegging it out, and never laid it: the row.
-//   Nobody              a front door in its frame, with a light under it.
+//   The railway         level crossings, each with its barriers, its lamps and
+//                       its bell, on as much road and as much line as the gear
+//                       needs to work and not a sleeper more.
+//   Nobody will say     a mast like the station's that is on no chart; and a
+//                       front door in its frame, with a light under it.
 //
-// THE PLACES (lowplaces.ts), one to a square of a grid that has no end, each in
+// THE PLACES (lowplaces.ts). The first is the lay-by on the service road
+// (below.ts), where it has always been: its kiosk is on the same line as all
+// the others. The rest are one to a square of a grid that has no end, each in
 // the same spot every time, built when somebody comes within a couple of
 // hundred metres and put away behind them. Each is seen first as a glow in the
 // grey, has a lamp with a real fitting, and is solid.
@@ -37,6 +43,15 @@
 //               day book open (it says what the staff are told to do, and how to
 //               get home).
 //   The door    It opens. There is brick behind it, and then no light under it.
+//   The         Barriers down, two red lamps turn and turn about, the bell. When
+//   crossing    somebody has stood by it a while a train goes through: all the
+//               sound of one, the ground shaking, the air dragged across the
+//               lamps, and no train. Then the barriers lift, for a time.
+//   The mast    Four legs going up into the grey, a cabinet with its number
+//               painted out, a ladder. Thirty metres up is a gallery from which
+//               nothing can be seen but red lamps at that height, in rows,
+//               going away in every direction: a great many masts. From the
+//               ground there are none. They answer the horn, nearest first.
 //
 // THE GROUND goes on. The hill's own mesh stops three and a half kilometres
 // out; past that its lines are carried on at the level of the plain (lowkit.ts),
@@ -71,6 +86,16 @@ const MAKE = 230;
 const KEEP = 300;
 /** seconds for the lamp to come down on a kiosk, and for whoever is by it to be taken up */
 const DOWN0 = 1;
+/** What each kind of place needs of the ground: how far it reaches (nothing is built that near a hill), over what
+ *  distance the ground must be one plane for it, and the corners of whatever of it is built level. */
+const FOOT: Record<Kind, { reach: number; flat: number; pts: [number, number][] }> = {
+  kiosk: { reach: 14, flat: 6, pts: [[1.8, 1.8], [-1.8, 1.8], [1.8, -1.8], [-1.8, -1.8]] },
+  door: { reach: 14, flat: 6, pts: [[1, 1], [-1, 1], [1, -1], [-1, -1]] },
+  desk: { reach: 14, flat: 6, pts: [] },
+  row: { reach: 95, flat: 80, pts: [] },
+  mast: { reach: 16, flat: 6, pts: [[4.2, 2.2], [-2.2, 2.2], [4.2, -2.2], [-2.2, -2.2]] },
+  crossing: { reach: 20, flat: 14, pts: [[13.4, 1.8], [-13.4, 1.8], [13.4, -1.8], [-13.4, -1.8], [3.4, 14.2], [-3.4, 14.2], [3.4, -14.2], [-3.4, -14.2]] },
+};
 const DOWN1 = 4.2;
 const LIFT = 4.4;
 
@@ -127,7 +152,7 @@ export class Low implements Api {
     const cam = e.camera;
     const v = new Vector3();
     this.sense = {
-      time: 0, eye: cam.position, fx: 0, fz: -1, who: { x: 0, y: 0, z: 0 }, still: 0, under: 0, vis: 40,
+      time: 0, eye: cam.position, fx: 0, fz: -1, who: { x: 0, y: 0, z: 0 }, still: 0, horn: -1e9, under: 0, vis: 40,
       seen: (x, y, z, r = 1) => {
         v.set(x, y, z).applyMatrix4(cam.matrixWorldInverse);
         const depth = -v.z;
@@ -255,6 +280,7 @@ export class Low implements Api {
     this.ground(cam);
     this.underfoot(cam, under);
     this.places(cam);
+    this.kit.shake = 0;
     this.sites.forEach((site) => {
       site.tick?.(dt, s);
       for (const g of site.glows) {
@@ -395,7 +421,7 @@ export class Low implements Api {
     const hit = this.specs.get(key);
     if (hit !== undefined) return hit;
     const h = hash2(i, j, 4141);
-    const kind: Kind | null = h < 0.27 ? 'kiosk' : h < 0.45 ? 'row' : h < 0.65 ? 'desk' : h < 0.83 ? 'door' : null;
+    const kind: Kind | null = h < 0.24 ? 'kiosk' : h < 0.38 ? 'row' : h < 0.53 ? 'desk' : h < 0.67 ? 'door' : h < 0.77 ? 'mast' : h < 0.87 ? 'crossing' : null;
     let out: Spec | null = null;
     for (let a = 0; kind && a < 3 && !out; a++) {
       const x = OX + (i + 0.5 + (hash2(i, j, 7 + a) - 0.5) * 0.5) * CELL;
@@ -410,16 +436,18 @@ export class Low implements Api {
   /** A place of a kind at a spot, if the ground there will take it: clear of the hills, and near enough to one plane. */
   private fit(key: string, kind: Kind, x: number, z: number, h: number): Spec | null {
     const kit = this.kit;
-    const reach = kind === 'row' ? 95 : 14;
+    const { reach, flat: r, pts } = FOOT[kind];
     if (this.home(x, z, reach) || this.island(x, z, reach)) return null;
-    const r = kind === 'row' ? 80 : 6;
     const g = kit.ground(x, z);
     const e = kit.ground(x + r, z), w = kit.ground(x - r, z), n = kit.ground(x, z - r), s = kit.ground(x, z + r);
     if (Math.hypot(e - w, s - n) / (2 * r) > 0.07) return null;
     if (kind !== 'row' && Math.max(Math.abs(e + w - 2 * g), Math.abs(n + s - 2 * g)) > 0.35) return null;
+    // (it is built level, at the highest the ground comes under any of it)
+    const yaw = kind === 'row' ? (h - 0.5) * 0.24 : h * TAU;
+    const cs = Math.cos(yaw), sn = Math.sin(yaw);
     let y = g;
-    if (kind === 'kiosk' || kind === 'door') for (const [dx, dz] of [[1.8, 1.8], [-1.8, 1.8], [1.8, -1.8], [-1.8, -1.8]]) y = Math.max(y, kit.ground(x + dx, z + dz));
-    return { key, kind, x, y, z, yaw: kind === 'row' ? (h - 0.5) * 0.24 : h * TAU, seed: Math.floor(h * 1e6) };
+    for (const [lx, lz] of pts) y = Math.max(y, kit.ground(x + lx * cs + lz * sn, z - lx * sn + lz * cs));
+    return { key, kind, x, y, z, yaw, seed: Math.floor(h * 1e6) };
   }
 
   private places(cam: Vector3) {
@@ -683,12 +711,13 @@ export class Low implements Api {
     }
     [3, -5, 7].forEach((semi, i) => a.tone({ f: a.hz(-12 + semi), dur: 2, type: 'sawtooth', gain: 0.02 - i * 0.005, attack: 0.6, lp: 240, at: 9 + i * 2.3, pan: (i - 1) * 0.7, send: 1 }));
     this.nextHorn = 270 + Math.random() * 180;
+    s.horn = this.time;
     this.staff.horn(MAST[0], MAST[1]);
   }
 
   /* ---- on foot ------------------------------------------------------------------------ */
 
-  walk(_dt: number, pl: Player, v: Vehicle | null) {
+  walk(dt: number, pl: Player, v: Vehicle | null) {
     if (v) return;
     if (pl.footfall) {
       this.steps.push(this.time);
@@ -709,6 +738,12 @@ export class Low implements Api {
       }
     });
     this.staff.walk(pl);
+    // the ground shaking a little, where something heavy is going by
+    const sh = this.kit.shake;
+    if (sh > 0.001) {
+      pl.lean += (noise2(this.time * 17, 0.3, 77) - 0.5) * 9 * sh * dt;
+      pl.bob += (noise2(this.time * 23, 1.7, 79) - 0.5) * 0.025 * sh;
+    }
   }
 
   hud(hud: Hud) {
@@ -725,6 +760,7 @@ export class Low implements Api {
     this.endFetch();
     this.white = 0;
     this.bowl.visible = false;
+    this.floor.visible = false;
     this.kit.closing = this.kit.closed = 0;
     if (this.c.hills) this.c.hills.uniforms.uFogK.value = 0.8;
     this.nextHorn = 190;

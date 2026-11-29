@@ -1981,7 +1981,10 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       within: 230,
       build: () => {
         const g = new Group();
-        this.below = buildBelow(e, g, this.mats, this.rt, this.glows, this.solid, (x, z) => this.land.ground(x, z), (things) => this.interactables.push(...things));
+        this.below = buildBelow(e, g, this.mats, this.rt, this.glows, this.solid, (x, z) => this.land.ground(x, z), (things) => this.interactables.push(...things), (base, ear) => {
+          const ph = this.low.phone(base, ear);
+          return { tick: (dt) => ph.tick(dt, this.low.sense), lift: ph.lift };
+        });
         this.lowLamps.push(...this.below.lamps.map((l): Lamp => ({ p: l.p, range: l.range, col: l.col, on: () => 1 })));
         this.root.add(g);
         return g;

@@ -2,13 +2,15 @@
 // and why is in the plan at the top of low.ts; this is only how they are made.
 // Each is built in its own frame (lowkit.ts: Site): x to its right, y up, z out
 // toward whoever it faces.
+import type { ShaderMaterial } from 'three';
 import type { Builder, V3 } from '../../engine/builder';
+import { GlowBatch } from '../../engine/fx';
 import { type RGB, TAU, lerp, noise2, smooth } from '../../engine/math';
-import { type Glow, KIOSK, type Kit, type Mat, type Part, SODIUM, type Sense, Site, TUNGSTEN } from './lowkit';
+import { type Glow, KIOSK, type Kit, type LowLadder, type Mat, type Part, RED_LAMP, SODIUM, type Sense, Site, TUNGSTEN } from './lowkit';
 import { LOW_SIGN } from './lowtex';
-import { strut } from './station';
+import { RED as BAND_RED, bandColour, strut } from './station';
 
-export type Kind = 'kiosk' | 'row' | 'desk' | 'door';
+export type Kind = 'kiosk' | 'row' | 'desk' | 'door' | 'mast' | 'crossing';
 
 /** Where a place is, and which: worked out from its square of the grid and nothing else, so that it is always the same place. */
 export interface Spec {
@@ -359,12 +361,309 @@ function door(s: Site, kit: Kit) {
   };
 }
 
+/* ---- the mast that is not on any chart ------------------------------------- */
+
+function mast(s: Site, kit: Kit) {
+  const e = kit.c.engine;
+  const hw = 1.1, base = 0.35, H = 56, DECK = 30, R = 2.7;
+  const galv: RGB = [0.7, 0.73, 0.76];
+  const corners: [number, number][] = [[-hw, hw], [hw, hw], [hw, -hw], [-hw, -hw]];
+  // the slab it stands on, with room on it for the cabinet
+  pad(s, 'conc', -2, -2, 4.2, 2, base, [0.72, 0.72, 0.74], 1.2, 1.2);
+  // four legs, banded the way everything tall is; a rail and a diagonal to every bay of every face
+  for (const [cx, cz] of corners) {
+    for (let y = 0; y < H - 2; y += 8) s.at('paint', cx, base + y, cz).box(0.16, Math.min(8, H - 2 - y), 0.16, bandColour(y));
+    s.at('paint', cx, base, cz).box(0.46, 0.05, 0.46, DARK);
+  }
+  const p = s.at('paint', 0, base, 0);
+  for (let y = 0, n = 0; y < 36 - 0.01; y += 2, n++) {
+    const c = bandColour(y);
+    corners.forEach(([ax, az], i) => {
+      const [bx, bz] = corners[(i + 1) % 4];
+      strut(p, [ax, y, az], [bx, y, bz], 0.08, c);
+      if ((n + i) % 2) strut(p, [ax, y, az], [bx, y + 2, bz], 0.07, c);
+      else strut(p, [bx, y, bz], [ax, y + 2, az], 0.07, c);
+    });
+  }
+  // (higher than anybody climbs it is drawn the way the station's is from far off: a panel to a bay; and its head drawn in)
+  const lat = s.at('lattice', 0, base, 0);
+  const faces = (y0: number, y1: number, a: number, b: number, c: RGB, v: number) => {
+    lat.quad([-a, y0, a], [a, y0, a], [b, y1, b], [-b, y1, b], [0, 0, 1, v], c);
+    lat.quad([a, y0, a], [a, y0, -a], [b, y1, -b], [b, y1, b], [0, 0, 1, v], c);
+    lat.quad([a, y0, -a], [-a, y0, -a], [-b, y1, -b], [b, y1, -b], [0, 0, 1, v], c);
+    lat.quad([-a, y0, -a], [-a, y0, a], [-b, y1, b], [-b, y1, -b], [0, 0, 1, v], c);
+  };
+  for (let y = 36; y < H - 2 - 0.01; y += 2) faces(y, y + 2, hw, hw, bandColour(y), 1);
+  faces(H - 2, H + 1.2, hw, 0.34, BAND_RED, 1.6);
+  // the ladder, up the inside of one face, as far as the gallery
+  const lz = -hw + 0.16;
+  for (const sx of [-0.24, 0.24]) s.at('paint', sx, base, lz).box(0.05, DECK + 1.1, 0.05, galv);
+  for (let y = 0.3; y < DECK + 1; y += 0.3) s.at('paint', 0, base + y, lz).box(0.48, 0.035, 0.035, galv);
+  // the gallery: open flooring, a rail round it, and at each corner a red lamp
+  const gy = base + DECK;
+  const g = s.at('grate', 0, gy, 0);
+  const ring: [number, number][] = [[-R, R], [R, R], [R, -R], [-R, -R]];
+  const k = hw / R;
+  ring.forEach(([ax, az], i) => {
+    const [bx, bz] = ring[(i + 1) % 4];
+    g.quad([ax, 0, az], [bx, 0, bz], [bx * k, 0, bz * k], [ax * k, 0, az * k], [0, 0, 2.6, 0.8], [0.8, 0.82, 0.86]);
+    for (const h of [0.55, 1.05]) strut(s.at('paint', 0, gy, 0), [ax, h, az], [bx, h, bz], 0.05, galv);
+    for (let n = 0; n < 3; n++) s.at('paint', lerp(ax, bx, n / 3), gy, lerp(az, bz, n / 3)).box(0.05, 1.05, 0.05, galv);
+    s.wall(ax, az, bx, bz, gy, 1.3);
+    s.at('paint', ax, gy + 1.05, az).box(0.14, 0.08, 0.14, DARK);
+    s.at('glow', ax, gy + 1.13, az).prism(0.07, 0.05, 0.12, 6, { color: [1, 0.1, 0.07], capTop: true });
+    s.glow(s.p(ax, gy + 1.2, az), 0.4, k3(RED_LAMP, 0.8), 3);
+  });
+  // (inside the legs too, but for the hatch the ladder comes up through)
+  g.quad([-hw, 0, hw], [hw, 0, hw], [hw, 0, -0.4], [-hw, 0, -0.4], [0, 0, 1, 0.7], [0.8, 0.82, 0.86]);
+  // the cabinet at its foot, a lamp over the cabinet's door, and its plate
+  s.at('paint', 3.1, base, 0.3).box(1.2, 1.8, 0.75, [0.5, 0.54, 0.52], [0.66, 0.7, 0.68]);
+  panel(s.at('sign', 3.1, base + 0.95, 0.69), 0.5, 0.3, LOW_SIGN.mast, [1.4, 1.4, 1.4]);
+  s.at('paint', 3.1, base + 1.8, 0.55).box(0.06, 0.32, 0.06, DARK);
+  s.at('paint', 3.1, base + 2.06, 0.66).box(0.22, 0.13, 0.16, DARK);
+  s.at('glow', 3.1, base + 2.0, 0.7).box(0.16, 0.06, 0.1, [0.9, 0.95, 1]);
+  const lamp = s.p(3.1, base + 1.95, 0.95);
+  s.light(lamp, 9.5, [0.8, 0.88, 1]);
+  s.glow(lamp, 0.32, [0.8, 0.88, 1], 3.6);
+  // the door that is meant to keep people off the ladder, hanging open
+  s.at('paint', -hw, base, -hw).rotateY(-2.1).translate(1.05, 0, 0).box(2.1, 2.2, 0.04, [0.5, 0.52, 0.55]);
+  patch(s, s, 1.2, 0.4, 11);
+  s.r = 14;
+  s.floors.push({ x: s.x, z: s.z, r: 4.6, kind: 'concrete', y0: s.y - 0.5, y1: s.y + 2.5 }, { x: s.x, z: s.z, r: 4, kind: 'metal', y0: s.y + 2.5, y1: s.y + 60 });
+
+  // its own lamp, at its head in the cloud: a slow red breath overhead
+  const head = s.glow(s.p(0, base + H + 1.5, 0), 3.2, k3(RED_LAMP, 0.5), 10);
+  // (and a lower tier of them, half-way up to the gallery, as the station's mast has)
+  for (const [cx, cz] of corners) {
+    s.at('paint', cx * 1.12, base + 15, cz * 1.12).box(0.12, 0.08, 0.12, DARK);
+    s.at('glow', cx * 1.12, base + 15.08, cz * 1.12).prism(0.06, 0.045, 0.1, 6, { color: [1, 0.1, 0.07], capTop: true });
+  }
+  s.glow(s.p(0, base + 15.15, 0), 0.5, k3(RED_LAMP, 0.7), 3);
+  // and the others. From the gallery there is nothing to be seen but red lamps at the heights this one
+  // carries them, in rows, going away in every direction: a great many masts. From the ground there are none.
+  const N = 9, GAP = 60;
+  const field = new GlowBatch(e.shared, 2 * (2 * N + 1) ** 2);
+  field.mesh.renderOrder = 21;
+  kit.c.root.add(field.mesh);
+  s.owned.push({
+    dispose: () => {
+      kit.c.root.remove(field.mesh);
+      field.mesh.geometry.dispose();
+      (field.mesh.material as ShaderMaterial).dispose();
+    },
+  });
+  const far: { id: number; d: number }[] = [];
+  for (let i = -N; i <= N; i++) {
+    for (let j = -N; j <= N; j++) {
+      if (!i && !j) continue;
+      for (const h of [gy + 1.2, base + 15.15]) {
+        const w = s.p(i * GAP, h, j * GAP);
+        far.push({ id: field.add(w[0], w[1], w[2], 0.6, [0, 0, 0]), d: Math.hypot(i, j) * GAP });
+      }
+    }
+  }
+  let shown = -1;
+  s.tick = (_dt, se) => {
+    head.k = 0.2 + 0.8 * Math.pow(0.5 - 0.5 * Math.cos((se.time / 4.8) * TAU), 1.5);
+    const up = Math.hypot(se.eye.x - s.x, se.eye.z - s.z) < 14 ? smooth(15, 27, se.eye.y - s.y) : 0;
+    // (when the horn sounds they answer it: the nearest first, and so on out to the last that can be seen)
+    const since = se.time - se.horn;
+    if (up === shown && (up === 0 || since > 14)) return;
+    shown = up;
+    for (const f of far) {
+      const flare = Math.max(0, 1 - Math.abs(since - (2 + f.d / 80)) / 0.4);
+      const b = up * up * Math.exp(-f.d / 420) * (1 + 1.8 * flare);
+      field.setColor(f.id, RED_LAMP[0] * b, RED_LAMP[1] * b, RED_LAMP[2] * b);
+    }
+    field.commit();
+  };
+
+  // the ladder: taken hold of at the foot, from outside the face it is on; and at the gallery
+  const on = s.p(0, 0, -hw + 0.55), foot = s.p(0, 0, -hw - 0.9), left = s.p(-(hw + 0.8), 0, -0.4), right = s.p(hw + 0.8, 0, -0.4);
+  const ladder: LowLadder = {
+    x: on[0], z: on[2], y0: s.y + base, y1: s.y + gy, face: (-s.yaw * 180) / Math.PI,
+    stops: [{ y: s.y + base, off: [[foot[0], foot[2]], [foot[0], foot[2]]] }, { y: s.y + gy, off: [[left[0], left[2]], [right[0], right[2]]] }],
+  };
+  s.thing('up', 'Climb the mast', s.p(0, base + 1.25, -hw + 0.2), 0.55, () => kit.c.mount(ladder, ladder.y0), 2.7);
+  s.thing('down', 'Climb down', s.p(0, gy + 1, -hw + 0.3), 0.55, () => kit.c.mount(ladder, ladder.y1), 2.9);
+  s.thing('plate', 'The plate', s.p(3.1, base + 1.1, 0.75), 0.3, () => e.hud.toast('RELAY NO. and the number painted out. It is not on the chart in the hut.', 6), 2.6);
+}
+
+/* ---- the crossing: the railway's, on a length of road and a length of line -- */
+
+function crossing(s: Site, kit: Kit) {
+  const e = kit.c.engine;
+  const a = e.audio;
+  const TOP = 0.42;                                       // the road at the rails
+  const BED = 0.22;                                       // the ballast
+  // the road: up a short ramp at either end, and across. It stops fourteen metres either side.
+  const road = s.at('road');
+  const tone: RGB = [0.82, 0.84, 0.9];
+  const ry = (z: number) => lerp(0.04, TOP, smooth(14, 9.5, Math.abs(z)));
+  for (let z = -14; z < 14; z += 2) {
+    for (let x = -3.2; x < 3.19; x += 1.6) {
+      road.quad([x, ry(z + 2), z + 2], [x + 1.6, ry(z + 2), z + 2], [x + 1.6, ry(z), z], [x, ry(z), z], [(x + 3.2) / 6.4, (z + 2) / 6, (x + 4.8) / 6.4, z / 6], tone);
+    }
+    // its banks
+    for (const sx of [-1, 1]) {
+      const e0: V3 = [sx * 3.2, ry(z), z], e1: V3 = [sx * 3.2, ry(z + 2), z + 2], f0: V3 = [sx * 4.4, -0.5, z], f1: V3 = [sx * 4.4, -0.5, z + 2];
+      const gb = s.at('gravel');
+      if (sx > 0) gb.quad(e1, f1, f0, e0, [0, 0, 1, 1], [0.34, 0.36, 0.3]);
+      else gb.quad(e0, f0, f1, e1, [0, 0, 1, 1], [0.34, 0.36, 0.3]);
+    }
+  }
+  // the line: ballast, sleepers, two rails. It stops ten metres either side of the road.
+  for (const sx of [-1, 1]) pad(s, 'gravel', sx > 0 ? 3.2 : -13.2, -1.5, sx > 0 ? 13.2 : -3.2, 1.5, BED, [0.5, 0.48, 0.46], 2, 1.2);
+  for (let x = -12.9; x < 13; x += 0.7) if (Math.abs(x) > 3.5) s.at('wood', x, BED - 0.06, 0).box(0.24, 0.12, 2.5, [0.34, 0.3, 0.27], [0.46, 0.42, 0.38], 1);
+  for (const rz of [-0.72, 0.72]) for (let x = -13.2; x < 13.1; x += 4.4) s.at('paint', x + 2.2, BED + 0.06, rz).box(4.4, 0.19, 0.07, [0.42, 0.3, 0.25], [1.15, 1.2, 1.25]);
+
+  // at each approach, on the left: a pedestal, the boom it lifts, and a post with the two red lamps and the cross
+  const booms: { part: Part; seg: ReturnType<Site['seg']> }[] = [];
+  const reds: { part: Part; g: Glow }[] = [];
+  const clears: Glow[] = [];
+  const lit = { on: 1 };
+  for (const side of [1, -1]) {
+    const px = -4.1 * side, pz = 3.5 * side;
+    s.at('conc', px, -0.4, pz).box(0.9, 0.55, 0.9, [0.6, 0.6, 0.62], [0.78, 0.78, 0.8], 0.5);
+    s.at('paint', px, 0.15, pz).box(0.5, 1.4, 0.5, [0.46, 0.48, 0.5], [0.62, 0.64, 0.66]);
+    const boom = s.part([px, 1.36, pz]);
+    // (the one on the far side is the same thing turned round)
+    if (side < 0) boom.turn(Math.PI);
+    for (let n = 0; n < 7; n++) boom.at('paint', 0.5 + n + 0.5, -0.05, 0.31).box(1, 0.1, 0.1, n % 2 ? [1.5, 1.5, 1.45] : [1.5, 0.25, 0.2]);
+    boom.at('paint', -0.45, -0.16, 0.31).box(0.9, 0.32, 0.3, [0.3, 0.31, 0.34]);
+    boom.at('paint', 0, -0.06, 0.26).rotateX(Math.PI / 2).prism(0.07, 0.07, 0.12, 8, { color: DARK, capTop: true });
+    booms.push({ part: boom, seg: s.seg(px + 0.4 * side, pz + 0.31 * side, px + 7.6 * side, pz + 0.31 * side, 0.2, 1.4, true) });
+    // the signal: facing whoever comes up the road on this side
+    const sx = -5.0 * side;
+    const face = side > 0 ? 0 : Math.PI;
+    s.at('paint', sx, -0.3, pz).prism(0.07, 0.055, 3.9, 7, { color: [0.5, 0.52, 0.55], colorTop: [0.66, 0.68, 0.7] });
+    s.at('paint', sx, 2.1, pz, face).translate(0, 0, 0.07).box(1.0, 0.5, 0.05, [0.08, 0.08, 0.09]);
+    for (const lx of [-0.26, 0.26]) {
+      const lens = s.part();
+      lens.at('glow', sx, 2.35, pz, face).translate(lx, 0, 0.1).rotateX(Math.PI / 2).prism(0.11, 0.11, 0.02, 8, { color: [1, 1, 1], capTop: true });
+      s.at('paint', sx, 2.35, pz, face).translate(lx, 0, 0.095).rotateX(Math.PI / 2).prism(0.14, 0.14, 0.012, 8, { color: [0.14, 0.14, 0.15], capTop: true });
+      const w = s.p(sx + lx * Math.cos(face), 2.35, pz + 0.16 * side);
+      reds.push({ part: lens, g: s.glow(w, 0.36, k3(RED_LAMP, 0.9), 2.6) });
+    }
+    // the cross, the notice under the lamps, and at the head of the post the small white lamp that says the line is clear
+    for (const r of [0.55, -0.55]) s.at('paint', sx, 3.05, pz, face).translate(0, 0, 0.08).rotateZ(r).translate(0, -0.08, 0).box(1.3, 0.16, 0.03, [1.5, 1.5, 1.45]);
+    panel(s.at('sign', sx, 1.45, pz, face).translate(0, 0, 0.08), 0.8, 0.43, LOW_SIGN.lights, [1.3, 1.3, 1.3]);
+    const clear = s.part();
+    clear.at('glow', sx, 3.6, pz).prism(0.06, 0.05, 0.1, 6, { color: [0.8, 0.86, 0.95], capTop: true });
+    const white = s.glow(s.p(sx, 3.66, pz), 0.24, [0.75, 0.82, 0.9], 2.4);
+    white.k = 0;
+    clears.push(white);
+    s.lamp(s.p(sx, 2.35, pz + 0.5 * side), 10, [1.5, 0.12, 0.08], () => lit.on);
+    s.thing(`notice${side}`, 'The notice', s.p(sx, 1.65, pz + 0.1 * side), 0.4, () => e.hud.toast(lit.on > 0.5 ? 'STOP WHEN LIGHTS SHOW. They show.' : 'STOP WHEN LIGHTS SHOW. They do not.', 5), 3);
+  }
+  // and where the road begins, the road authority's sign for what lies along it: three places, the names painted out
+  for (const lx of [4.5, 5.9]) s.at('paint', lx, s.g(lx, 12.5) - 0.3, 12.5).prism(0.05, 0.045, 2.6, 6, { color: [0.5, 0.52, 0.55], colorTop: [0.66, 0.68, 0.7] });
+  const board = s.at('sign', 5.2, s.g(5.2, 12.5) + 1.35, 12.56);
+  panel(board, 1.9, 0.9, LOW_SIGN.places, [1.25, 1.25, 1.25]);
+  s.thing('sign', 'The sign', s.p(5.2, s.g(5.2, 12.5) + 1.8, 12.6), 0.6, () => e.hud.toast('Three places. Somebody has painted out the names. Each of them is seven miles.', 6), 3.4);
+  s.r = 17;
+  for (const z of [-9, 0, 9]) s.floors.push({ x: s.p(0, 0, z)[0], z: s.p(0, 0, z)[2], r: 4.6, kind: 'road', y0: s.y - 0.4, y1: s.y + 1.4 });
+
+  // What it does. Barriers down, lamps going, the bell: until somebody has been by it a little while. Then
+  // a train goes through: all of the sound of one, the ground shaking, the air dragged across the
+  // lamps, and no train. Then the barriers lift, and it is quiet until the next is due.
+  let phase: 'down' | 'train' | 'lift' | 'open' | 'shut' = 'down';
+  let t = 0, by = 0, wait = 14, bell = 0, ticks = 0, lift = 0, gust = 0;
+  const along = s.p(1, 0, 0), mid = s.p(0, 0, 0);
+  const dir: [number, number] = [along[0] - mid[0], along[2] - mid[2]];
+  s.tick = (dt, se) => {
+    const d = Math.hypot(se.who.x - s.x, se.who.z - s.z);
+    const near = smooth(95, 10, d);
+    t += dt;
+    if (phase === 'down') {
+      if (d < 42) by += dt;
+      if (by > wait || t > 150) {
+        phase = 'train';
+        t = 0;
+        if (dt > 0 && near > 0.01) {
+          // which ear it comes from: it runs the way the line does
+          const pan = Math.max(-0.8, Math.min(0.8, (dir[0] * -se.fz + dir[1] * se.fx) * 0.8));
+          a.tone({ f: [2100, 2320], dur: 4, type: 'sine', gain: 0.014 * near, attack: 2.5, pan: -pan, send: 0.6 });
+          a.noise({ dur: 5, gain: 0.2 * near, type: 'lowpass', f: [50, 110], attack: 3, pan: -pan * 0.7, send: 0.5 });
+          a.noise({ dur: 6, gain: 0.24 * near, type: 'bandpass', f: [260, 520], q: 0.7, attack: 1.8, at: 3, send: 0.4 });
+          a.noise({ dur: 6, gain: 0.28 * near, type: 'lowpass', f: 90, attack: 1.5, at: 3, send: 0.4 });
+          for (let n = 0; n < 10; n++) for (const o of [0, 0.13]) a.noise({ dur: 0.05, gain: 0.15 * near, type: 'lowpass', f: 700, attack: 0.01, at: 4 + n * 0.52 + o, pan: lerp(-pan, pan, n / 9) * 0.8, send: 0.3 });
+          a.noise({ dur: 5, gain: 0.15 * near, type: 'lowpass', f: [110, 50], attack: 0.8, at: 8, pan: pan * 0.7, send: 0.6 });
+          a.tone({ f: [2320, 2100], dur: 3, type: 'sine', gain: 0.01 * near, attack: 0.6, at: 8.5, pan, send: 0.6 });
+        }
+      }
+    } else if (phase === 'train') {
+      const pass = smooth(2.6, 4.2, t) * (1 - smooth(8.2, 10.5, t));
+      kit.shake = Math.max(kit.shake, pass * smooth(60, 6, d));
+      gust += dt * 34 * pass;
+      while (gust >= 1) {
+        gust -= 1;
+        const w = s.p((Math.random() - 0.5) * 16, TOP + 0.3 + Math.random() * 2.6, (Math.random() - 0.5) * 3.4);
+        kit.mist.spawn({ x: w[0], y: w[1], z: w[2], vx: dir[0] * 13, vz: dir[1] * 13, vy: (Math.random() - 0.5) * 0.6, life: 0.8, size: 0.34, grow: 1.7, color: [0.8, 0.62, 0.62], alpha: 0.15, wander: 1.5 });
+      }
+      if (t > 12) {
+        phase = 'lift';
+        t = 0;
+      }
+    } else if (phase === 'lift') {
+      lift = smooth(0, 3.2, t);
+      if (t > 3.4) {
+        phase = 'open';
+        t = 0;
+        wait = 45 + Math.random() * 30;
+      }
+    } else if (phase === 'open') {
+      if (t > wait) {
+        phase = 'shut';
+        t = 0;
+      }
+    } else {
+      // lamps and bell first; then the booms come down
+      lift = 1 - smooth(3, 7, t);
+      if (t > 7.2) {
+        phase = 'down';
+        t = 0;
+        by = 0;
+        wait = 12;
+      }
+    }
+    const going = phase !== 'open' && !(phase === 'lift' && t > 3.2);
+    lit.on = going ? 0.9 : 0;
+    booms.forEach((b) => {
+      b.part.group.rotation.z = lift * 1.42;
+      b.seg.on = lift < 0.25;
+    });
+    // the two red lamps of each signal, turn and turn about; or the small white one
+    const flip = Math.floor(se.time / 0.42) % 2;
+    reds.forEach((r, i) => {
+      const k = going && i % 2 === flip ? 1 : 0;
+      r.g.k = k;
+      r.part.shine(0.12 + 1.6 * k, 0.02 + 0.1 * k, 0.02 + 0.06 * k);
+    });
+    clears.forEach((c) => (c.k = going ? 0 : 1));
+    // the bell
+    bell -= dt;
+    if (going && bell <= 0 && dt > 0 && se.under > 0.8) {
+      bell = 0.36;
+      ticks++;
+      const g = smooth(75, 6, d);
+      const pan = Math.max(-0.8, Math.min(0.8, ((s.x - se.who.x) * -se.fz + (s.z - se.who.z) * se.fx) / Math.max(d, 4)));
+      if (g > 0.01) {
+        a.tone({ f: ticks % 2 ? 1175 : 1108, dur: 0.17, type: 'sine', gain: 0.06 * g, pan, send: 0.3 });
+        a.tone({ f: (ticks % 2 ? 1175 : 1108) * 2.4, dur: 0.08, type: 'sine', gain: 0.014 * g, pan, send: 0.3 });
+      }
+    }
+  };
+}
+
 export function buildPlace(kit: Kit, spec: Spec, api: Api): Site {
   const s = new Site(kit, spec.key, spec.kind, spec.x, spec.y, spec.z, spec.yaw);
   if (spec.kind === 'kiosk') kiosk(s, api);
   else if (spec.kind === 'row') row(s);
   else if (spec.kind === 'desk') desk(s, spec, kit);
-  else door(s, kit);
+  else if (spec.kind === 'door') door(s, kit);
+  else if (spec.kind === 'mast') mast(s, kit);
+  else crossing(s, kit);
   s.finish();
   return s;
 }

@@ -28,9 +28,9 @@ export const TUNGSTEN: RGB = [1.0, 0.72, 0.42];
 /** the red of the lamps on the masts */
 export const RED_LAMP: RGB = [2.1, 0.16, 0.11];
 
-export type Mat = 'paint' | 'conc' | 'wood' | 'gravel' | 'felt' | 'grate' | 'sign' | 'brick' | 'ground' | 'glow' | 'tar' | 'road' | 'bay' | 'lattice';
+export type Mat = 'paint' | 'conc' | 'wood' | 'gravel' | 'felt' | 'grate' | 'sign' | 'brick' | 'ground' | 'glow' | 'tar' | 'road' | 'lattice';
 /** what gets in the way and can be stood on */
-const HARD: Mat[] = ['paint', 'conc', 'wood', 'gravel', 'grate', 'brick', 'tar', 'road', 'bay'];
+const HARD: Mat[] = ['paint', 'conc', 'wood', 'gravel', 'grate', 'brick', 'tar', 'road'];
 
 /** a lamp the engine's moving lights are lent to while it is among the nearest (index.ts: lowLamps) */
 export interface DynLamp {
@@ -70,6 +70,8 @@ export interface Sense {
   who: { x: number; y: number; z: number };
   /** seconds they have stood where they are */
   still: number;
+  /** when the station's horn last sounded, on the same clock as `time` (long ago, if it has not) */
+  horn: number;
   /** 0 above the cloud .. 1 under it */
   under: number;
   /** how far the grey lets anything be seen just now, metres */
@@ -160,6 +162,8 @@ export class Kit {
   /** Ask the grey to close for a breath (0..1 how hard). Whoever keeps the air (low.ts) answers: `closed` is how far in it is. */
   closing = 0;
   closed = 0;
+  /** how hard the ground is shaking under whoever is there, 0..1: a place says so each frame it is */
+  shake = 0;
   /** places that have already been made solid once (what is solid stays solid: see solid.ts) */
   readonly made = new Set<string>();
   private vcol = new Map<number, RGB>();
@@ -182,7 +186,6 @@ export class Kit {
       glow: { map: c.tex.white, vertexColors: true, lit: false },
       tar: base(c.rt.tarmac, { texFade: [70, 220] }),
       road: base(this.tx.road, { texFade: [90, 260] }),
-      bay: base(this.tx.bay, { texFade: [90, 260] }),
       lattice: { map: c.rt.latticeFar, vertexColors: true, baked: true, cut: true, twoSided: true },
     };
     this.mats = Object.fromEntries((Object.keys(this.recipes) as Mat[]).map((m) => [m, this.own(m)])) as Record<Mat, ShaderMaterial>;

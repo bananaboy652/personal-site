@@ -17,8 +17,6 @@ interface Board {
 
 const SHEET = 128;
 const BOARDS = {
-  // the bus company's: every row the same
-  timetable: { w: 48, h: 50, lines: ['ROUTE 14', '0710', '0710', '0710', '0710'], ink: hex('#20242a'), ground: hex('#dcd9cf'), border: hex('#6b6f76') },
   // the road authority's: three places, the names painted out, the distances left
   places: { w: 72, h: 34, lines: ['~~~~~~ 7', '~~~~ 7', '~~~~~~~~ 7'], ink: hex('#ecebe4'), ground: hex('#25503a'), border: hex('#ecebe4') },
   // the telephone company's
@@ -28,10 +26,6 @@ const BOARDS = {
   lights: { w: 60, h: 32, lines: ['STOP WHEN', 'LIGHTS', 'SHOW'], ink: hex('#1a1a1c'), ground: hex('#e6e3d8'), border: hex('#a3271f') },
   // the relay company's, on a mast nobody has charted
   mast: { w: 40, h: 24, lines: ['RELAY', 'NO ~~'], ink: hex('#e8e6de'), ground: hex('#274a66'), border: hex('#e8e6de') },
-  // the car park
-  pay: { w: 30, h: 24, lines: ['PAY', 'HERE'], ink: hex('#f0eee6'), ground: hex('#274a66') },
-  tariff: { w: 48, h: 32, lines: ['ALL DAY', 'ALL DAY', 'ALL DAY'], ink: hex('#20242a'), ground: hex('#dcd9cf'), border: hex('#6b6f76') },
-  plate: { w: 34, h: 12, lines: ['RLY 7'], ink: hex('#141416'), ground: hex('#d9b93c') },
   // the door's number
   seven: { w: 12, h: 12, lines: ['7'], ink: hex('#d8c078'), ground: hex('#1c2026') },
 } satisfies Record<string, Board>;
@@ -154,18 +148,7 @@ function road() {
   });
 }
 
-/** One bay of a car park: tarmac with a painted line down its left edge and across its head. */
-function bay() {
-  const p = [hex('#3b3d42'), hex('#46484d'), hex('#515359'), hex('#5e6066')];
-  const paint = hex('#cfcdc4');
-  return makeTexture(32, 32, (x, y) => {
-    if ((x < 2 || y > 29) && hash2(x, y, 9) > 0.25) return [paint[0], paint[1], paint[2], 1];
-    const c = ramp(p, 0.3 + hash2(x, y, 7) * 0.5 + fbm(x / 6, y / 6, 13, 2, 16 / 3) * 0.25, x, y);
-    return [c[0], c[1], c[2], 1];
-  }, false);
-}
-
 export function lowTextures() {
-  return { signs: signs(), brick: brick(), road: road(), bay: bay() };
+  return { signs: signs(), brick: brick(), road: road() };
 }
 export type LowTextures = Record<keyof ReturnType<typeof lowTextures>, DataTexture>;

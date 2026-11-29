@@ -48,6 +48,8 @@ export function buildBelow(
   solid: Solid,
   ground: (x: number, z: number) => number,
   addThings: (things: Interactable[]) => void,
+  /** what the kiosk's telephone does, if anybody has more for it to do than hum (low.ts): where the box stands, where the handset hangs */
+  phone?: (base: V3, ear: V3) => { tick(dt: number): void; lift(): void },
 ): Below {
   const b = makeBuilders();
   const a = engine.audio;
@@ -133,7 +135,10 @@ export function buildBelow(
   here(b.paint, KX, 1.0, KZ - 0.4).box(0.3, 0.42, 0.12, [0.25, 0.26, 0.3], [0.35, 0.36, 0.4]);
   here(b.felt, KX - 0.05, 1.42, KZ - 0.36).rotateZ(1.3).box(0.06, 0.24, 0.06, [0.4, 0.4, 0.42]);
   const kiosk = local(KX, 2.2, KZ);
+  // (it is on the same line as every other kiosk under the cloud, and does what they do)
+  const ph = phone?.(local(KX, 0, KZ), local(KX, 1.3, KZ - 0.3));
   thing('phone', 'Lift the receiver', local(KX, 1.3, KZ - 0.3), 0.5, () => {
+    if (ph) return ph.lift();
     // a dialling tone; then, because somebody left one off the hook up the hill, the station
     a.noise({ dur: 0.04, gain: 0.26, f: 2400, q: 3 });
     a.tone({ f: 350, dur: 2.2, type: 'sine', gain: 0.11, attack: 0.02, lp: 1800, at: 0.2 });
@@ -254,6 +259,7 @@ export function buildBelow(
   return {
     lamps,
     update(dt, time, gb, under) {
+      ph?.tick(dt);
       // the tube never quite settles
       const n = noise2(time * 7.3, 0.4, 77);
       const dip = n > 0.82 ? 0.25 : n > 0.74 ? 0.7 : 1;
