@@ -369,14 +369,20 @@ export class Hud {
     if (ex.hint > 0 && !this.menu && !talking) {
       const a = Math.ceil(Math.min(1, ex.hint / 0.8) * 4) / 4;
       const flying = ex.vehicle?.o.kind === 'plane';
+      // (a boat has no handbrake, and is not driven)
+      const sailing = ex.vehicle?.o.kind === 'boat';
       const lines = e.touch
         ? flying
           ? ['Lever: throttle', 'Below its notch: brakes', 'Stick: roll; back to pull up', 'Roll, then pull, to turn', 'Drag: look round']
+          : sailing
+            ? ['Stick: ahead, astern and the tiller', 'Drag: look round', 'Get out: any time']
           : ex.vehicle
             ? ['Stick: drive and steer (pull back to brake)', 'Drag: look round', 'Button: handbrake']
             : ['Stick: walk (push it far to run)', 'Drag: look', 'Tap: use']
         : flying
           ? ['W S throttle    A D roll    Space pull up    Shift push down', 'To turn: roll, then pull    Held, either goes right round', 'Hold S: brakes    H horn    V view    E get out (any time)', 'Arrow keys: a stick, for those who want one    Esc back']
+          : sailing
+            ? ['W ahead    S astern    A D the tiller', 'E get out (any time)    V view    F full screen    Esc back']
           : ex.vehicle
             ? ['W drive    S brake, then back up    A D steer    Space handbrake', 'H horn    E get out    V view    F full screen    Esc back']
             : ['W A S D move    Shift run    Space jump    E use', `F full screen    ${this.canNote ? 'N note    ' : ''}H these keys    Esc back`];
