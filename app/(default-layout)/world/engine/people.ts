@@ -37,6 +37,9 @@ class Host {
   /** the top of his head and the middle of his face, in the world (kept up to date) */
   readonly head = new Vector3();
   readonly face = new Vector3();
+  /** the rest of him, for somebody pointing at him: half way up his back, and between his knees (kept up to date) */
+  private body = new Vector3();
+  private knees = new Vector3();
   private bubble: { text: string; shown: number; clock: number; t: number; life: number } | null = null;
   private greeted = false;
   private talked = false;
@@ -44,6 +47,8 @@ class Host {
   private at = { x: 0, y: 0 };
   private count = 0;
   private lie = new Vector3();
+  private tmp = new Vector3();
+  private lookDir = new Vector3();
   /** turning into another of his looks (see turnInto): the look, and how far through (negative: not begun) */
   private turning: { look: Look; t: number; changed: boolean } | null = null;
   /** seconds until he says something about having changed */
@@ -64,6 +69,13 @@ class Host {
       label: () => (engine.exploring ? 'Talk to Will' : 'Say hello'),
       center: this.face,
       radius: 0.5,
+      // He is more than a face: pointing at any of him will do. And where he sits in something that
+      // can be used itself (the back of the truck), pointing at him is not pointing at that.
+      more: [
+        { center: this.body, radius: 0.38 },
+        { center: this.knees, radius: 0.38 },
+      ],
+      nested: true,
       anchor: this.head,
       reach: 4.2,
       marker: false,
@@ -89,9 +101,21 @@ class Host {
   }
 
   private place() {
-    this.figure.headPos(this.head);
-    this.figure.eyePos(this.face);
+    const fig = this.figure;
+    fig.headPos(this.head);
+    fig.eyePos(this.face);
     this.head.y += 0.22;
+    if (fig.jointPos('chest', this.body) && fig.jointPos('head', this.tmp)) this.body.lerp(this.tmp, 0.4);
+    else this.body.copy(this.face);
+    if (fig.jointPos('shinL', this.knees) && fig.jointPos('shinR', this.tmp)) this.knees.lerp(this.tmp, 0.5);
+    else this.knees.copy(this.body);
+  }
+
+  /** Whoever is looking is looking his way: he is somewhere in the middle of the view. */
+  private watched() {
+    const cam = this.engine.camera;
+    const to = this.tmp.copy(this.face).sub(cam.position);
+    return cam.getWorldDirection(this.lookDir).dot(to) > 0.64 * to.length();
   }
 
   /** Start a conversation: from the top the first time, more briefly after; lying beside him, about the sky. */
@@ -190,14 +214,25 @@ class Host {
     const fig = this.figure;
     this.place();
     this.turn(dt);
-    const cam = e.camera.position;
-    const dist = cam.distanceTo(this.face);
+    const ex = e.explore;
+    // Where the visitor's eyes are. On foot, and looking out from the seat of something, the camera is
+    // their eyes. Following what they drive from behind, it is nobody's, and he does not look into it:
+    // their eyes are then in their own head, at the wheel.
+    const followed = !!ex.vehicle && !ex.seat;
+    if (followed) e.people.you.eyePos(this.eye);
+    else this.eye.copy(e.camera.position);
+    const dist = this.eye.distanceTo(this.face);
     const walking = e.exploring;
     const hovered = e.hovered === this.interactables[0];
     const talking = e.talk.open;
+    // Driven about in the back of something he minds his own business: whoever is at the wheel is a
+    // metre from him all the way, and to be stared at for the length of the road was unnerving. He looks
+    // up when they turn round in their seat to look at him.
+    const aboard = !!ex.vehicle && ex.vehicle.o.object === this.spot.parent;
+    const near = aboard ? !followed && this.watched() : walking && dist < 7;
     // He looks at whoever is near, or pointing at him, or being spoken to; a starfish goes on looking at the sky.
-    const attend = this.spot.pose !== 'starfish' && (hovered || talking || !!this.bubble || (walking && dist < 7));
-    fig.gaze = attend ? this.eye.copy(cam) : null;
+    const attend = this.spot.pose !== 'starfish' && (hovered || talking || !!this.bubble || near);
+    fig.gaze = attend ? this.eye : null;
     // somebody has walked up: he says hello, once each time they step in
     if (!walking) this.greeted = false;
     else if (!this.greeted && dist < 6 && !talking && !e.resting) {

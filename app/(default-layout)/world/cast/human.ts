@@ -186,6 +186,8 @@ function hands(kit: Kit, b: Build, skin: RGB) {
     t.pop();
   }
   kit.measures.hand = 0.085 * b.paw;
+  // (how far the face of the palm stands off the middle of the hand: what it holds lies against that)
+  kit.measures.palm = thick;
 }
 
 /** Both feet, in trainers: a pale sole and toe cap, a dark upper with pale laces, a tab of colour at the

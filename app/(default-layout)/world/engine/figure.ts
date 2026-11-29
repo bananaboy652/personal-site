@@ -489,8 +489,9 @@ export class Kit {
   /** Lengths the poses go by, where they cannot be told from the joints (see Figure's `measures`). */
   readonly measures: Record<string, number> = {};
   /** Places the poses go by, in a joint's space: `eye` (in the head), `crown` (the top of the head),
-   *  `screen` and `grip` (on what is held), `pocket` (in the chest's space, the right-hand side of a front
-   *  pocket: if there is one, hands go in it when the figure stands about). */
+   *  `screen` and `grip` (on what is held: the middle of its screen, and the middle of its right-hand end,
+   *  where a palm goes), `pocket` (in the chest's space, the right-hand side of a front pocket: if there is
+   *  one, hands go in it when the figure stands about). */
   readonly points: Record<string, V3> = {};
   private index = new Map<string, number>();
 
@@ -590,9 +591,9 @@ class Rig {
       hip: ms.hip ?? ankle + shin + thigh - hipJ.y,
       upper: len(J.fore[1]), fore: len(J.hand[1]),
       waist: len(J.chest), neck: len(J.head),
-      seat: ms.seat ?? 0.09, back: ms.back ?? 0.1, knee: ms.knee ?? 0.07, hand: ms.hand ?? 0.08, palm: ms.palm ?? 0.03, reach: ms.reach ?? 1, ear: ms.ear ?? (J.ear[0] >= 0 ? 0.2 : 0),
+      seat: ms.seat ?? 0.09, back: ms.back ?? 0.1, knee: ms.knee ?? 0.07, hand: ms.hand ?? 0.08, palm: ms.palm ?? 0.02, reach: ms.reach ?? 1, ear: ms.ear ?? (J.ear[0] >= 0 ? 0.2 : 0),
       hipJ, shoulder: piv(J.arm[1]),
-      eye: pt('eye', [0, 0.14, -0.1]), crown: pt('crown', [0, 0.28, 0]), screen: pt('screen', [0, 0.02, 0]), grip: pt('grip', [0.165, -0.012, 0.08]),
+      eye: pt('eye', [0, 0.14, -0.1]), crown: pt('crown', [0, 0.28, 0]), screen: pt('screen', [0, 0.02, 0]), grip: pt('grip', [0.154, -0.004, 0.02]),
       pocket: kit.points.pocket ? pt('pocket', [0, 0, 0]) : null,
       tail: tail.slice(1).map((j) => len(j)),
     };
@@ -1245,15 +1246,16 @@ export class Figure {
     }
   }
 
-  /** Hold the console: put it at a place facing the eyes, and both hands on its grips. */
+  /** Hold the console: put it at a place facing the eyes, and a hand round each end of it. */
   private hold(o: PoseOut, x: number, y: number, z: number, amount: number) {
     const r = this.rig;
     const J = r.J;
+    const m = r.m;
     if (J.prop < 0) return;
     o.prop = amount;
     o.propP.set(x, y, z);
     // tipped so that its screen faces the eyes
-    A.copy(r.m.eye).applyQuaternion(this.wq[J.head]).add(this.wp[J.head]).sub(o.propP);
+    A.copy(m.eye).applyQuaternion(this.wq[J.head]).add(this.wp[J.head]).sub(o.propP);
     Y.set(0, A.y, A.z).normalize();
     X.set(1, 0, 0);
     Z.crossVectors(X, Y);
@@ -1263,15 +1265,20 @@ export class Figure {
     const t = this.clock;
     for (let s = 0; s < 2; s++) {
       const side = s ? 1 : -1;
-      // the wrist comes to the grip from below and behind; the hand lies along the end of the console
-      const g = r.m.grip;
-      P0.set(side * g.x, g.y, g.z).applyQuaternion(o.propQ).add(o.propP);
-      Q3.copy(o.propQ).multiply(QX90).multiply(Q1.setFromEuler(E.set(0, 0, -side * 0.2)));
-      this.reach(o, J.arm[s], J.fore[s], J.hand[s], P0, P1.set(side * 0.9, -0.7, 0.5), false, Q3);
-      // fingers round the back of it, the thumb on top, working
+      // An end of it in each hand, the way such a thing is held: the palm against the end, the heel of the
+      // hand on the holder's side of it and the knuckles behind it, so that the fingers go round its back
+      // and the thumb lies across its face. (The hand runs up through the end at a slant, which is about
+      // the line its forearm comes up on: the wrist is hardly bent. Wrists a little wider than knuckles.)
+      Q3.copy(o.propQ).multiply(Q1.setFromEuler(E.set(0.95, 0, -side * 0.2)));
+      // the wrist: half a hand back down that line from the middle of the end, the palm's own thickness out from it
+      const g = m.grip;
+      P0.set(side * (g.x + m.palm), g.y, g.z).applyQuaternion(o.propQ).add(o.propP).add(A.set(0, m.hand * 0.5, 0).applyQuaternion(Q3));
+      // (elbows down by its sides, not out like wings)
+      this.reach(o, J.arm[s], J.fore[s], J.hand[s], P0, P1.set(side * 0.3, -1, 0.4), false, Q3);
+      // fingers bent round the back of it; the thumb over its face on the stick, working
       const press = 0.5 + 0.5 * Math.sin(t * (s ? 5.3 : 3.9) + s * 2) * Math.sin(t * 1.3 + s);
-      this.eul(o, J.fing[s], 0, 0, -side * 1.15);
-      this.eul(o, J.thumb[s], 0.15 * press, 0, -side * (0.95 + 0.25 * press));
+      this.eul(o, J.fing[s], 0, 0, -side * 1.3);
+      this.eul(o, J.thumb[s], 0, side * (0.65 - 0.12 * press), -side * (0.9 + 0.1 * press));
     }
   }
 

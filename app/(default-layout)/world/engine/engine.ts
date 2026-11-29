@@ -58,6 +58,14 @@ export interface Interactable {
   /** A ball in the world... */
   center?: Vector3;
   radius?: number;
+  /** ...and more balls that are part of the same thing, for something that is not the shape of one
+   *  (somebody sitting down is a face, a chest and a pair of knees): the pointer is on it if it is on
+   *  any of them. */
+  more?: { center: Vector3; radius: number }[];
+  /** Somebody, or something small, that may be in or on a bigger thing which can itself be used: a
+   *  passenger in the back of a truck, a bather in a pool. When the pointer is on one of these, the
+   *  bigger thing round it is passed over (see Engine.pick): it has the rest of itself to be pointed at. */
+  nested?: boolean;
   /** ...or a direction in the sky and an angular radius in radians. */
   dir?: Vector3;
   angle?: number;
@@ -354,6 +362,8 @@ export class Engine {
   private observer: ResizeObserver;
   private ray = new Vector3();
   private tmp = new Vector3();
+  /** which ball of a thing the pointer was last found to be best on (see pointedAt) */
+  private ball = { center: this.tmp, radius: 0, t: 0 };
   private disposed = false;
   private pointing = false;
 
@@ -624,32 +634,80 @@ export class Engine {
     if (!level || (this.pointer.ui && !walking) || this.hud.menu || this.scope.on || this.carry) return null;
     const cam = this.camera;
     const dir = walking ? cam.getWorldDirection(this.ray) : this.ray.set(this.pointer.nx, this.pointer.ny, 0.5).unproject(cam).sub(cam.position).normalize();
+    const own = level.interactables;
+    const others = this.people.interactables;
+    const count = own.length + others.length;
+    // Somebody sat in something bigger (the back of a truck, a pool) is a small thing INSIDE a big one, and
+    // by the rule below would never be picked: wherever the pointer is on them, it is nearer the big
+    // thing's middle for its size. So first: is the pointer on one of those (Interactable.nested)? If it
+    // is, the bigger thing they are inside of is passed over. And if it is squarely on them (their balls
+    // are a good deal bigger than they are), so is anything that lies beyond them: the cab of the truck,
+    // seen past somebody in the back of it. They are in front of it.
+    let inner: Vector3 | null = null;
+    let innerR = 0;
+    let innerT = 0;
+    let innerScore = 1;
+    for (let i = 0; i < count; i++) {
+      const it = i < own.length ? own[i] : others[i - own.length];
+      if (!it.nested || isHidden(it) || (walking ? it.frameOnly : it.walkOnly)) continue;
+      const score = this.pointedAt(it, dir, walking);
+      if (score <= innerScore) {
+        innerScore = score;
+        inner = this.ball.center;
+        innerR = this.ball.radius;
+        innerT = this.ball.t;
+      }
+    }
     // Of everything the pointer is over, take the one whose middle it is
     // nearest to (measured against that thing's own size), so a small thing
     // beside a big one can still be picked. Things in the sky come last.
     let best: Interactable | null = null;
     let bestScore = 1;
-    const own = level.interactables;
-    const others = this.people.interactables;
-    for (let i = 0; i < own.length + others.length; i++) {
+    for (let i = 0; i < count; i++) {
       const it = i < own.length ? own[i] : others[i - own.length];
       if (isHidden(it) || (walking ? it.frameOnly : it.walkOnly)) continue;
       if (it.center && it.radius) {
-        const oc = this.tmp.copy(it.center).sub(cam.position);
-        const t = oc.dot(dir);
-        if (t <= 0) continue;
-        // on foot you have to be somewhere near a thing to use it
-        if (walking && oc.length() > (it.reach ?? 5 + it.radius * 2)) continue;
-        const d2 = oc.lengthSq() - t * t;
-        // small far things are given a little help: never smaller than about 1.3 degrees
-        const r = Math.max(it.radius, t * 0.023);
-        const score = d2 / (r * r);
+        if (inner && !it.nested) {
+          if (it.radius > innerR && it.center.distanceToSquared(inner) < it.radius * it.radius) continue;
+          if (innerScore < 0.3 && this.tmp.copy(it.center).sub(cam.position).dot(dir) > innerT) continue;
+        }
+        const score = this.pointedAt(it, dir, walking);
         if (score <= bestScore) {
           best = it;
           bestScore = score;
         }
       } else if (it.dir && it.angle && !best) {
         if (dir.dot(it.dir) >= Math.cos(it.angle)) best = it;
+      }
+    }
+    return best;
+  }
+
+  /** How squarely the pointer is on a thing that is a ball (or several): 0 at its middle, 1 at its edge,
+   *  more than 1 off it; Infinity if it is behind, or too far off to be used. Measured against the size of
+   *  whichever of its balls the pointer is best on, and that ball is left in `ball`, with how far off
+   *  along the pointer's line it is. */
+  private pointedAt(it: Interactable, dir: Vector3, walking: boolean): number {
+    const cam = this.camera.position;
+    if (!it.center || !it.radius) return Infinity;
+    // on foot you have to be somewhere near a thing to use it
+    if (walking && it.center.distanceTo(cam) > (it.reach ?? 5 + it.radius * 2)) return Infinity;
+    let best = Infinity;
+    const more = it.more;
+    for (let k = -1; k < (more ? more.length : 0); k++) {
+      const center = more && k >= 0 ? more[k].center : it.center;
+      const radius = more && k >= 0 ? more[k].radius : it.radius;
+      const oc = this.tmp.copy(center).sub(cam);
+      const t = oc.dot(dir);
+      if (t <= 0) continue;
+      // small far things are given a little help: never smaller than about 1.3 degrees
+      const r = Math.max(radius, t * 0.023);
+      const score = (oc.lengthSq() - t * t) / (r * r);
+      if (score < best) {
+        best = score;
+        this.ball.center = center;
+        this.ball.radius = radius;
+        this.ball.t = t;
       }
     }
     return best;

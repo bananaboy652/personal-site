@@ -264,6 +264,8 @@ export function hands(kit: Kit, b: Build, st: PawStyle) {
     t.pop();
   }
   kit.measures.hand = 0.085 * k;
+  // (how far the face of the palm stands off the middle of the hand: what it holds lies against that)
+  kit.measures.palm = 0.04 * k * 0.55;
 }
 
 /** Both feet: big paws with three toes, claws, and beans on the soles. A foot runs forward (-Z) from
@@ -493,7 +495,8 @@ export function handheld(kit: Kit, body: RGB, accent: RGB) {
     }
   }
   kit.points.screen = [0, y, 0];
-  kit.points.grip = [W / 2 + 0.012, -0.012, 0.078];
+  // (the middle of its right-hand end, a little toward the holder: where a palm goes)
+  kit.points.grip = [W / 2 + 0.004, -0.004, 0.02];
 }
 
 /** Something simple and alive for the console's screen: a little runner under a night sky. */
