@@ -320,7 +320,7 @@ export class Pickup {
       object: this.group,
       kind: 'car',
       make: 'pickup',
-      label: 'Drive the pickup',
+      label: 'Drive',
       half: [0.95, 2.45],
       axles: AXLES,
       track: TRACK,

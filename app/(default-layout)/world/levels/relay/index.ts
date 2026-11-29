@@ -1712,7 +1712,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     // the station's aeroplane, at the top of the strip with its nose down it. (It is behind the brow
     // of the yard, where the page's view cannot see it; it is not drawn at all until somebody steps in.)
     // (It may be flown as far as the tower on its crag, which is a long way: the chain of relays is the way there.)
-    this.plane = new Plane(e, { parent: this.root, gear: 'wheels', at: PLANE_AT, heading: PLANE_HEADING, body: '#e4dfd0', trim: '#b3271e', label: 'Fly the plane', range: 6400 });
+    this.plane = new Plane(e, { parent: this.root, gear: 'wheels', at: PLANE_AT, heading: PLANE_HEADING, body: '#e4dfd0', trim: '#b3271e', label: 'Pilot', range: 6400 });
     this.plane.o.object.visible = false;
 
     // ladders: up the inside of the mast, and up the back of the hut
@@ -1748,7 +1748,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       object: this.buggyHome,
       kind: 'car',
       make: 'buggy',
-      label: 'Drive the buggy',
+      label: 'Drive',
       half: [0.72, 1.2],
       maxSpeed: 15,
       reverse: 5,

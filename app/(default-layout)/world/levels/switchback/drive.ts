@@ -45,7 +45,7 @@ export class Drive {
       object: carrier,
       kind: 'car',
       make: 'kei',
-      label: 'Drive the truck',
+      label: 'Drive',
       half: [0.74, 1.72],
       axles: [1.12, 1.08],
       track: 0.63,

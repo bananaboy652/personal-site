@@ -228,7 +228,7 @@ export class Dock {
     // (her middle is two and a half metres off the raft's edge: near enough to step out onto it)
     const px = raft.x + raft.hw + 2.55;
     const pz = raft.z - 0.5;
-    this.plane = new Plane(k.engine, { parent: k.root, gear: 'floats', at: [px, SEA, pz], heading: HEADING, body: '#e9dfc6', trim: '#cf5a2e', label: 'Fly the floatplane', range: 3200 });
+    this.plane = new Plane(k.engine, { parent: k.root, gear: 'floats', at: [px, SEA, pz], heading: HEADING, body: '#e9dfc6', trim: '#cf5a2e', label: 'Pilot', range: 3200 });
     // her lines, from the cleats to her near float (taken in when she is away)
     const rope = new Builder();
     for (const dz of [-2, 1.6]) {

@@ -333,7 +333,7 @@ export class Afield {
     this.sock.frustumCulled = false;
     this.sock.position.set(field.sock.x, field.sock.y - 0.3, field.sock.z);
     root.add(this.sock);
-    this.plane = new Plane(engine, { parent: root, gear: 'skis', at: [field.plane.x, field.plane.y, field.plane.z], heading: field.heading, body: '#e0642f', trim: '#f4ead8', label: 'Fly the ski plane' });
+    this.plane = new Plane(engine, { parent: root, gear: 'skis', at: [field.plane.x, field.plane.y, field.plane.z], heading: field.heading, body: '#e0642f', trim: '#f4ead8', label: 'Pilot' });
     for (let i = 0; i < LANTERNS; i++) this.lanterns.push({ id: glows.add(0, FLOOR - 80, 0, 0.8, [0, 0, 0]), x: 0, y: 0, z: 0, vy: 0, seed: c.rand(), t: -1 });
 
     // The other lights on the road: from the bend they could be anybody's. Met
