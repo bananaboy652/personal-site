@@ -47,7 +47,7 @@ export class Frame {
   }
 }
 
-export const MATS = ['wood', 'conc', 'snow', 'road', 'panel', 'mark', 'lacquer', 'cloth', 'house', 'paper', 'panes', 'shutter', 'glow', 'glass', 'text', 'vend'] as const;
+export const MATS = ['wood', 'boards', 'under', 'conc', 'snow', 'road', 'panel', 'mark', 'lacquer', 'cloth', 'house', 'paper', 'panes', 'shutter', 'glow', 'glass', 'text', 'vend'] as const;
 export type MatName = (typeof MATS)[number];
 export type Mats = Record<MatName, ShaderMaterial>;
 
@@ -56,14 +56,17 @@ export type Mats = Record<MatName, ShaderMaterial>;
  *  do not flicker against what they lie on. */
 export function makeMats(shared: Uniforms, tex: Textures, local: LocalTextures): Mats {
   const lit = (map: Textures['white'], o: Partial<Parameters<typeof psxMaterial>[1]> = {}) => psxMaterial(shared, { map, vertexColors: true, baked: true, ...o });
-  const laid = (m: ShaderMaterial, units: number) => {
+  const laid = (m: ShaderMaterial, units: number, factor = -1) => {
     m.polygonOffset = true;
-    m.polygonOffsetFactor = -1;
+    m.polygonOffsetFactor = factor;
     m.polygonOffsetUnits = units;
     return m;
   };
   return {
     wood: lit(tex.wood, { twoSided: true }),
+    // (boards laid on something: a floor on its slab. And boards that lie under something: a roof's, under its snow.)
+    boards: laid(lit(tex.wood, { twoSided: true }), -6),
+    under: laid(lit(tex.wood, { twoSided: true }), 6, 1),
     conc: lit(local.concrete, { texFade: [140, 420] }),
     snow: lit(local.snow, { texFade: [60, 240] }),
     road: laid(lit(local.snow, { texFade: [80, 300] }), -6),

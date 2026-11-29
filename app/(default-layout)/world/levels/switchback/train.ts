@@ -59,7 +59,7 @@ const GREEN_A: RGB = [0.18, 0.44, 0.34];
 const GREEN_B: RGB = [0.26, 0.6, 0.45];
 const CARPET: RGB = [0.22, 0.4, 0.33];
 const SNOW: RGB = [1.02, 1.07, 1.18];
-const LAMP: RGB = [0.6, 0.44, 0.26];
+const LAMP: RGB = [0.82, 0.6, 0.35];
 
 type Holes = [number, number, number, number][];
 const win = (a: number, b: number, y0 = SILL, y1 = HEAD): [number, number, number, number] => [a, b, y0, y1];
@@ -98,7 +98,7 @@ const ACROSS: { x: number; z0: number; z1: number; doors: [number, number][]; sc
 /** What stands in a walker's way inside: [x0, x1, z0, z1]. Groups of seats, the bed, a counter. */
 const BLOCKS: [number, number, number, number][] = [
   // the lounge: armchairs down the left under the windows, two more and a table on the right, a bookcase
-  [CARS[0].x0 + 3.3, CARS[0].x0 + 12.6, -IW, -0.5],
+  [CARS[0].x0 + 3.2, CARS[0].x0 + 13.7, -IW, -0.5],
   [CARS[0].x0 + 4.6, CARS[0].x0 + 8.6, 0.55, IW],
   [CARS[0].x0 + 13.6, CARS[0].x0 + 15.2, 0.75, IW],
   // the dining car: the tables on the left, the tables on the right (one bay short, where the passage turns)
@@ -122,8 +122,8 @@ export const SPOTS = {
   bunkFeet: [1, 0] as [number, number],
   /** seats: where, the way they look (dx, dz), and how far up */
   seats: [
-    { at: [CARS[0].x0 + 4.4, FY + 0.42, -0.86] as V, look: [0.35, -1] as [number, number], pitch: 2 },
-    { at: [CARS[0].x0 + 9.4, FY + 0.42, -0.86] as V, look: [0.35, -1] as [number, number], pitch: 2 },
+    { at: [CARS[0].x0 + 7.5, FY + 0.42, -0.86] as V, look: [0.08, -1] as [number, number], pitch: 3 },
+    { at: [CARS[0].x0 + 9.4, FY + 0.42, -0.86] as V, look: [0.08, -1] as [number, number], pitch: 3 },
     { at: [BAYS[2] - 0.62, FY + 0.42, -1.0] as V, look: [0.8, -0.7] as [number, number], pitch: 0 },
   ],
   headlamp: [0.12, 2.72, 0] as V,
@@ -198,8 +198,15 @@ export function buildTrain(k: Batch) {
     wall((b) => at(b, c.x1 - 0.05, 0, 0).rotateY(Math.PI / 2), -IW, IW, 1.0, CY, 0.1, i === 2 ? [] : way, outF, innF);
     // floor (carpet, or boards in the dining car), ceiling, the roof and what it runs on
     const floor = i === 1 ? k.on('wood') : k.on('cloth');
-    at(floor).quad([c.xa, FY, IW], [c.x1, FY, IW], [c.x1, FY, -IW], [c.xa, FY, -IW], [0, 0, (c.x1 - c.xa) / (i === 1 ? 1.2 : 0.5), i === 1 ? 2 : 5.4], i === 1 ? [1.0, 0.8, 0.62] : CARPET);
-    at(k.on('panel')).quad([c.xa, CY, -IW], [c.x1, CY, -IW], [c.x1, CY, IW], [c.xa, CY, IW], [0, 0, 8, 1], CREAM);
+    // (in strips, so that each lamp's light has corners to fall on)
+    const strips = Math.round((c.x1 - c.xa) / 1.3);
+    for (let n = 0; n < strips; n++) {
+      const [xa, xb] = [c.xa + ((c.x1 - c.xa) * n) / strips, c.xa + ((c.x1 - c.xa) * (n + 1)) / strips];
+      for (const [za, zb] of [[-IW, 0], [0, IW]]) {
+        at(floor).quad([xa, FY, zb], [xb, FY, zb], [xb, FY, za], [xa, FY, za], i === 1 ? [xa / 1.2, za, xb / 1.2, zb] : [xa * 2, za * 2, xb * 2, zb * 2], i === 1 ? [1.0, 0.8, 0.62] : CARPET);
+        at(k.on('panel')).quad([xa, CY, za], [xb, CY, za], [xb, CY, zb], [xa, CY, zb], [xa / 2, za / 2, xb / 2, zb / 2], CREAM);
+      }
+    }
     for (let x = c.xa + 1.2; x < c.x1; x += 2.45) at(k.on('lacquer'), x, CY - 0.07, 0).box(0.08, 0.07, IW * 2, WOOD_A);
     roofOver(k, c.x0, c.x1);
     underframe(k, c.x0, c.x1);
@@ -349,8 +356,9 @@ export function furnishTrain(k: Batch) {
   /* ---- car 1: the lounge ---- */
   {
     const x0 = CARS[0].x0;
-    for (const u of [4.4, 6.9, 9.4, 11.9]) chair(x0 + u, -0.86, Math.PI - 0.3);
-    for (const u of [5.65, 10.65]) {
+    // (each armchair at the middle of a window, turned to it)
+    for (const u of [3.7, 7.5, 9.4, 13.2]) chair(x0 + u, -0.86, Math.PI - 0.12);
+    for (const u of [5.6, 11.3]) {
       at(lac, x0 + u, FY, -1.0).prism(0.05, 0.05, 0.5, 6, { color: WOOD_A });
       at(lac, x0 + u, FY + 0.5, -1.0).prism(0.27, 0.27, 0.035, 10, { color: WOOD_B, capTop: true });
       tableLamp(x0 + u, FY + 0.535, -1.06);

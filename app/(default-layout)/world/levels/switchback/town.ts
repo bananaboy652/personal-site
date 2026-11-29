@@ -257,9 +257,11 @@ export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
     snow.reset().translate(x, top + 0.07, z).rotateY(yaw);
     snow.quad([-ex, drop, ez], [ex, drop, ez], [ex, rise, 0], [-ex, rise, 0], [0, 0, w / 4, 1], eave, eave, SNOW, SNOW);
     snow.quad([ex, drop, -ez], [-ex, drop, -ez], [-ex, rise, 0], [ex, rise, 0], [0, 0, w / 4, 1], eave, eave, SNOW, SNOW);
+    // (the boards under it: drawn a hair further off than they are, so that from far off the snow always lies on them)
+    const under = k.on('under').reset().translate(x, top, z).rotateY(yaw);
+    under.quad([-ex, drop, ez], [ex, drop, ez], [ex, rise, 0], [-ex, rise, 0], [0, 0, w / 2, 2], [1.0, 0.8, 0.66]);
+    under.quad([ex, drop, -ez], [-ex, drop, -ez], [-ex, rise, 0], [ex, rise, 0], [0, 0, w / 2, 2], [1.0, 0.8, 0.66]);
     wood.reset().translate(x, top, z).rotateY(yaw);
-    wood.quad([-ex, drop, ez], [ex, drop, ez], [ex, rise, 0], [-ex, rise, 0], [0, 0, w / 2, 2], TIMBER);
-    wood.quad([ex, drop, -ez], [-ex, drop, -ez], [-ex, rise, 0], [ex, rise, 0], [0, 0, w / 2, 2], TIMBER);
     wood.tri([w / 2, 0, d / 2], [w / 2, 0, -d / 2], [w / 2, rise, 0], [0, 0], [1, 0], [0.5, 1], TIMBER);
     wood.tri([-w / 2, 0, -d / 2], [-w / 2, 0, d / 2], [-w / 2, rise, 0], [0, 0], [1, 0], [0.5, 1], TIMBER);
   };
@@ -275,7 +277,7 @@ export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
       const [ix, iz, ox, oz] = [w / 2, d / 2, w / 2 + 0.8, d / 2 + 0.8];
       const ring: [number, number, number, number][] = [[-1, 1, 1, 1], [1, 1, 1, -1], [1, -1, -1, -1], [-1, -1, -1, 1]];
       for (const [ax, az, bx, bz] of ring) {
-        for (const [bd, lift, c] of [[wood, 0, TIMBER], [snow, 0.06, SNOW]] as const) {
+        for (const [bd, lift, c] of [[k.on('under'), 0, [1.0, 0.8, 0.66] as RGB], [snow, 0.06, SNOW]] as [Builder, number, RGB][]) {
           bd.reset().translate(x, ym + lift, z).rotateY(yaw);
           bd.quad([ax * ox, -0.32, az * oz], [bx * ox, -0.32, bz * oz], [bx * ix, 0.12, bz * iz], [ax * ix, 0.12, az * iz], [0, 0, 2, 0.4], c);
         }

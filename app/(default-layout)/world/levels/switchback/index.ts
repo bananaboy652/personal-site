@@ -1598,7 +1598,10 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     tr.ids.forEach((id, i) => {
       const [x, z] = at(tr.t - i * 10.5, TRACK_N);
       this.glows.setPos(id, x, FLOOR + 5, z);
-      const b = lit * (i === 0 ? 1.5 : 1 + tr.flash * 1.5);
+      // (They are what its windows look like from the bend. Stood beside it, or in it, its windows are
+      // there to be seen, and these would only be a haze in the air: they go out as the eye comes near.)
+      const cam = this.engine.camera.position;
+      const b = lit * (i === 0 ? 1.5 : 1 + tr.flash * 1.5) * smooth(60, 170, Math.hypot(cam.x - x, cam.z - z, cam.y - FLOOR - 5));
       if (i === 0) this.glows.setColor(id, 1.3 * b, 1.25 * b, 1.1 * b);
       else this.glows.setColor(id, 1.15 * b, 0.82 * b, 0.42 * b);
     });

@@ -29,12 +29,15 @@ import { Builder } from '../../engine/builder';
 import { Detail } from '../../engine/detail';
 import type { Interactable } from '../../engine/engine';
 import { GlowBatch } from '../../engine/fx';
+import { EMBER, type Hud } from '../../engine/hud';
 import { FarTower } from '../../engine/kit';
 import { type RGB, TAU, clamp, hash2, ridged, rng, smooth } from '../../engine/math';
 import type { Player, Vehicle } from '../../engine/player';
 import { psxMaterial } from '../../engine/shaders';
+import { store } from '../../engine/store';
 import type { Surface } from '../../engine/surface';
 import type { Ctx } from './afield';
+import { type Arcade, TOYS, arcadeFrame, buildArcade } from './arcade';
 import { Batch, Frame, type Mats, type V, dim, lantern, makeMats, person, wall } from './make';
 import { HALL, PLAT, type Station, buildPlatform, buildStation, buildTrack, furnishStation, lineFrame } from './station';
 import { D, FLOOR, N, TRACK_N, nOf, tOf } from './terrain';
@@ -127,6 +130,11 @@ export class Rail {
     seats: SPOTS.seats.map(() => new Vector3()),
   };
   private smoke = 0;
+  /** the covered lane off Main Street (arcade.ts): there once somebody has been near; and what a capsule has just held */
+  private arcade: Arcade | null = null;
+  private prize: { name: string; have: number; t: number } | null = null;
+  private crankAt = new Vector3();
+  private cabinets = [new Vector3(), new Vector3(), new Vector3()];
 
   constructor(private c: Ctx, kit: Kit) {
     const { engine, root, tex, local } = c;
@@ -165,6 +173,32 @@ export class Rail {
         for (const l of furnishStation(k)) this.lamp(l);
         return k.finish(root, c.ground);
       },
+    });
+
+    // ...and the covered lane off Main Street
+    const AF = arcadeFrame(c.floor);
+    const am = AF.pt(0, 2, 10);
+    this.detail.add({
+      at: [am.x, am.y, am.z],
+      within: 95,
+      build: () => {
+        const k = new Batch(this.mats);
+        k.lights.push(...base.lights.filter((l) => Math.hypot(l.pos[0] - am.x, l.pos[2] - am.z) < 40));
+        const arc = (this.arcade = buildArcade(k, AF, shared, tex));
+        for (const l of arc.lamps) this.lamp(l);
+        const out = k.finish(root, c.ground);
+        for (const s of arc.screens) {
+          root.add(s.mesh);
+          out.push(s.mesh);
+        }
+        return out;
+      },
+    });
+    const cr = AF.pt(1.79, 0.95, 13.13);
+    this.crankAt.set(cr.x, cr.y, cr.z);
+    this.cabinets.forEach((v, i) => {
+      const p = AF.pt(1.6, 1.4, 8 + i * 1.1);
+      v.set(p.x, p.y, p.z);
     });
 
     /* ---- the train ---- */
@@ -318,6 +352,24 @@ export class Rail {
       },
       { id: 'bunk', label: 'Sleep', center: this.pos.bunk, radius: 0.6, reach: 3.2, ...walk, hidden: () => e.down || !!this.nap || this.mode === 'leaving', onClick: () => this.sleep() },
     );
+    // the game corner: the capsule machines, and the three cabinets showing off
+    this.interactables.push({ id: 'capsules', label: 'Turn the crank', center: this.crankAt, radius: 0.75, reach: 3.2, ...walk, hidden: () => !this.arcade || !!this.prize, onClick: () => this.crank() });
+    const TUNES = [[0, 4, 7, 12, 7, 12, 16], [12, 10, 7, 3, 7, 10, 12], [0, 7, 5, 12, 10, 17, 19]];
+    this.cabinets.forEach((v, i) => {
+      this.interactables.push({
+        id: `cabinet-${i}`,
+        label: 'Watch the screen',
+        center: v,
+        radius: 0.45,
+        reach: 3,
+        ...walk,
+        hidden: () => !this.arcade,
+        onClick: () => {
+          TUNES[i].forEach((n, q) => a.tone({ f: a.hz(n, 1), dur: 0.09, type: 'square', gain: 0.03, at: q * 0.1, lp: 2400 }));
+          say([['"INSERT COIN"', 'You have a truck, and no coins'], ['"HI SCORE  WIL  999990"'], ['"PRESS START"', 'It is only showing off']][i], 4);
+        },
+      });
+    });
     this.pos.cords.forEach((v, i) => {
       this.interactables.push({ id: `cord-${i}`, label: 'Ring for departure', center: v, radius: 0.34, reach: 3, ...walk, hidden: () => !this.parked || !this.aboard, onClick: () => this.depart() });
     });
@@ -338,6 +390,29 @@ export class Rail {
         },
       });
     });
+  }
+
+  /** A crank is turned: a capsule drops, with one of the dozen toys in it. What has been had is kept. */
+  private crank() {
+    const c = this.c;
+    const a = c.engine.audio;
+    const have = store.notes('switchback').filter((s) => s.startsWith('toy:')).map((s) => s.slice(4));
+    const lacking = TOYS.filter((t) => !have.includes(t));
+    // (more often than not it is one they have not got)
+    const from = lacking.length && c.rand() < 0.8 ? lacking : TOYS;
+    const name = from[Math.floor(c.rand() * from.length) % from.length];
+    store.note('switchback', `toy:${name}`);
+    this.prize = { name, have: new Set([...have, name]).size, t: -0.95 };
+    for (let i = 0; i < 4; i++) a.noise({ dur: 0.03, gain: 0.09, f: 1700 - i * 120, q: 3, at: i * 0.14 });
+    a.noise({ dur: 0.09, gain: 0.16, type: 'lowpass', f: 360, at: 0.78 });
+    a.tone({ f: [240, 150], dur: 0.12, type: 'triangle', gain: 0.08, at: 0.8 });
+    [0, 7, 12].forEach((n, q) => a.chime(n, { at: 1.0 + q * 0.1, gain: 0.07, decay: 2 }));
+  }
+
+  /** What is written on the frame: the toy a capsule has just held, and how many of the dozen are had. */
+  hud(hud: Hud) {
+    const p = this.prize;
+    if (p && p.t > 0) hud.shout(p.name, { words: `${p.have} / ${TOYS.length}`, color: EMBER, kick: p.t < 0.14 });
   }
 
   /** The cord is pulled (or somebody has gone to bed): the doors shut, and it goes. */
@@ -494,6 +569,21 @@ export class Rail {
       }
     }
 
+    // the game corner's three screens, each showing off in its own way: bars of colour going round, a
+    // field of sparks, a slow pulse; and the capsule's toy, held up for a moment
+    this.arcade?.screens.forEach((s, i) => {
+      const u = s.mat.uniforms.uTint.value as Vector3;
+      if (i === 0) u.set(0.6 + 0.6 * Math.sin(time * 2.1), 0.6 + 0.6 * Math.sin(time * 2.1 + 2.1), 0.6 + 0.6 * Math.sin(time * 2.1 + 4.2));
+      else if (i === 1) {
+        const k = hash2(Math.floor(time * 9), 7, 3) > 0.45 ? 1.3 : 0.25;
+        u.set(1.2 * k, 0.9 * k, 0.3 * k);
+      } else {
+        const k = 0.45 + 0.4 * Math.sin(time * 1.3) + (Math.floor(time * 2) % 5 === 0 ? 0.7 : 0);
+        u.set(0.4 * k, 0.9 * k, 1.3 * k);
+      }
+    });
+    if (this.prize && (this.prize.t += dt) > 3.6) this.prize = null;
+
     /* ---- the train in the valley: along the line, and at the platform ---- */
     if (!away) {
       const on = line.t <= 1500;
@@ -590,7 +680,12 @@ export class Rail {
     // snow going past the glass
     st.streakMat.uniforms.uAlpha.value = 0.55 * smooth(3, 16, this.v);
     st.streaks.position.x = 40 - ((s * 1.15) % 40);
-    st.glitter.forEach((m, i) => (m.visible = Math.floor(time * 5 + i * 0.5) % 2 === 0));
+    // (the moon's path on the water runs from whoever is looking toward the moon: it goes where the eye goes)
+    const [gx, gz] = this.S.local(e.camera.position.x, e.camera.position.z);
+    st.glitter.forEach((m, i) => {
+      m.position.set(gx, 0, gz);
+      m.visible = Math.floor(time * 5 + i * 0.5) % 2 === 0;
+    });
     st.tower.update(dt, time);
     // where whoever is aboard is along the line: in the tunnel the sound closes in
     const [lx] = this.within(e.player);
@@ -730,17 +825,25 @@ export class Rail {
     // (which way the moon is from there, in the stretch's own frame)
     const [mx, mz] = S.local(S.x + Math.sin(0.445) * 100, S.z - Math.cos(0.445) * 100);
     const [ux, uz] = [mx / Math.hypot(mx, mz), mz / Math.hypot(mx, mz)];
+    // The moon's path: flecks of light lying on the water under it, drawn out long toward the horizon
+    // (seen from a carriage window a fleck half a kilometre off has to be a hundred metres long to be a
+    // dot at all), and a hair nearer than they lie, so that the water never comes through them.
+    const lit = psxMaterial(shared, { map: tex.white, lit: false, vertexColors: true });
+    lit.polygonOffset = true;
+    lit.polygonOffsetFactor = -2;
+    lit.polygonOffsetUnits = -12;
     const glitter = [0, 1].map((n) => {
       const b = new Builder();
-      for (let i = 0; i < 70; i++) {
-        const d = 26 * 1.085 ** i;
-        const side = (hash2(i, n, 5) - 0.5) * (5 + d * 0.07);
-        const [w, l] = [0.5 + d * 0.012, 0.16 + d * 0.004];
-        const v = (0.75 - i * 0.006) * (0.5 + 0.5 * hash2(i, n, 9));
+      for (let i = 0; i < 52; i++) {
+        const d = 24 * 1.108 ** i;
+        const side = (hash2(i, n, 5) - 0.5) * (2.5 + d * 0.03);
+        // (never so long that one of them reaches back under the train)
+        const [w, l] = [(0.25 + d * 0.004) * (0.5 + hash2(i, n, 7)), Math.min(d * 0.3, Math.max(0.3, d * d * 0.00045))];
+        const v = (0.9 - i * 0.006) * (0.45 + 0.55 * hash2(i, n, 9));
         b.reset().translate(ux * d - uz * side, WATER + 0.05, uz * d + ux * side).rotateY(Math.atan2(ux, uz));
-        b.quad([-w, 0, l], [w, 0, l], [w, 0, -l], [-w, 0, -l], [0, 0, 1, 1], [0.62 * v, 0.7 * v, 0.9 * v]);
+        b.quad([-w, 0, l], [w, 0, l], [w, 0, -l], [-w, 0, -l], [0, 0, 1, 1], [0.5 * v, 0.57 * v, 0.74 * v]);
       }
-      return hang(b, this.mats.glow, group);
+      return hang(b, lit, group, 2);
     });
     const ranges = new Builder();
     for (let j = 0; j < 80; j++) {

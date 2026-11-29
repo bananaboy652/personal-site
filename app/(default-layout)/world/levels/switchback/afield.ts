@@ -914,6 +914,7 @@ export class Afield {
   }
 
   hud(hud: Hud) {
+    this.rail.hud(hud);
     const e = this.c.engine;
     this.passage.hud(hud);
     if (!e.exploring || hud.menu || e.inScope) return;

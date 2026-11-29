@@ -109,7 +109,7 @@ export function buildPlatform(k: Batch, F: Frame, solid: boolean): P3[] {
     F.at(k.on('wood')).translate(x, top + 3.12, (frontZ + backZ) / 2).box(0.14, 0.2, backZ - frontZ - 0.2, POST);
     for (const s of [-1, 1]) F.at(k.on('wood')).translate(x, top + 2.42, 5.6 + s * 0.09).rotateX(s * 0.82).box(0.1, 1.05, 0.1, POST);
   }
-  for (const [bd, lift, c] of [[k.on('wood'), 0, BOARD], [k.on('snow'), 0.1, SNOW]] as const) {
+  for (const [bd, lift, c] of [[k.on('under'), 0, BOARD], [k.on('snow'), 0.1, SNOW]] as const) {
     F.at(bd).quad([ca, ridgeY + lift, ridgeZ], [cb, ridgeY + lift, ridgeZ], [cb, frontY + lift, frontZ], [ca, frontY + lift, frontZ], [0, 0, (cb - ca) / 2, 2], c);
     F.at(bd).quad([ca, backY + lift, backZ], [cb, backY + lift, backZ], [cb, ridgeY + lift, ridgeZ], [ca, ridgeY + lift, ridgeZ], [0, 0, (cb - ca) / 2, 2], c);
   }
@@ -347,12 +347,13 @@ export function buildStation(kit: Kit, k: Batch, yard: P3[]): Station {
     }
   }
   // the floor, the ceiling, and a band of plaster under the eaves outside
-  F.at(k.on('wood')).quad([x0, top + 0.012, z1], [x1, top + 0.012, z1], [x1, top + 0.012, z0], [x0, top + 0.012, z0], [0, 0, 11, 3], [1.0, 0.84, 0.7]);
+  // (the floor is laid in strips, so that the lamp's light and the stove's have corners to fall on)
+  for (let x = x0; x < x1 - 0.01; x += 2.2) for (let z = z0; z < z1 - 0.01; z += 1.45) F.at(k.on('boards')).quad([x, top + 0.012, z + 1.45], [x + 2.2, top + 0.012, z + 1.45], [x + 2.2, top + 0.012, z], [x, top + 0.012, z], [x / 2, z / 2, (x + 2.2) / 2, (z + 1.45) / 2], [1.0, 0.84, 0.7]);
   F.at(k.on('wood')).quad([x0, eave, z0], [x1, eave, z0], [x1, eave, z1], [x0, eave, z1], [0, 0, 11, 3], [0.9, 0.75, 0.62]);
-  for (const zz of [z1 + 0.105, z0 - 0.105]) F.at(k.on('panel')).translate((x0 + x1) / 2, eave - 0.62, zz).box(x1 - x0 + 0.2, 0.62, 0.012, PLASTER);
+  for (const zz of [z1 + 0.105, z0 - 0.105]) F.at(k.on('mark')).translate((x0 + x1) / 2, eave - 0.62, zz).box(x1 - x0 + 0.2, 0.62, 0.012, PLASTER);
   // the office: its windows on the forecourt are dark until the parcel it is waiting for has come
   {
-    const [a, b, zz] = [HALL.wall + 0.7, x1 - 0.5, z1 + 0.115];
+    const [a, b, zz] = [HALL.wall + 0.7, x1 - 0.5, z1 + 0.17];
     // (two windows of the kind the houses have, in their frames)
     for (const x of [HALL.wall + 1.3, HALL.wall + 5.3]) F.at(dark[2]).quad([x - 0.75, top + 0.75, zz], [x + 0.75, top + 0.75, zz], [x + 0.75, top + 2.45, zz], [x - 0.75, top + 2.45, zz], [0.1, 0.3, 0.4, 0.74], [1.3, 1.25, 1.2]);
     // and on the platform it shows a lamp behind paper
@@ -363,7 +364,7 @@ export function buildStation(kit: Kit, k: Batch, yard: P3[]): Station {
     const [ex0, ex1, ez0, ez1, rz] = [x0 - 0.8, x1 + 0.8, z0 - 0.9, z1 + 0.9, (z0 + z1) / 2];
     const slope = (ridge - eave) / ((z1 - z0) / 2);
     const ey = eave - 0.9 * slope;
-    for (const [bd, lift, c] of [[k.on('wood'), 0, BOARD], [k.on('snow'), 0.12, SNOW]] as const) {
+    for (const [bd, lift, c] of [[k.on('under'), 0, BOARD], [k.on('snow'), 0.12, SNOW]] as const) {
       F.at(bd).quad([ex0, ey + lift, ez1], [ex1, ey + lift, ez1], [ex1, ridge + lift, rz], [ex0, ridge + lift, rz], [0, 0, 6, 2], c);
       F.at(bd).quad([ex1, ey + lift, ez0], [ex0, ey + lift, ez0], [ex0, ridge + lift, rz], [ex1, ridge + lift, rz], [0, 0, 6, 2], c);
     }
@@ -377,7 +378,7 @@ export function buildStation(kit: Kit, k: Batch, yard: P3[]): Station {
       F.at(k.on('wood')).translate(x, 0, pz - 0.3).box(0.2, py, 0.2, POST);
       F.at(k.fence).translate(x, 0, pz - 0.3).box(0.24, 2.4, 0.24);
     }
-    for (const [bd, lift, c] of [[k.on('wood'), 0, BOARD], [k.on('snow'), 0.1, SNOW]] as const) {
+    for (const [bd, lift, c] of [[k.on('under'), 0, BOARD], [k.on('snow'), 0.1, SNOW]] as const) {
       F.at(bd).quad([dz, pr + lift, pz + 0.3], [dz, pr + lift, z1], [pa - 0.3, py + lift - 0.1, z1], [pa - 0.3, py + lift - 0.1, pz + 0.3], [0, 0, 1, 2], c);
       F.at(bd).quad([dz, pr + lift, z1], [dz, pr + lift, pz + 0.3], [pb + 0.3, py + lift - 0.1, pz + 0.3], [pb + 0.3, py + lift - 0.1, z1], [0, 0, 1, 2], c);
     }
