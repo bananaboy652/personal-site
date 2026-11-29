@@ -472,7 +472,6 @@ export class Explore {
     room(soft, c.tex.canvas, true, false);
     room(iron, c.tex.metal, false, true);
     this.tentMesh = add(tent, psxMaterial(shared, { map: c.tex.canvas, vertexColors: true, twoSided: true })) as Mesh;
-    this.tentMesh.visible = false;
     this.runeMat = psxMaterial(shared, { map: this.runeTex, lit: false, cut: true, twoSided: true, vertexColors: true, fogScale: 0.3, tint: [0, 0, 0] });
     this.runeMesh = add(runes, this.runeMat) as Mesh;
     // what can be stood on is collided with but never drawn
@@ -1557,10 +1556,58 @@ export class Explore {
 
   /* ---- each frame ---- */
 
+  /** Lamps come up as an eye comes near them, and (for somebody on foot) the two nearest light what is
+   *  round them. The page's view is an eye too: what is lit for somebody standing where it looks from is
+   *  lit in it, so that nothing comes on as they step in. */
+  private lampsFor(eye: Vector3, cast: boolean) {
+    const c = this.c;
+    const u = c.engine.shared;
+    let best: [Lamp | null, Lamp | null] = [null, null];
+    let bd: [number, number] = [1e9, 1e9];
+    for (const l of this.lamps) {
+      const d = l.pos.distanceTo(eye);
+      const k = (1 - smooth(l.near * 0.6, l.near, d)) * l.on();
+      if (l.glow >= 0) c.glows.setColor(l.glow, l.color[0] * k, l.color[1] * k, l.color[2] * k);
+      if (l.light && k > 0.02 && d < l.near) {
+        if (d < bd[0]) {
+          best = [l, best[0]];
+          bd = [d, bd[0]];
+        } else if (d < bd[1]) {
+          best[1] = l;
+          bd[1] = d;
+        }
+      }
+    }
+    if (!cast) return;
+    best.forEach((l, i) => {
+      if (!l) pointLight(u, 2 + i, 0, -1e5, 0, 1, 0, 0, 0);
+      else {
+        const k = (1 - smooth(l.near * 0.6, l.near, bd[i])) * l.on() * 0.9 * l.gain;
+        pointLight(u, 2 + i, l.pos.x, l.pos.y, l.pos.z, l.light as number, l.color[0] * k, l.color[1] * k, l.color[2] * k);
+      }
+    });
+  }
+
+  /** The fireflies that show the way to the stair: each wanders about its own spot, and pulses. */
+  private fliesFor(eye: Vector3) {
+    const c = this.c;
+    const now = c.engine.time;
+    for (const f of this.flies) {
+      const k = (1 - smooth(20, 36, f.at.distanceTo(eye))) * (0.6 + 0.4 * Math.sin(now * 2.3 + f.ph));
+      c.glows.setPos(f.glow, f.at.x + Math.sin(now * 0.7 + f.ph) * 0.3, f.at.y + Math.sin(now * 1.1 + f.ph * 2) * 0.2, f.at.z + Math.cos(now * 0.6 + f.ph) * 0.3);
+      c.glows.setColor(f.glow, 0.9 * k, 1.2 * k, 0.5 * k);
+    }
+  }
+
   /** Runs every frame, walking or not: small things that keep themselves going. */
   update(dt: number, time: number) {
     const c = this.c;
     const walking = c.engine.exploring;
+    // (from the page, the lamps and the fireflies are as they would be for somebody standing where it looks from)
+    if (!walking) {
+      this.lampsFor(c.engine.camera.position, false);
+      this.fliesFor(c.engine.camera.position);
+    }
     this.stoveHeat = Math.max(0, this.stoveHeat - dt * 0.4);
     c.flames.setPower(this.stoveFlame, walking ? 0.85 + this.stoveHeat * 0.5 : 0.85);
     c.flames.setPower(this.candleFlame, walking ? 0.9 : 0);
@@ -1605,30 +1652,7 @@ export class Explore {
     this.keep.tick(dt, p);
     this.edge.tick(dt, p);
     this.warp.tick(dt);
-    // lamps come up as you come near, and the two nearest light what is round them
-    let best: [Lamp | null, Lamp | null] = [null, null];
-    let bd: [number, number] = [1e9, 1e9];
-    for (const l of this.lamps) {
-      const d = l.pos.distanceTo(eye);
-      const k = (1 - smooth(l.near * 0.6, l.near, d)) * l.on();
-      if (l.glow >= 0) c.glows.setColor(l.glow, l.color[0] * k, l.color[1] * k, l.color[2] * k);
-      if (l.light && k > 0.02 && d < l.near) {
-        if (d < bd[0]) {
-          best = [l, best[0]];
-          bd = [d, bd[0]];
-        } else if (d < bd[1]) {
-          best[1] = l;
-          bd[1] = d;
-        }
-      }
-    }
-    best.forEach((l, i) => {
-      if (!l) pointLight(u, 2 + i, 0, -1e5, 0, 1, 0, 0, 0);
-      else {
-        const k = (1 - smooth(l.near * 0.6, l.near, bd[i])) * l.on() * 0.9 * l.gain;
-        pointLight(u, 2 + i, l.pos.x, l.pos.y, l.pos.z, l.light as number, l.color[0] * k, l.color[1] * k, l.color[2] * k);
-      }
-    });
+    this.lampsFor(eye, true);
     // The stove warms the hands of whoever walks up to it, and the frame says so in its loud type: once a
     // visit, and with nothing to press.
     this.warmth = Math.max(0, this.warmth - dt);
@@ -1668,13 +1692,7 @@ export class Explore {
     const rk = 1 - smooth(14, 60, near) + this.warp.burn;
     (this.runeMat.uniforms.uTint.value as Vector3).set(rk, rk, rk);
 
-    // the fireflies that show the way to the stair: each wanders about its own spot, and pulses
-    const now = e.time;
-    for (const f of this.flies) {
-      const k = (1 - smooth(20, 36, f.at.distanceTo(eye))) * (0.6 + 0.4 * Math.sin(now * 2.3 + f.ph));
-      c.glows.setPos(f.glow, f.at.x + Math.sin(now * 0.7 + f.ph) * 0.3, f.at.y + Math.sin(now * 1.1 + f.ph * 2) * 0.2, f.at.z + Math.cos(now * 0.6 + f.ph) * 0.3);
-      c.glows.setColor(f.glow, 0.9 * k, 1.2 * k, 0.5 * k);
-    }
+    this.fliesFor(eye);
     // the first time somebody comes to the lantern, say what they are for (the stair is kept out of sight of the camp)
     if (!this.told && Math.hypot(p.x - c.lantern.x, p.z - c.lantern.z) < 4.5 && p.y > -3) {
       this.told = true;
@@ -1910,7 +1928,6 @@ export class Explore {
     }
     const p = c.engine.player;
     this.last.set(p.x, p.y, p.z);
-    this.tentMesh.visible = on;
     this.edge.explore(on);
     this.warp.explore(on);
     this.dock.explore(on);

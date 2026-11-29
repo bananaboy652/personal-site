@@ -429,7 +429,6 @@ export default class Overlook implements Level {
   /** Somebody stepped into the scene, or back out of it. */
   explore(on: boolean) {
     this.extra.explore(on);
-    this.boatBoards.visible = on;
     this.pines.t = 0;
     if (!on) {
       this.nearPines(null);
@@ -1250,7 +1249,6 @@ export default class Overlook implements Level {
     boards.bake(glow);
     this.boatBoards = new Mesh(boards.build(), boat.material);
     this.boatBoards.frustumCulled = false;
-    this.boatBoards.visible = false;
     boat.add(this.boatBoards);
 
     // A lid over her, at the gunwale, that draws nothing and is only written to the depth of the picture,

@@ -386,7 +386,6 @@ export class Dock {
     this.shown.push(this.sock, this.lines);
     for (const m of this.shown) {
       (m as Mesh).frustumCulled = false;
-      m.visible = false;
       k.root.add(m);
     }
     // what can be stood on is collided with but never drawn, and so are the rope rails
@@ -396,15 +395,11 @@ export class Dock {
     const rails = new Mesh(fence.build());
     k.solid.add(rails, { floor: false });
     rails.geometry.dispose();
-    // (the plane is not there for the page's view either: it could not be seen from it anyway)
-    this.plane.o.object.visible = false;
   }
 
-  /** Somebody stepped into the world (everything here is shown), or back out of it. */
-  explore(on: boolean) {
-    for (const m of this.shown) m.visible = on;
-    this.plane.o.object.visible = on;
-  }
+  /** Somebody stepped into the world, or back out of it. (Everything here is there either way: nothing
+   *  is put in or taken out of the picture as somebody steps into it.) */
+  explore(_on: boolean) {}
 
   /** While somebody is walking about (or flying). */
   tick(dt: number, p: Player) {

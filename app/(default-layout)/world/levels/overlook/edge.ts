@@ -110,7 +110,6 @@ export class Edge {
     this.buildArms();
     this.mesh = new Mesh(wood.build(), psxMaterial(c.engine.shared, { map: c.tex.wood, vertexColors: true }));
     this.mesh.frustumCulled = false;
-    this.mesh.visible = false;
     c.root.add(this.mesh);
     // what can be stood on is collided with but never drawn
     const ghost = new Mesh(walk.build());
@@ -550,9 +549,8 @@ export class Edge {
     hud.shout(SAID, rest >= 0 ? { words: REST, color: RED, kick: rest < 0.07 } : undefined);
   }
 
-  /** Somebody stepped in, or back out. */
-  explore(on: boolean) {
-    this.mesh.visible = on;
+  /** Somebody stepped in, or back out. (The boards and the rope are there either way: the page's view has them too.) */
+  explore(_on: boolean) {
     this.told = 'no';
     this.aside = 0;
     this.climb = null;
