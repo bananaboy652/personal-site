@@ -32,24 +32,42 @@ const WALK = 4.6;
 const RUN = 9.5;
 const SWIM = 3.6;
 /** Getting up to speed takes a moment (there is a body to move); stopping and turning round do not
- *  (nothing on foot should feel like ice). In the air there is only a little say over where you go. */
+ *  (nothing on foot should feel like ice). */
 const ACCEL = 40;
 const BRAKE = 70;
+/** In the air, what the legs gave is kept: nothing slows anybody down but what they run into, and
+ *  what they ask for. There are three ways of asking.
+ *  From next to a standstill, any key moves them, gently (a hop sideways onto a ledge).
+ *  With forward held, the way they are going swings round to the way they are looking, at no cost in
+ *  speed: for anybody who just wants to go where they look.
+ *  With forward let go, the keys push the way they did in the shooters of a certain age: a push only
+ *  ever adds to the speed it finds along its own line, and only up to a small cap. So a sideways key
+ *  held while the view turns the same way bends the flight round and makes it a little faster each
+ *  time, and the back key stops it short. That sum is done in ticks of a fixed length, because what
+ *  it gives depends on how often it is done, and it should not depend on anybody's frame rate. */
 const AIR = 14;
-/** A jump goes up briskly and comes down faster than it went up, and letting go of the button early
- *  cuts it short: weight, not float. */
-const JUMP = 7.7;
-const GRAVITY_UP = 25;
-const GRAVITY_CUT = 52;
-const GRAVITY_DOWN = 34;
+const TURN = 0.62;
+const SLOW = 3.7;
+const STRAFE = 60;
+const AIR_CAP = 0.9;
+const TICK = 1 / 66;
+/** A jump is the same jump every time: one push, one gravity, about a metre and a fifth high and a
+ *  little over half a second long, however long the button is held. Asked for a moment before the
+ *  feet are down, it is still wanted when they are. */
+const JUMP = 8.35;
+const GRAVITY = 29;
+const BUFFER = 0.12;
 /** how long after walking off an edge a jump still counts */
 const COYOTE = 0.11;
-/** Hopping: a jump taken within this long of the feet touching down, while still moving, carries on a
- *  little faster than the last (metres a second more each time, up to a limit), the way holding jump
- *  and running does in games of a certain age. Feet left on the ground lose it again at once. */
+/** Hopping: somebody who jumps again as their feet come down is never slowed by the ground, so
+ *  whatever speed they had they keep; and a jump taken within this long of touching down, while
+ *  moving, goes on a little faster than the last (metres a second more each time, up to a limit over
+ *  a run). Feet left on the ground keep what was built for a moment and then lose it. */
 const HOP_WINDOW = 0.1;
-const HOP_GAIN = 1.25;
-const HOP_MAX = 14;
+const HOP_GAIN = 1.55;
+const HOP_MAX = 28;
+const KEEP = 0.22;
+const SHED = 45;
 /** the length of a stride, walking and running */
 const STRIDE = 0.78;
 const STRIDE_RUN = 1.18;
@@ -83,10 +101,13 @@ export class Player {
   /** degrees the view rolls into a sideways step, and degrees the lens opens at a run */
   lean = 0;
   kick = 0;
-  /** speed built up by hopping, over and above a run: metres a second */
-  hop = 0;
   /** how long the feet have been on the ground since they last came down */
   private stood = 1;
+  /** a jump that has been asked for and not yet taken: seconds it is still wanted for */
+  private wanted = 0;
+  private held = false;
+  /** time owed to the sum that is done in ticks */
+  private tick = 0;
   private stride = 0;
   private coyote = 0;
   private fell = 0;
@@ -96,7 +117,7 @@ export class Player {
   private home = { x: 0, y: 0, z: 0, yaw: 0 };
 
   place(x: number, y: number, z: number, yaw: number) {
-    Object.assign(this, { x, y, z, yaw, vx: 0, vy: 0, vz: 0, pitch: 0, onGround: false, swimming: false, hop: 0 });
+    Object.assign(this, { x, y, z, yaw, vx: 0, vy: 0, vz: 0, pitch: 0, onGround: false, swimming: false });
     this.home = { x, y, z, yaw };
   }
 
@@ -115,10 +136,11 @@ export class Player {
     const rx = Math.cos(yr), rz = Math.sin(yr);
     let wx = fx * c.f + rx * c.r;
     let wz = fz * c.f + rz * c.r;
-    const wl = Math.hypot(wx, wz);
+    let wl = Math.hypot(wx, wz);
     if (wl > 1) {
       wx /= wl;
       wz /= wl;
+      wl = 1;
     }
 
     if (this.flying) {
@@ -141,24 +163,75 @@ export class Player {
       return;
     }
 
-    const grounded = this.onGround || this.swimming;
+    // (a jump asked for a moment early is taken when the feet arrive; one press is one jump, a held key is a jump every time)
+    if (c.jump && !this.held) this.wanted = BUFFER;
+    else this.wanted = Math.max(0, this.wanted - dt);
+    this.held = c.jump;
+    const jump = c.jump || this.wanted > 0;
+
     const pace = this.swimming ? SWIM : c.run ? RUN : WALK;
-    if (this.swimming) this.hop = 0;
-    const speed = pace + this.hop;
-    const tx = wx * speed;
-    const tz = wz * speed;
-    const dvx = tx - this.vx;
-    const dvz = tz - this.vz;
-    const dl = Math.hypot(dvx, dvz);
-    // (stopping, or being asked to go back the way you are coming, is braking)
-    const braking = Math.hypot(tx, tz) < 0.1 || this.vx * tx + this.vz * tz < 0;
-    const accel = (!grounded ? AIR : braking ? BRAKE : ACCEL) * dt;
-    if (dl <= accel) {
-      this.vx = tx;
-      this.vz = tz;
-    } else {
-      this.vx += (dvx / dl) * accel;
-      this.vz += (dvz / dl) * accel;
+    const sp0 = Math.hypot(this.vx, this.vz);
+    // Somebody about to leave the ground again is not slowed by it: that is all that hopping is.
+    if (this.swimming || (this.onGround && !jump)) {
+      // (speed over and above the pace, come by in the air, is kept for a moment after landing and then shed)
+      let over = this.swimming ? 0 : Math.max(0, sp0 - pace);
+      if (this.stood > KEEP) over = Math.max(0, over - SHED * dt);
+      const speed = pace + over;
+      const tx = wx * speed;
+      const tz = wz * speed;
+      const dvx = tx - this.vx;
+      const dvz = tz - this.vz;
+      const dl = Math.hypot(dvx, dvz);
+      // (stopping, or being asked to go back the way you are coming, is braking)
+      const braking = Math.hypot(tx, tz) < 0.1 || this.vx * tx + this.vz * tz < 0;
+      const accel = (braking ? BRAKE : ACCEL) * dt;
+      if (dl <= accel) {
+        this.vx = tx;
+        this.vz = tz;
+      } else {
+        this.vx += (dvx / dl) * accel;
+        this.vz += (dvz / dl) * accel;
+      }
+    } else if (wl > 0.01) {
+      const ux = wx / wl;
+      const uz = wz / wl;
+      const ahead = c.f > 0.01;
+      const legs = ahead ? pace * wl : SLOW * wl;
+      if (sp0 < legs) {
+        // slower than the legs could have sent them: they pick up speed the way they ask to go
+        const dvx = ux * legs - this.vx;
+        const dvz = uz * legs - this.vz;
+        const dl = Math.hypot(dvx, dvz);
+        const a = AIR * dt;
+        if (dl <= a) {
+          this.vx = ux * legs;
+          this.vz = uz * legs;
+        } else {
+          this.vx += (dvx / dl) * a;
+          this.vz += (dvz / dl) * a;
+        }
+      } else if (ahead) {
+        // forward held: the way they are going comes round to the way they ask, and keeps its speed
+        const turn = Math.atan2(this.vx * uz - this.vz * ux, this.vx * ux + this.vz * uz);
+        const most = (Math.max(AIR, sp0 * TURN) / sp0) * dt;
+        const by = clamp(turn, -most, most);
+        const co = Math.cos(by), si = Math.sin(by);
+        const vx = this.vx * co - this.vz * si;
+        this.vz = this.vx * si + this.vz * co;
+        this.vx = vx;
+      } else {
+        // forward let go: each push adds only to what speed it finds along its own line, up to the cap
+        this.tick = Math.min(this.tick + dt, TICK * 4);
+        while (this.tick >= TICK) {
+          this.tick -= TICK;
+          const add = AIR_CAP * wl - (this.vx * ux + this.vz * uz);
+          if (add > 0) {
+            const a = Math.min(STRAFE * wl * TICK, add);
+            this.vx += ux * a;
+            this.vz += uz * a;
+          }
+        }
+      }
     }
     // Small steps, each checked against the walls and then the ground, so that a
     // run or a fall cannot carry you through a wall, or into a hillside faster
@@ -170,9 +243,22 @@ export class Player {
     // afloat: wherever the water is deeper than you are tall
     const afloat = water !== null ? water - 1.3 : -Infinity;
     for (let i = 0; i < n; i++) {
+      const stride = Math.hypot(this.vx, this.vz) * h;
       this.x += this.vx * h;
       this.z += this.vz * h;
-      solid.push(this, this.y, this.radius);
+      const px = this.x, pz = this.z;
+      if (solid.push(this, this.y, this.radius)) {
+        // into a wall: what was carrying them into it is gone, what was carrying them along it is kept
+        const ox = this.x - px, oz = this.z - pz;
+        const ol = Math.hypot(ox, oz);
+        if (ol > 1e-6) {
+          const into = (this.vx * ox + this.vz * oz) / ol;
+          if (into < 0) {
+            this.vx -= (ox / ol) * into;
+            this.vz -= (oz / ol) * into;
+          }
+        }
+      }
       const g = solid.floor(this.x, this.z, this.y + (this.onGround ? STEP : 0.3));
       if (afloat > g && this.y <= afloat + 0.04) {
         if (!this.swimming && this.vy < -3) this.splashed = true;
@@ -186,43 +272,58 @@ export class Player {
       if (this.onGround) {
         this.coyote = COYOTE;
         this.stood += h;
-        // (feet that stay down, or somebody who has all but stopped, lose whatever hopping had built)
-        if (this.stood > 0.22 || Math.hypot(this.vx, this.vz) < pace * 0.5) this.hop = Math.max(0, this.hop - 45 * h);
-        if (c.jump) {
-          if (this.stood <= HOP_WINDOW && Math.hypot(this.vx, this.vz) > WALK * 0.8) this.hop = Math.min(HOP_MAX, this.hop + HOP_GAIN);
+        if (jump) {
+          // (taken as the feet came down, and moving: a little faster than the last)
+          const sp = Math.hypot(this.vx, this.vz);
+          if (this.stood <= HOP_WINDOW && sp > WALK * 0.8 && sp < RUN + HOP_MAX) {
+            const k = Math.min(RUN + HOP_MAX, sp + HOP_GAIN) / sp;
+            this.vx *= k;
+            this.vz *= k;
+          }
           this.y = Math.max(this.y, g);
           this.vy = JUMP;
           this.onGround = false;
           this.coyote = 0;
-        } else if (g < this.y - 0.75) {
+          this.wanted = 0;
+        } else if (g < this.y - Math.max(0.75, stride * 2.4 + 0.2)) {
           this.onGround = false;                     // walked off an edge
+        } else if (g < this.y) {
+          // downhill, or down a step: the feet stay on it (a slope is followed as fast as it falls; a
+          // kerb is come down briskly, not all at once)
+          this.y = Math.max(g, this.y - (stride * 2.4 + 6 * h));
+          this.vy = 0;
         } else {
           // ease up steps and kerbs, but never sink far into ground that climbs faster than that
           this.y = Math.max(this.y + (g - this.y) * Math.min(1, h * 20), g - 0.2);
           this.vy = 0;
         }
-      } else if (this.coyote > 0 && c.jump && this.vy <= 0) {
+      } else if (this.coyote > 0 && jump && this.vy <= 0) {
         // just off the edge: the jump still counts
         this.vy = JUMP;
         this.coyote = 0;
+        this.wanted = 0;
       }
       if (!this.onGround) {
         this.coyote -= h;
-        this.vy -= (this.vy > 0 ? (c.jump ? GRAVITY_UP : GRAVITY_CUT) : GRAVITY_DOWN) * h;
+        this.vy -= GRAVITY * h;
         this.y += this.vy * h;
         this.fell = Math.min(this.fell, this.vy);
-        // come down on it; or, still going up, the ground has risen to meet you
-        if (this.y <= g && (this.vy <= 0 || this.y < g - 0.1)) {
-          this.y = g;
-          this.vy = 0;
-          this.onGround = true;
-          this.stood = 0;
-          if (this.fell < -2.5) {
-            this.landed = -this.fell;
-            // the knees take it: the view drops and comes back
-            this.dipV += Math.min(1.6, -this.fell * 0.085);
+        if (this.y <= g) {
+          if (this.vy > 0) {
+            // the ground has risen to meet a jump still on its way up: it is carried up the slope, not stopped
+            this.y = g;
+          } else {
+            this.y = g;
+            this.vy = 0;
+            this.onGround = true;
+            this.stood = 0;
+            if (this.fell < -2.5) {
+              this.landed = -this.fell;
+              // the knees take it: the view drops and comes back
+              this.dipV += Math.min(1.6, -this.fell * 0.085);
+            }
+            this.fell = 0;
           }
-          this.fell = 0;
         }
       }
     }
@@ -231,8 +332,6 @@ export class Player {
       this.kick += (0 - this.kick) * Math.min(1, dt * 8);
       return;
     }
-    // (run into something and the speed is gone, however it was come by)
-    if (this.hop > 0) this.hop = Math.min(this.hop, Math.max(0, Math.hypot(this.vx, this.vz) - pace + 2.5));
     // fell out of the world: back to where you came in
     if (this.y < -2500) this.place(this.home.x, this.home.y + 2, this.home.z, this.home.yaw);
     // Each stride: the head dips as a foot comes down and rises through the middle of the step.
@@ -254,7 +353,7 @@ export class Player {
     // further on a long fall (fall.ts); it shuts again briskly when the ground arrives
     const side = this.vx * rx + this.vz * rz;
     this.lean += (clamp(side / RUN, -1, 1) * 1.6 - this.lean) * Math.min(1, dt * 7);
-    const open = (fast && this.onGround ? 4.5 : 0) + (this.onGround ? 0 : rushOf(this.vy) * 9) + Math.min(9, this.hop * 0.65);
+    const open = (fast ? 4.5 : 0) + (this.onGround ? 0 : rushOf(this.vy) * 9) + Math.min(11, Math.max(0, Math.hypot(this.vx, this.vz) - RUN) * 0.42);
     this.kick += (open - this.kick) * Math.min(1, dt * (open < this.kick - 2 ? 12 : 4.5));
   }
 }

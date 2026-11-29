@@ -275,6 +275,9 @@ export default class Overlook implements Level {
   private extra!: Explore;
   private pierEnd = { x: 0, z: 0, dx: 0, dz: 1 };
   private owlHoot = 0;
+  /** where the pointer last pointed, and how long it has been still (the owl loses interest in a still one) */
+  private owlRay = new Vector3();
+  private owlStill = 9;
   private boughTex = boughTexture();
   private popIn = 3;
   private owlIdle = 22;
@@ -641,6 +644,11 @@ export default class Overlook implements Level {
     for (let i = 0; i < 3; i++) audio.tone({ f: audio.hz(-12), dur: 0.5, type: 'sine', gain: 0.12, at: 0.3 + i * 0.7, attack: 0.05, send: 0.9 });
     this.engine.hud.toast('The tower answers', 3);
     this.engine.people.towerAnswers();
+    // (the owl looks round at it too, if it has nothing else on its mind)
+    const o = this.owl;
+    const rel = Math.atan2(TOWER[0] - o.pos.x, TOWER[1] - o.pos.z) - o.facing;
+    o.want = clamp(Math.round(Math.atan2(Math.sin(rel), Math.cos(rel)) / 0.3) * 0.3, -2.9, 2.9);
+    o.hold = 5;
     this.closeRing();
   }
 
@@ -1976,14 +1984,41 @@ export default class Overlook implements Level {
         this.owlHoot = 20;
         this.hoot();
       }
-    } else if (e.pointerRay(ray) && !e.inScope) {
-      const d = this.tmp.copy(o.pos).sub(e.camera.position).length();
-      const p = ray.multiplyScalar(d).add(e.camera.position);
-      let rel = Math.atan2(p.x - o.pos.x, p.z - o.pos.z) - o.facing;
-      rel = Math.atan2(Math.sin(rel), Math.cos(rel));
-      // heads move in jerks, not glides
-      if (this.tmp.copy(p).sub(o.pos).length() > 0.35) o.want = clamp(Math.round(rel / 0.3) * 0.3, -1.5, 1.5);
-      o.hold = 1.5;
+    } else if (!e.inScope) {
+      // From the page it has its own things to look at: whoever is looking at it (most of all), the
+      // tower over the bay, the fire. The pointer is one more of them while it is moving: the owl looks
+      // at what is pointed at, and straight at you if that is the owl.
+      const toward = (x: number, z: number) => {
+        let rel = Math.atan2(x - o.pos.x, z - o.pos.z) - o.facing;
+        rel = Math.atan2(Math.sin(rel), Math.cos(rel));
+        // heads move in jerks, not glides
+        return clamp(Math.round(rel / 0.3) * 0.3, -2.9, 2.9);
+      };
+      const cam = e.camera.position;
+      let pointed = false;
+      if (e.pointerRay(ray)) {
+        this.owlStill = ray.distanceToSquared(this.owlRay) > 1e-7 ? 0 : this.owlStill + dt;
+        this.owlRay.copy(ray);
+        if (this.owlStill < 2.5) {
+          pointed = true;
+          const to = this.tmp.copy(o.pos).sub(cam);
+          const miss = to.addScaledVector(ray, -to.dot(ray)).length();
+          if (miss < 0.9) o.want = toward(cam.x, cam.z);
+          else o.want = toward(cam.x + ray.x * 90, cam.z + ray.z * 90);
+          o.hold = 1.2;
+        }
+      }
+      if (!pointed) {
+        o.hold -= dt;
+        if (o.hold <= 0) {
+          const pick = this.r();
+          o.hold = 2 + this.r() * 4;
+          if (pick < 0.42) o.want = toward(cam.x, cam.z);
+          else if (pick < 0.68) o.want = toward(TOWER[0], TOWER[1]);
+          else if (pick < 0.82) o.want = toward(FIRE[0], FIRE[1]);
+          else o.want = (Math.round(this.r() * 8) - 4) * 0.3;
+        }
+      }
     } else {
       o.hold -= dt;
       if (o.hold <= 0) {

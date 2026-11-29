@@ -57,8 +57,8 @@ export interface PlaneOptions {
   trim?: string;
   /** what the prompt says when you can get in (default "Pilot") */
   label?: string;
-  /** How far from where it is parked it may be flown, metres (default 2500). Beyond that it is
-   *  brought round toward home: there is nothing out there to see. */
+  /** How far from where it is parked there is anything to see, metres (default 2500). It may be flown
+   *  as far beyond that as anybody likes: it is only told, once, that it has left the map. */
   range?: number;
   /** how high above where it is parked it will climb, metres (default 1200) */
   ceiling?: number;
@@ -90,11 +90,11 @@ const CDI = 0.05;
 /** what it costs to go sideways through the air */
 const CY = 1.4;
 /** The propeller: m/s² it pulls standing still, what each m/s of airspeed takes off that, and what is left
- *  ticking over. It is a strong engine for so light a thing: flat out it goes hardly faster than a weaker
- *  one would take it, but it climbs hard, and it will pull it up and over the top of a loop from its
+ *  ticking over. It is a strong engine for so light a thing: flat out it does a little under a hundred and
+ *  ninety kilometres an hour, it climbs hard, and it will pull it up and over the top of a loop from its
  *  ordinary speed (and, more slowly, from a good deal less). */
-const PULL = 7;
-const PULL_FADE = 0.1;
+const PULL = 7.6;
+const PULL_FADE = 0.073;
 const PULL_IDLE = 0.12;
 
 /** How far the stick may take the wing, back and forward: just short of where it lets go, either way up.
@@ -315,7 +315,6 @@ export class Plane extends Vehicle {
   private shakeV = 0;
   private jam = 0;
   private told = { stuck: false, far: false, high: false };
-  private homing = false;
   private land: Solid | null = null;
   private sea: number | null = null;
   private wet = 0;
@@ -531,7 +530,7 @@ export class Plane extends Vehicle {
 
   /** Everything that moves, stopped. */
   private halt() {
-    Object.assign(this, { vx: 0, vy: 0, vz: 0, wPitch: 0, wBank: 0, wYaw: 0, aCmd: A_RUN, gCmd: 0, rollAsk: 0, rollFree: true, alpha: 0, led: false, pathP: 0, pathY: 0, climbOut: false, letGo: 0, steered: 0, thin: 0, adrift: false, loose: 0, over: 0, stall: 0, aloft: 0, air: 0, airborne: false, grounded: true, stuck: false, jam: 0, quiet: 0, homing: false, jolt: 0, shake: 0, shakeV: 0, camBack: 1, camFov: 0, camPitch: 0, camRoll: 0, aileron: 0, elevator: 0, rudder: 0, hit: 0, bump: 0, splash: 0, daze: 0, dragging: false });
+    Object.assign(this, { vx: 0, vy: 0, vz: 0, wPitch: 0, wBank: 0, wYaw: 0, aCmd: A_RUN, gCmd: 0, rollAsk: 0, rollFree: true, alpha: 0, led: false, pathP: 0, pathY: 0, climbOut: false, letGo: 0, steered: 0, thin: 0, adrift: false, loose: 0, over: 0, stall: 0, aloft: 0, air: 0, airborne: false, grounded: true, stuck: false, jam: 0, quiet: 0, jolt: 0, shake: 0, shakeV: 0, camBack: 1, camFov: 0, camPitch: 0, camRoll: 0, aileron: 0, elevator: 0, rudder: 0, hit: 0, bump: 0, splash: 0, daze: 0, dragging: false });
     this.on.fill(false);
   }
 
@@ -807,28 +806,18 @@ export class Plane extends Vehicle {
       else if (pull < 0) cl = lerp(cl, least, -pull);
       this.aCmd += ((cl - CL0) / CLA - this.aCmd) * (1 - Math.exp(-dt / 0.12));
 
-      // too far from home: it is brought round until home is ahead of it
-      const dx = this.nest.x - this.x, dz = this.nest.z - this.z;
-      const far = Math.hypot(dx, dz);
-      if (far > this.range) this.homing = true;
-      else if (far < this.range - 150) this.homing = false;
-      let off = 0;
-      if (this.homing) {
-        off = deg(Math.atan2(dx, -dz)) - deg(Math.atan2(vx, -vz));
-        off = ((((off + 180) % 360) + 360) % 360) - 180;
-        if (!this.told.far) {
-          this.told.far = true;
-          this.eng.hud.toast('Nothing out this far: coming about for home', 4);
-        }
-      } else this.told.far = false;
+      // A long way from home there is nothing more to see, and nothing to stop anybody going to look:
+      // it is said once, and that is all.
+      const far = Math.hypot(this.nest.x - this.x, this.nest.z - this.z);
+      if (far > this.range && !this.told.far) {
+        this.told.far = true;
+        this.eng.hud.shout('OFF THE MAP');
+      } else if (far < this.range - 150) this.told.far = false;
       // (A stick that was already over when it left the ground was steering it along the ground. It is
       // not taken for a wish to roll until it has been let go, or the ground is well below: or every
       // take-off with a turn in it would end on a wing tip.)
       if (this.steered && (Math.sign(this.steerIn) !== this.steered || this.agl > 6 || this.aloft > 2)) this.steered = 0;
-      if (this.homing && (Math.abs(off) > 25 || !this.steerIn)) {
-        free = false;
-        ask = clamp(3 * (clamp(off / 50, -1, 1) * rad(42) - this.bank), -ROLL / 2, ROLL / 2);
-      } else if (this.steerIn && !this.steered) {
+      if (this.steerIn && !this.steered) {
         // The stick from side to side rolls it, for as long as it is held: there is no bank it stops at.
         free = false;
         ask = this.steerIn * ROLL * smooth(0, 0.5, this.aloft);

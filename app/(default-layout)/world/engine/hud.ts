@@ -328,8 +328,6 @@ export class Hud {
     const level = this.engine.level;
     const walking = this.engine.exploring;
     if (level) {
-      // (the air going past somebody on a long fall: under everything else here)
-      if (walking) this.engine.fall.draw(this);
       level.hud?.(this);
       this.engine.people.hud(this);
       if (walking) this.drawWalking(dt);

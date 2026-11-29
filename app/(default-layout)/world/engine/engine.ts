@@ -375,6 +375,8 @@ export class Engine {
     this.hud = new Hud(this);
     this.talk = new Talk(this);
     this.people = new People(this);
+    // (the air going past somebody on a long fall stands in the world, not on the glass: fall.ts)
+    this.scene.add(this.fall.object);
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(host);
     this.resize();
