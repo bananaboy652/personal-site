@@ -487,4 +487,14 @@ export function solidTrain(k: Batch, open: boolean) {
   // the engine, and under the cars: nobody walks through those either
   fence().translate((ENGINE.x0 + ENGINE.x1) / 2, 0, 0).box(ENGINE.x1 - ENGINE.x0, 3.6, HW * 2);
   for (const c2 of CARS) fence().translate((c2.x0 + c2.x1) / 2, 0, 0).box(c2.x1 - c2.x0, FY - 0.02, HW * 2 - 0.3);
+  // The roofs, for whoever comes down on one: the same shape they are drawn (roofOver), and carried
+  // across the gaps between the cars, which nobody running along the top need go down. The engine's
+  // goes on down the glass of its cab to the bonnet.
+  const over = (xa: number, xb: number) => {
+    const p: [number, number][] = [[HW + 0.04, CY], [1.18, CY + 0.3], [0.62, CY + 0.42], [-0.62, CY + 0.42], [-1.18, CY + 0.3], [-HW - 0.04, CY]];
+    for (let i = 0; i < p.length - 1; i++) at(col).quad([xa, p[i][1], p[i][0]], [xb, p[i][1], p[i][0]], [xb, p[i + 1][1], p[i + 1][0]], [xa, p[i + 1][1], p[i + 1][0]]);
+  };
+  CARS.forEach((c2, i) => over(c2.x0 - (i ? 0.3 : 0), c2.x1 + 0.3));
+  over(ENGINE.x0 - 0.3, ENGINE.x1 - 1.0);
+  at(col).quad([ENGINE.x1 - 1.0, CY, HW - 0.2], [ENGINE.x1 - 0.02, 2.15, HW - 0.2], [ENGINE.x1 - 0.02, 2.15, -HW + 0.2], [ENGINE.x1 - 1.0, CY, -HW + 0.2]);
 }

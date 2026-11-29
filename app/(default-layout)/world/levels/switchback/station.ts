@@ -318,7 +318,14 @@ export function buildStation(kit: Kit, k: Batch, yard: P3[]): Station {
   for (const bd of [k.on('conc'), k.col]) F.at(bd).translate((x0 + x1) / 2, -0.3, (PLAT.z1 + z1 + 0.15) / 2).box(x1 - x0 + 0.6, top + 0.3, z1 + 0.15 - PLAT.z1, STONE_A, STONE_B, 0.3);
   for (let i = 0; i < 6; i++) {
     const h = top - (i + 1) * (top / 6);
-    for (const bd of [k.on('conc'), k.col]) F.at(bd).translate(HALL.door, -0.2, z1 + 0.15 + (i + 0.5) * 0.34).box(9, h + 0.2, 0.34, STONE_A, STONE_B, 0.4);
+    F.at(k.on('conc')).translate(HALL.door, -0.2, z1 + 0.15 + (i + 0.5) * 0.34).box(9, h + 0.2, 0.34, STONE_A, STONE_B, 0.4);
+  }
+  // (The steps are only drawn. What is walked on is one even slope from the edge of the platform to the
+  // edge of the last of them, and what is walked into is a wall down each side of that.)
+  {
+    const [za, zb] = [z1 + 0.15, z1 + 0.15 + 6 * 0.34];
+    F.at(k.col).quad([HALL.door - 4.5, top, za], [HALL.door + 4.5, top, za], [HALL.door + 4.5, 0, zb], [HALL.door - 4.5, 0, zb]);
+    for (const x of [HALL.door - 4.5, HALL.door + 4.5]) F.at(k.col).tri([x, -0.2, za], [x, top, za], [x, -0.2, zb], [0, 0], [0, 1], [1, 0]);
   }
   const outer = { b: k.on('wood'), c: BOARD, top: BOARD_T, uv: 0.5 };
   const inner = { b: k.on('wood'), c: INNER, top: [1.3, 1.1, 0.9] as RGB, uv: 0.5 };

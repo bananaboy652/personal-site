@@ -346,7 +346,24 @@ export class Bath {
     const rise = (T - R) / 6;
     for (let i = 0; i < 6; i++) {
       const t = TE + 1.8 - 0.3 * (i + 0.5);
-      hull.add(stone, () => put(stone, t, (STAIR[0] + STAIR[1]) / 2, R - 0.25).box(0.3, 0.25 + (i + 1) * rise, STAIR[1] - STAIR[0], WALL_A, WALL_B, 0.6), true, false);
+      put(stone, t, (STAIR[0] + STAIR[1]) / 2, R - 0.25).box(0.3, 0.25 + (i + 1) * rise, STAIR[1] - STAIR[0], WALL_A, WALL_B, 0.6);
+    }
+    // (The steps are only drawn. What is walked on is one even slope laid over them, from the nook's
+    // snow a tread's depth in front of the first to the edge of the last, which is level with the
+    // terrace: see FindKit.ghost.)
+    kit.ghost.reset().quad(rc(TE + 2.1, STAIR[0], R), rc(TE + 2.1, STAIR[1], R), rc(TE + 0.3, STAIR[1], T), rc(TE + 0.3, STAIR[0], T));
+    kit.ghost.quad(rc(TE + 0.3, STAIR[0], T), rc(TE + 0.3, STAIR[1], T), rc(TE - 0.1, STAIR[1], T), rc(TE - 0.1, STAIR[0], T));
+    // a cheek of stone down each side of them, a hand higher than the treads: it holds the snow off
+    // them, and nobody walks into the flight through its side
+    for (const [n, out] of [[STAIR[0] - 0.09, -1], [STAIR[1] + 0.09, 1]]) {
+      const q = (t: number, y: number, o: number): V3 => rc(t, n + o * 0.09, y);
+      const [ya, yb] = [R + 0.14, T + 0.14];
+      hull.add(stone, () => {
+        for (const o of [-1, 1]) face(stone.reset(), [q(TE + 2.15, R - 0.35, o), q(TE - 0.02, R - 0.35, o), q(TE - 0.02, yb, o), q(TE + 2.15, ya, o)], rc(TE + 1, n + o * 9, T), [WALL_A, WALL_A, WALL_B, WALL_B], 0.6);
+        face(stone.reset(), [q(TE + 2.15, R - 0.35, -1), q(TE + 2.15, R - 0.35, 1), q(TE + 2.15, ya, 1), q(TE + 2.15, ya, -1)], rc(TE + 9, n, T), [WALL_A, WALL_A, WALL_B, WALL_B], 0.6);
+      }, false, true);
+      face(stone.reset(), [q(TE + 2.15, ya, -1), q(TE - 0.02, yb, -1), q(TE - 0.02, yb, 1), q(TE + 2.15, ya, 1)], rc(TE + 1, n, T + 9), WALL_B, 0.6);
+      face(snow.reset(), [q(TE + 2.1, ya + 0.04, -1.2 * out), q(TE, yb + 0.04, -1.2 * out), q(TE, yb + 0.04, 0.9 * out), q(TE + 2.1, ya + 0.04, 0.9 * out)], rc(TE + 1, n, T + 9), SNOW);
     }
 
     /* ---- the nook: packed snow level with the road, banked down to the land at either end ---- */

@@ -322,8 +322,23 @@ export function across(pts: P3[], i: number): [number, number] {
   return [-(b.z - a.z) / len, (b.x - a.x) / len];
 }
 
-/** The road surface: a ribbon along a centre line. */
+type V = [number, number, number];
+
+/** A face seen from the side `toward` points to, whichever way round its corners were given (a
+ *  triangle, if the last two are the same place). */
+function facing(b: Builder, p: V, q: V, r: V, s: V, toward: V, uv: [number, number, number, number], cp: RGB, cq: RGB = cp, cr: RGB = cq, cs: RGB = cp) {
+  const [ux, uy, uz] = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+  const [vx, vy, vz] = [r[0] - p[0], r[1] - p[1], r[2] - p[2]];
+  const out = (uy * vz - uz * vy) * toward[0] + (uz * vx - ux * vz) * toward[1] + (ux * vy - uy * vx) * toward[2];
+  if (out >= 0) b.quad(p, q, r, s, uv, cp, cq, cr, cs);
+  else b.quad(s, r, q, p, uv, cs, cr, cq, cp);
+}
+const UP: V = [0, 1, 0];
+
+/** The road surface: a ribbon along a centre line. (The line is in the world's own space, and so
+ *  is the ribbon, whatever the builder was last used for.) */
 export function ribbon(b: Builder, pts: P3[], width: number, color: RGB, lift = 0) {
+  b.reset();
   const h = width / 2;
   let v = 0;
   for (let i = 0; i < pts.length - 1; i++) {
@@ -345,11 +360,26 @@ export function ribbon(b: Builder, pts: P3[], width: number, color: RGB, lift = 
  *  edge, dirtier on the side the grit lands. `ridge` says how much of one
  *  there is at a point on the line, 0..1 (none at all unless it is given:
  *  there the bank is the plain slope it always was). It is still snow, and
- *  low enough to drive over. */
+ *  low enough to drive over.
+ *
+ *  Where the road stands high over the land the bank reaches further out, so
+ *  that it is a slope to walk or drive down and never a cliff under the edge.
+ *
+ *  (The line is in the world's own space, and so are the banks, whatever the
+ *  builder was last used for. They were once laid with whatever it had last
+ *  been turned and moved by still on it: the bench road's and the airstrip's
+ *  lay about the hillside as loose slabs, and both roads had bare edges.) */
 export function banks(b: Builder, pts: P3[], width: number, color: RGB, ground: (x: number, z: number) => number, out = 3.8, ridge?: (p: P3, i: number) => number) {
+  b.reset();
   const h = width / 2;
-  const o = h + out;
+  /** how far out from the edge the bank comes down to the land, at a place */
+  const reach = (p: P3, ax: number, az: number, s: number) => {
+    let r = out;
+    for (let k = 0; k < 3; k++) r = clamp((p.y - ground(p.x + ax * (h + r) * s, p.z + az * (h + r) * s)) * 1.55, out, out + 7);
+    return r;
+  };
   const foot = (p: P3, ax: number, az: number, s: number): [number, number, number] => {
+    const o = h + reach(p, ax, az, s);
     const x = p.x + ax * o * s;
     const z = p.z + az * o * s;
     return [x, Math.min(p.y - 0.2, ground(x, z) - 0.2), z];
@@ -357,7 +387,7 @@ export function banks(b: Builder, pts: P3[], width: number, color: RGB, ground: 
   /** the top of the ridge: a pace out from the edge, and as far above the plain slope there as the ridge is high */
   const crest = (p: P3, i: number, ax: number, az: number, s: number): [number, number, number] => {
     const [fx, fy, fz] = foot(p, ax, az, s);
-    const k = 1.05 / out;
+    const k = 1.05 / reach(p, ax, az, s);
     // (never the same height two lengths running, nor on both sides)
     const up = ridge ? ridge(p, i) * (0.48 + 0.22 * Math.sin(i * 1.9 + s * 1.3) * Math.cos(i * 0.7 - s)) : 0;
     const ex = p.x + ax * h * s;
@@ -381,6 +411,43 @@ export function banks(b: Builder, pts: P3[], width: number, color: RGB, ground: 
         b.quad(e0, c0, c1, e1, [0, 0, 1, 1], grit, color, color, grit);
         b.quad(c0, f0, f1, c1, [0, 0, 1, 1], color);
       }
+    }
+  }
+}
+
+/** The two ends of a road that simply stops (an airstrip): a bank across each and round its corners,
+ *  down to the land, like the banks along its sides and joined to them. */
+export function bankEnds(b: Builder, pts: P3[], width: number, color: RGB, ground: (x: number, z: number) => number, out = 3.8) {
+  b.reset();
+  const h = width / 2;
+  const low: RGB = [color[0] * 0.86, color[1] * 0.86, color[2] * 0.86];
+  for (const [i, j] of [[0, 1], [pts.length - 1, pts.length - 2]]) {
+    const [p, q] = [pts[i], pts[j]];
+    const [ax, az] = across(pts, i);
+    const len = Math.hypot(p.x - q.x, p.z - q.z) || 1;
+    // (out past this end, the way the road was going)
+    const [ox, oz] = [(p.x - q.x) / len, (p.z - q.z) / len];
+    /** a place `side` across the road from its middle and `on` beyond its end, where the bank meets the land */
+    const foot = (side: number, on: number): V => {
+      let r = on > 0 ? out : 0;
+      let w = Math.abs(side) > h ? out : 0;
+      const at0 = (): [number, number] => [p.x + ax * (Math.abs(side) > h ? Math.sign(side) * (h + w) : side) + ox * r, p.z + az * (Math.abs(side) > h ? Math.sign(side) * (h + w) : side) + oz * r];
+      for (let k = 0; k < 3; k++) {
+        const far = clamp((p.y - ground(...at0())) * 1.55, out, out + 7);
+        if (on > 0) r = far;
+        if (Math.abs(side) > h) w = far;
+      }
+      const [x, z] = at0();
+      return [x, Math.min(p.y - 0.2, ground(x, z) - 0.2), z];
+    };
+    const [eL, eR]: V[] = [[p.x - ax * h, p.y, p.z - az * h], [p.x + ax * h, p.y, p.z + az * h]];
+    // across the end, and a fan round each corner to where the side's own bank comes down
+    facing(b, eL, eR, foot(h, 1), foot(-h, 1), UP, [0, 0, 1, 1], color, color, low, low);
+    for (const s of [-1, 1]) {
+      const e = s < 0 ? eL : eR;
+      const corner = foot(s * (h + 1), 1);
+      facing(b, e, foot(s * h, 1), corner, corner, UP, [0, 0, 1, 1], color, low, low, low);
+      facing(b, e, corner, foot(s * (h + 1), 0), foot(s * (h + 1), 0), UP, [0, 0, 1, 1], color, low, low, low);
     }
   }
 }
@@ -505,3 +572,116 @@ export function loopWorks(conc: Builder, snow: Builder, hull: Hull, loop: Loop, 
   }
   return { lamps };
 }
+
+/** Where the loop meets the ground at its two ends, so that it reads as built into the hillside and
+ *  not laid on it. At the top: an abutment under the first of the deck where it leaves the rim, and a
+ *  pier at the head of each parapet. At the foot: a pier closing each parapet, a wing wall running on
+ *  from it and sinking toward the bank beside the road, the space under the last of the deck walled
+ *  up as it comes down to the ground, snow banked against those walls, and snow lying in over both
+ *  edges of the road (`onward`, the road it runs on into) where the two meet. What is wall is solid. */
+export function loopEnds(conc: Builder, snow: Builder, hull: Hull, loop: Loop, onward: P3[], ground: (x: number, z: number) => number) {
+  const { pts } = loop;
+  const h = ROAD_W / 2;
+  const cA: RGB = [0.62, 0.65, 0.74];
+  const cB: RGB = [0.86, 0.89, 0.98];
+  const T = 0.55;
+  const K = PARAPET;
+  const bank: RGB = [0.8, 0.86, 1.0];
+  const low: RGB = [0.68, 0.73, 0.86];
+  /** (snow lying so thin that the road shows through it) */
+  const thin: RGB = [0.47, 0.51, 0.65];
+  const uv: [number, number, number, number] = [0, 0, 1, 0.5];
+  /** a pier at the end of a parapet: square, a head taller than the parapet, snow on its cap */
+  const pier = (x: number, y: number, z: number, yaw: number) => {
+    hull.add(conc, () => conc.reset().translate(x, y - 0.9, z).rotateY(yaw).box(0.54, K + 1.2, 0.54, cA, cB, 0.3), false);
+    conc.reset().translate(x, y + K + 0.3, z).rotateY(yaw).box(0.66, 0.08, 0.66, cB);
+    snow.reset().translate(x, y + K + 0.38, z).rotateY(yaw).box(0.6, 0.09, 0.6, SNOW);
+  };
+
+  /* ---- the top: where it leaves the rim ---- */
+  {
+    const p = pts[0];
+    const [ax, az] = across(pts, 0);
+    const [dx, dz] = [az, -ax];                                 // the way it sets off
+    const yaw = Math.atan2(ax, az);
+    for (const s of [-1, 1]) pier(p.x + ax * (h + 0.16) * s, p.y, p.z + az * (h + 0.16) * s, yaw);
+    // the abutment: a block of concrete under the first two paces of the deck, down into the face of the cliff
+    let foot = Infinity;
+    for (const s of [-1, 0, 1]) for (const on of [-0.3, 0.8, 1.9]) foot = Math.min(foot, ground(p.x + ax * (h + 0.3) * s + dx * on, p.z + az * (h + 0.3) * s + dz * on));
+    const top = p.y - T + 0.02;
+    hull.add(conc, () => conc.reset().translate(p.x + dx * 0.8, foot - 0.8, p.z + dz * 0.8).rotateY(yaw).box(2.2, top - foot + 0.8, ROAD_W + 0.64, cA, cB, 0.25), false);
+  }
+
+  /* ---- the foot: where it comes down onto the bench ---- */
+  const n = pts.length - 1;
+  const e = pts[n];
+  const [ax, az] = across(pts, n);
+  const [dx, dz] = [az, -ax];                                   // the way it runs on
+  const yaw = Math.atan2(ax, az);
+  for (const s of [-1, 1]) {
+    const [cx, cz] = [e.x + ax * (h + 0.16) * s, e.z + az * (h + 0.16) * s];
+    pier(cx, e.y, cz, yaw);
+    // The wing wall: on from the pier beside the road, turned a little outward, its top coming down
+    // from the height of the parapet to a hand above the road's edge, its foot well into the bank.
+    const [sx, sz] = [cx + dx * 0.27, cz + dz * 0.27];
+    const [wx, wz] = [cx + dx * 4.8 + ax * s * 0.75, cz + dz * 4.8 + az * s * 0.75];
+    const len = Math.hypot(wx - sx, wz - sz);
+    const [tx, tz] = [(wx - sx) / len, (wz - sz) / len];
+    // (out from the road, square to the wall)
+    const turn = (-tz * ax + tx * az) * s >= 0 ? 1 : -1;
+    const [mx, mz] = [-tz * turn, tx * turn];
+    const half = 0.17;
+    const top0 = e.y + K;
+    const top1 = Math.max(nearest(onward, wx, wz).y, ground(wx, wz)) + 0.14;
+    const base = Math.min(e.y, ground(sx, sz), ground(wx, wz)) - 0.9;
+    const at0 = (k: number, o: number, y: number): V => [(k ? wx : sx) + mx * o, y, (k ? wz : sz) + mz * o];
+    hull.add(conc, () => {
+      conc.reset();
+      facing(conc, at0(0, -half, base), at0(1, -half, base), at0(1, -half, top1), at0(0, -half, top0), [-mx, 0, -mz], [0, 0, len / 2, 0.8], cA, cA, cB, cB);
+      facing(conc, at0(0, half, base), at0(1, half, base), at0(1, half, top1), at0(0, half, top0), [mx, 0, mz], [0, 0, len / 2, 0.8], cA, cA, cB, cB);
+      facing(conc, at0(1, -half, base), at0(1, half, base), at0(1, half, top1), at0(1, -half, top1), [tx, 0, tz], [0, 0, 0.2, 0.5], cA, cA, cB, cB);
+      facing(conc, at0(0, -half, top0), at0(1, -half, top1), at0(1, half, top1), at0(0, half, top0), UP, [0, 0, len / 2, 0.2], cB);
+    });
+    snow.reset();
+    facing(snow, at0(0, -half - 0.03, top0 + 0.07), at0(1, -half - 0.03, top1 + 0.07), at0(1, half + 0.03, top1 + 0.07), at0(0, half + 0.03, top0 + 0.07), UP, [0, 0, len / 2, 0.2], SNOW);
+
+    // Under the last of the deck, as far back as there is no room to walk beneath it: a wall from the
+    // slab down into the ground, flush with the parapet's outer face, and snow banked up against it.
+    const o = h + 0.32;
+    for (let i = n - 1; i >= 1; i--) {
+      const [p, q] = [pts[i], pts[i + 1]];
+      const [px, pz] = across(pts, i);
+      const [qx, qz] = across(pts, i + 1);
+      const o1: V = [p.x + px * o * s, p.y - T, p.z + pz * o * s];
+      const o2: V = [q.x + qx * o * s, q.y - T, q.z + qz * o * s];
+      const [g1, g2] = [ground(o1[0], o1[2]), ground(o2[0], o2[2])];
+      if (o1[1] - g1 > 2.5) break;
+      hull.add(conc, () => facing(conc.reset(), [o1[0], g1 - 0.6, o1[2]], [o2[0], g2 - 0.6, o2[2]], o2, o1, [px * s, 0, pz * s], [0, 0, 1, 0.8], cA, cA, cB, cB), false);
+      const lean = (v: V, g: number, ux: number, uz: number): [V, V] => {
+        const up = Math.min(v[1] - 0.04, g + 0.85);
+        return [[v[0] + ux * s * 0.03, up, v[2] + uz * s * 0.03], [v[0] + ux * s * 1.9, Math.min(up, ground(v[0] + ux * s * 1.9, v[2] + uz * s * 1.9)) - 0.15, v[2] + uz * s * 1.9]];
+      };
+      const [a1, f1] = lean(o1, g1, px, pz);
+      const [a2, f2] = lean(o2, g2, qx, qz);
+      hull.add(snow, () => facing(snow.reset(), a1, a2, f2, f1, UP, uv, bank, bank, low, low), true, false);
+    }
+
+    // Snow lies in over the edge of the road where the two meet, in tongues of no two widths: back
+    // along the last of the deck and on down the road, thinning as it goes.
+    const edge: P3[] = [pts[n - 3], pts[n - 2], pts[n - 1], ...onward.slice(0, 7)];
+    const acr = edge.map((_, i) => (i < 3 ? across(pts, n - 3 + i) : across(onward, i - 3)));
+    snow.reset();
+    for (let i = 0; i + 1 < edge.length; i++) {
+      const lie = (j: number): [V, V] => {
+        const w = (0.34 + 0.3 * Math.abs(Math.sin(j * 1.9 + s))) * (1 - j / (edge.length + 2));
+        const [qx, qz] = acr[j];
+        const y = edge[j].y + 0.03;
+        return [[edge[j].x + qx * (h - 0.02) * s, y, edge[j].z + qz * (h - 0.02) * s], [edge[j].x + qx * (h - w) * s, y, edge[j].z + qz * (h - w) * s]];
+      };
+      const [oa, ia] = lie(i);
+      const [ob, ib] = lie(i + 1);
+      facing(snow, oa, ob, ib, ia, UP, uv, bank, bank, thin, thin);
+    }
+  }
+}
+

@@ -37,7 +37,7 @@ import { G, runeRows } from '../../engine/font';
 import { type GlowBatch, Particles } from '../../engine/fx';
 import { EMBER as HUD_EMBER, type Hud, type RGBA } from '../../engine/hud';
 import type { Gate } from '../../engine/kit';
-import { type RGB, clamp, lerp, smooth } from '../../engine/math';
+import { type RGB, clamp, lerp, rad, smooth } from '../../engine/math';
 import type { Player } from '../../engine/player';
 import { psxMaterial } from '../../engine/shaders';
 import { Warp } from '../../engine/warp';
@@ -156,7 +156,7 @@ function carve(bits: Builder, rune: number, x: number, y: number, z: number, yaw
 }
 
 export function buildShrine(kit: ShrineKit): Shrine {
-  const { wood, stone, snow, bits, hull, fence, ground } = kit;
+  const { wood, stone, snow, bits, hull, fence, ghost, ground } = kit;
   const gy = (t: number, n: number) => ground(...at(t, n));
   const p3 = (t: number, n: number, y: number): P3 => {
     const [x, z] = at(t, n);
@@ -302,9 +302,18 @@ export function buildShrine(kit: ShrineKit): Shrine {
   let ashore = 0;
   flights.forEach((f, k) => {
     for (let i = 1; i <= STEPS; i++) {
-      slab(wood, f.t + (i - 1) * RUN - 0.03, f.t + i * RUN + 0.02, f.n - HALF, f.n + HALF, f.y + i * RISE, 0.07, TIMBER, BOARD);
+      slab(wood, f.t + (i - 1) * RUN - 0.03, f.t + i * RUN + 0.02, f.n - HALF, f.n + HALF, f.y + i * RISE, 0.07, TIMBER, BOARD, 'none');
       // (snow lies where nobody treads: along the edge of every other one)
       if (i % 2 === 0 && i < STEPS) put(snow, f.t + (i - 0.5) * RUN, f.n + HALF - 0.17, f.y + i * RISE).box(0.2, 0.03, RUN * 0.8, SNOW);
+    }
+    // (The treads are only drawn. What is walked on is one even slope laid over them, from the boards a
+    // tread's depth before the first of them to the edge of the last, which is level with the landing
+    // it comes to: see FindKit.ghost.)
+    {
+      const q = (t: number, n: number, y: number) => v(p3(t, n, y));
+      const [ta, tb] = [f.t - RUN, f.t + (STEPS - 1) * RUN];
+      ghost.reset().quad(q(ta, f.n - HALF, f.y), q(ta, f.n + HALF, f.y), q(tb, f.n + HALF, f.y1), q(tb, f.n - HALF, f.y1));
+      ghost.quad(q(tb, f.n - HALF, f.y1), q(tb, f.n + HALF, f.y1), q(f.t1 + 0.03, f.n + HALF, f.y1), q(f.t1 + 0.03, f.n - HALF, f.y1));
     }
     // two beams under the treads, a rail down each side, and a pair of legs half-way
     for (const s of [-0.42, 0.42]) strut(wood, v(p3(f.t - 0.1, f.n + s, f.y), -0.3), v(p3(f.t1 + 0.1, f.n + s, f.y1), -0.3), 0.09, 0.18, DARK, DARK);
@@ -387,19 +396,76 @@ export function buildShrine(kit: ShrineKit): Shrine {
   const F = -25.0;                                            // its front edge, out over the slope
   const Y = gy(C, BACK) - 0.05;
   const tp = (t: number, n: number): P3 => p3(t, n, Y);
-  // The stones climb past its east side, and stop where the slope has come level with its boards:
-  // there the last of them is a flag at the boards' own height, hard against their edge.
+  // The stones climb past its east side, and the way is brought round onto the boards in a made bend:
+  // a fan of five stone steps about the end of the east rail, winding a quarter turn as they climb,
+  // the fifth level with the boards and hard against their edge: the threshold. A kerb of stone goes
+  // round the outside of the fan and keeps the hillside off it. (There was one flag, set where the
+  // slope came level with the boards: the hill is steep here, half of the flag was under the snow, and
+  // the way onto the boards was a square turn off the end of it.) The fan begins where the snow on the
+  // stones' line is five steps below the boards, so every step of it stands clear of the slope.
   const TS = E + 0.8;
   const nTop = reach(TS, Y, -27, -37);
+  const WIND = 5;
+  const [R0, R1] = [0.12, 1.3];
+  /** the fan's centre is on the boards' edge, this far along it (and never so far up that its head is in the hill) */
+  const nC = Math.max(reach(TS, Y - WIND * 0.25 - 0.1, -22, -37), nTop + 0.25 + R1);
+  const RISE_F = clamp((Y - gy(TS, nC) - 0.1) / WIND, 0.1, 0.3);
+  /** a place on the fan: so many degrees round it from where the stones arrive, so far out from its centre */
+  const fan = (deg: number, r: number): [number, number] => [E + 0.02 + r * Math.cos(rad(deg)), nC - r * Math.sin(rad(deg))];
   const lineT = (n: number) => lerp(PT, TS, smooth(-16.5, -23.5, n));
-  for (let n = -13.7; n > nTop + 1.0; n -= 1.25) {
+  // (the last stone is a short pace from the fan, and the stones are spaced evenly back from it)
+  const nLast = nC + 0.8;
+  const count = Math.max(1, Math.round((-13.7 - nLast) / 1.25));
+  for (let i = 0; i <= count; i++) {
+    const n = lerp(-13.7, nLast, i / count);
     const s = on(lineT(n), n);
     hull.add(stone, () => stone.reset().translate(s.x, s.y - 0.12, s.z).rotateY(YAW_N).box(1.3, 0.22, 0.8, STONE_A, STONE_B, 0.6), true, false);
   }
-  const FLAG: [number, number] = [nTop - 0.5, nTop + 0.6];
-  slab(stone, E + 0.02, E + 1.5, FLAG[0], FLAG[1], Y, 0.5, STONE_A, STONE_B, 'floor', 0.6);
+  /** A block of stone on a four-cornered plan (road coordinates, in order round it), its top at `y`
+   *  and its sides going down into the ground under its lowest corner: stood on. */
+  const block = (b: Builder, plan: [number, number][], y: number, c: RGB, cTop: RGB, deep = 0) => {
+    const P = plan.map(([t, n]) => at(t, n));
+    const foot = deep ? y - deep : Math.min(...plan.map(([t, n]) => gy(t, n))) - 0.5;
+    let turn = 0;
+    for (let i = 0; i < 4; i++) turn += P[i][0] * P[(i + 1) % 4][1] - P[(i + 1) % 4][0] * P[i][1];
+    // (so ordered that its top looks up and its sides look out)
+    const Q = turn < 0 ? P : [...P].reverse();
+    const make = () => {
+      b.reset().quad([Q[0][0], y, Q[0][1]], [Q[1][0], y, Q[1][1]], [Q[2][0], y, Q[2][1]], [Q[3][0], y, Q[3][1]], [0, 0, 1, 1], cTop);
+      for (let i = 0; i < 4; i++) {
+        const [p, q] = [Q[i], Q[(i + 1) % 4]];
+        b.quad([p[0], foot, p[1]], [q[0], foot, q[1]], [q[0], y, q[1]], [p[0], y, p[1]], [0, 0, 1, Math.max(0.4, (y - foot) * 0.6)], c, c, cTop, cTop);
+      }
+    };
+    if (deep) make();
+    else hull.add(b, make, true, false);
+  };
+  const SWEEP = 90 / WIND;
+  const topOf = (k: number) => Y - (WIND - 1 - k) * RISE_F;
+  for (let k = 0; k < WIND; k++) {
+    const [a0, a1] = [k * SWEEP, (k + 1) * SWEEP];
+    block(stone, [fan(a0, R0), fan(a0, R1), fan(a1, R1), fan(a1, R0)], topOf(k), STONE_A, STONE_B);
+    // the kerb outside it, and the snow that lies along the kerb
+    block(stone, [fan(a0, R1), fan(a0, R1 + 0.22), fan(a1, R1 + 0.22), fan(a1, R1)], topOf(k) + 0.2, STONE_A, STONE_B);
+    block(snow, [fan(a0 + 1.5, R1 + 0.02), fan(a0 + 1.5, R1 + 0.2), fan(a1 - 1.5, R1 + 0.2), fan(a1 - 1.5, R1 + 0.02)], topOf(k) + 0.27, [0.9, 0.95, 1.06], SNOW, 0.07);
+  }
+  // (What is walked on, out from the middle of the fan, is one even slope from the edge of each step to
+  // the edge of the next: up off the snow onto the first, and level on the last. See FindKit.ghost.)
+  {
+    const RIN = 0.45;
+    const edge = (deg: number, y: number | null): [V3, V3] => {
+      const [a, b] = [fan(deg, RIN), fan(deg, R1)];
+      return [v(p3(a[0], a[1], y ?? gy(a[0], a[1]) + 0.02)), v(p3(b[0], b[1], y ?? gy(b[0], b[1]) + 0.02))];
+    };
+    let [a0, b0] = edge(-16, null);
+    for (let k = 0; k <= WIND; k++) {
+      const [a1, b1] = edge(k < WIND ? k * SWEEP : 90, topOf(Math.min(k, WIND - 1)));
+      ghost.reset().quad(a0, b0, b1, a1);
+      [a0, b0] = [a1, b1];
+    }
+  }
   // snow poles with lanterns, beside the way: two on the climb, one where it reaches the stage
-  for (const n of [-19.5, -25.5, nTop + 1.9]) {
+  for (const n of [-19.5, -25.5, nC + 1.3]) {
     const s = on(lineT(n) + 1.3, n);
     wood.reset().translate(s.x, s.y - 0.3, s.z).box(0.09, 1.5, 0.09, TIMBER);
     column(s.x, s.z, 0.08, s.y - 0.3, s.y + 1.5);
@@ -413,8 +479,8 @@ export function buildShrine(kit: ShrineKit): Shrine {
   // tread: the road and the lay-by are ploughed, and the stair is boards.)
   {
     const up: [number, number][] = [[PT, ashore + 0.2]];
-    for (let n = -14.5; n > nTop + 0.9; n -= 1.5) up.push([lineT(n), n]);
-    up.push([TS, nTop + 0.7]);
+    for (let n = -14.5; n > nC + 0.9; n -= 1.5) up.push([lineT(n), n]);
+    up.push([TS, nC + 0.3]);
     trail(up, 1.6);
   }
 
@@ -499,7 +565,7 @@ export function buildShrine(kit: ShrineKit): Shrine {
   torii(kit, g2.x, Y, g2.z, YAW_N, GW, 3.5);
   // A low rail round every open edge: along the front as far as the gate's posts, round the bay,
   // and down both sides. On the west it runs back until it is in the snow; on the east it stops
-  // at the flag, which is the way on and off.
+  // at the fan of flags, which is the way on and off.
   const low = { top: 0.86, bars: [0.56, 0.26], lo: POST_A, hi: POST_B };
   const post = GW / 2 + 0.17;
   rail(tp(W + 0.08, F - 0.08), tp(C - post, F - 0.08), low);
@@ -507,10 +573,10 @@ export function buildShrine(kit: ShrineKit): Shrine {
   for (const s of [-1, 1]) rail(tp(C + s * (BAY - 0.08), F - 0.05), tp(C + s * (BAY - 0.08), F + OUT - 0.08), low);
   rail(tp(C - BAY + 0.08, F + OUT - 0.08), tp(C + BAY - 0.08, F + OUT - 0.08), low);
   rail(tp(W + 0.08, F - 0.08), tp(W + 0.08, reach(W + 0.08, Y, F, BACK - 3) + 0.25), low);
-  rail(tp(E - 0.08, F - 0.08), tp(E - 0.08, FLAG[1] + 0.06), low);
+  rail(tp(E - 0.08, F - 0.08), tp(E - 0.08, nC - R0 + 0.1), low);
   // (a post on the far side of the way in, standing in the edge of the snow)
   {
-    const q = tp(E - 0.08, FLAG[0] - 0.06);
+    const q = tp(E - 0.08, nC - R1 - 0.1);
     wood.reset().translate(q.x, Y - 0.1, q.z).rotateY(YAW_T).box(0.08, 0.99, 0.08, POST_A, POST_B, 0.7);
     column(q.x, q.z, 0.06, Y - 0.1, Y + 0.89);
   }
@@ -594,9 +660,9 @@ export function buildShrine(kit: ShrineKit): Shrine {
     on(PT, -15.7),
     on(lineT(-20.5), -20.5),
     on(lineT(-26.5), -26.5),
-    on(TS, nTop + 1.2),
-    tp(TS, nTop + 0.05),
-    tp(E - 0.9, nTop + 0.3),
+    on(TS, nC + 1.0),
+    p3(...fan(45, 0.8), topOf(2)),
+    tp(E - 0.9, nC - 0.8),
     tp(C + 2.9, BACK + 2.2),
     tp(C + 0.85, BACK + 2.9),
   );

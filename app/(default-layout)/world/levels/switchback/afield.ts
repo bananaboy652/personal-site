@@ -10,6 +10,7 @@ import { type Group, type Material, Mesh, type ShaderMaterial, Vector3 } from 't
 import { person } from '../../cast/human';
 import type { BakedLight } from '../../engine/builder';
 import { Builder } from '../../engine/builder';
+import { Deck, DeckShape } from '../../engine/deck';
 import type { Engine, Interactable } from '../../engine/engine';
 import { Figure } from '../../engine/figure';
 import { G } from '../../engine/font';
@@ -28,7 +29,7 @@ import type { Drive } from './drive';
 import { Bath, bathNook } from './bath';
 import { type Wreck, buildWreck } from './finds';
 import type { Truck } from './props';
-import { type Ground, Hull, LOOP_GATE_AZ, type P3, ROAD, ROAD_W, across, banks, benchPath, descentPath, inGap, loopPath, loopWorks, nearest, poles, ribbon } from './road';
+import { type Ground, Hull, LOOP_GATE_AZ, type P3, ROAD, ROAD_W, across, banks, benchPath, descentPath, inGap, loopEnds, loopPath, loopWorks, nearest, poles, ribbon } from './road';
 import { Rail } from './ride';
 import { Run } from './run';
 import { Passage, type Shrine, buildShrine } from './shrine';
@@ -148,7 +149,9 @@ export class Afield {
   private roadAt: number[] = [];
   private loopAt: number[] = [];
   private loop: P3[] = [];
-  private plough: { mesh: Mesh; beacon: number; x: number; y: number; z: number; fx: number; fz: number; near: boolean; rumble: number };
+  private plough: { mesh: Mesh; beacon: number; x: number; y: number; z: number; fx: number; fz: number; near: boolean; rumble: number; seen: number; pitch: number };
+  /** what of the plough is solid to somebody on foot, and can be stood on and ridden (deck.ts) */
+  readonly ploughDeck: Deck;
   /** whoever is at the plough's wheel: made the first time it comes near enough to see into its cab */
   private ploughman: Figure | null = null;
   /** the last spot the ground was asked about, and the answer (see `surface`) */
@@ -233,13 +236,31 @@ export class Afield {
       const h = ROAD_W / 2 + 0.16;
       const cA: RGB = [0.62, 0.65, 0.74];
       const cB: RGB = [0.86, 0.89, 0.98];
-      // a ramp of packed snow up onto the deck from the lay-by
+      // The run-in from the lay-by: the road's surface carried back onto the lay-by's own packed snow
+      // and lost in it. Where it meets the deck it is the deck's colour; over a few lengths back, and
+      // out to either side, it pales to the lay-by's, so that there is no edge to it anywhere. (It was
+      // one dark slab, square at every corner.) The middle of it is the ramp that feet and wheels climb.
       {
         const w = ROAD_W / 2;
-        const [dx, dz] = [-az * 3.4, ax * 3.4];               // back the way the bridge has come
-        const lo = (s: number): [number, number, number] => [p0.x + ax * w * s + dx, floor(p0.x + ax * w * s + dx, p0.z + az * w * s + dz) + 0.03, p0.z + az * w * s + dz];
-        const hi = (s: number): [number, number, number] => [p0.x + ax * w * s, p0.y, p0.z + az * w * s];
-        hull.add(roadB, () => roadB.reset().quad(lo(-1), lo(1), hi(1), hi(-1), [0, 0, 1, 0.5], [0.5, 0.54, 0.68], [0.5, 0.54, 0.68], DECK, DECK));
+        const LAY: RGB = [0.69, 0.74, 0.9];
+        const back = [0, 1.2, 3.2, 5.8];                       // metres back the way the bridge has come
+        const tone: RGB[] = [DECK, [0.46, 0.49, 0.62], [0.6, 0.65, 0.8], LAY];
+        const far = (s: number) => floor(p0.x + ax * w * s - az * 3.2, p0.z + az * w * s + ax * 3.2) + 0.03;
+        const at0 = (s: number, k: number): [number, number, number] => {
+          const [x, z] = [p0.x + ax * w * s - az * back[k], p0.z + az * w * s + ax * back[k]];
+          const g = floor(x, z) + (Math.abs(s) > 1 ? 0.02 : 0.03);
+          // (down from the deck to the lay-by in one even fall, and on the lay-by's own surface after that)
+          return [x, k === 0 ? (Math.abs(s) > 1 ? g : p0.y) : back[k] < 3.2 && Math.abs(s) <= 1 ? Math.max(g, lerp(p0.y, far(s), back[k] / 3.2)) : g, z];
+        };
+        const out = 1 + 1.5 / w;
+        for (let k = 0; k + 1 < back.length; k++) {
+          hull.add(roadB, () => roadB.reset().quad(at0(-1, k + 1), at0(1, k + 1), at0(1, k), at0(-1, k), [0, k * 0.4, 1, k * 0.4 + 0.4], tone[k + 1], tone[k + 1], tone[k], tone[k]));
+          // (beside it, from where the parapets' piers are passed: thinning out sideways to nothing)
+          if (k > 0) {
+            roadB.reset().quad(at0(1, k + 1), at0(out, k + 1), at0(out, k), at0(1, k), [0, 0, 0.4, 0.4], tone[k + 1], LAY, LAY, tone[k]);
+            roadB.reset().quad(at0(-out, k + 1), at0(-1, k + 1), at0(-1, k), at0(-out, k), [0, 0, 0.4, 0.4], LAY, tone[k + 1], tone[k], LAY);
+          }
+        }
       }
       const wing = (fx: number, fz: number, tx: number, tz: number) => {
         const len = Math.hypot(tx - fx, tz - fz);
@@ -269,6 +290,8 @@ export class Afield {
     const rowed = windrow(bench, () => road);
     hull.add(snowB, () => banks(snowB, bench, ROAD_W, BANK, floor, 3.2, (p) => rowed(p) * bathNook(p.x, p.z)), true, false);
     poles(bits, bench, ROAD_W, 15);
+    // (and the loop is built into the ground at both its ends: abutment, piers, wing walls, banked snow)
+    loopEnds(conc, snowB, hull, loop, bench, floor);
 
     /* ---- the valley floor: the river's banks, the town, the station ---- */
 
@@ -401,11 +424,38 @@ export class Afield {
     pb.reset().translate(0, 0.05, 2.3).rotateY(0.32).box(3.3, 1.0, 0.14, steel, [0.7, 0.74, 0.84], 0.5);
     for (const [wx, wz] of [[-0.95, 1.0], [0.95, 1.0], [-0.95, -1.7], [0.95, -1.7]]) pb.reset().translate(wx, 0.5, wz).rotateZ(Math.PI / 2).translate(0, -0.15, 0).prism(0.5, 0.5, 0.3, 8, { color: [0.08, 0.08, 0.1], capTop: true, capBottom: true });
     pb.reset().translate(0, 2.4, 0.75).box(0.3, 0.2, 0.3, [1.6, 0.8, 0.2]);
+    // Across its back, a tailboard at the height of a high step, and a step on the back of the hopper
+    // above it: where the gritter's mate rides, and the way up onto it for anybody else.
+    pb.reset().translate(0, 0.78, -2.98).box(1.7, 0.12, 0.56, steel, [0.62, 0.66, 0.76], 0.5);
+    for (const x of [-0.74, 0.74]) pb.reset().translate(x, 0.5, -2.78).box(0.09, 0.3, 0.14, steel);
+    pb.reset().translate(0, 1.52, -2.775).box(1.0, 0.08, 0.45, steel, [0.62, 0.66, 0.76], 0.5);
+    for (const x of [-0.46, 0.46]) pb.reset().translate(x, 0.9, -2.97).box(0.05, 0.62, 0.05, steel);
     const pm = new Mesh(pb.build(), psxMaterial(shared, { map: local.panel, vertexColors: true }));
     pm.frustumCulled = false;
     pm.visible = false;
     root.add(pm);
-    this.plough = { mesh: pm, beacon: glows.add(0, FLOOR - 80, 0, 1.3, [0, 0, 0]), x: 0, y: FLOOR - 80, z: 0, fx: 0, fz: 1, near: false, rumble: 0 };
+    this.plough = { mesh: pm, beacon: glows.add(0, FLOOR - 80, 0, 1.3, [0, 0, 0]), x: 0, y: FLOOR - 80, z: 0, fx: 0, fz: 1, near: false, rumble: 0, seen: -1, pitch: 0 };
+    // What of it is solid, in its own space (its nose is its +z): its body, the hopper behind the cab
+    // (whose top is carried on to the cab's back, so that nobody goes down the crack between them),
+    // the cab and its roof, the tailboard and the step, and the blade with the top of it to stand on.
+    {
+      const [bx, bz] = [1.65 * Math.cos(0.32), 1.65 * Math.sin(0.32)];
+      const [nx, nz] = [Math.sin(0.32) * 0.16, Math.cos(0.32) * 0.16];
+      this.ploughDeck = new Deck(
+        pm,
+        new DeckShape()
+          .box(-1.0, 1.0, -2.7, 1.7, 0.25, 1.4)
+          .box(-0.9, 0.9, -2.55, -0.05, 1.4, 2.3)
+          .box(-0.95, 0.95, -0.05, 1.55, 1.4, 2.3, false)
+          .floor(-0.95, 0.95, -0.05, 1.55, 2.4)
+          .box(-0.85, 0.85, -3.26, -2.7, 0.5, 0.9)
+          .floor(-0.5, 0.5, -3.0, -2.55, 1.6)
+          .wall(bx, 2.3 - bz, -bx, 2.3 + bz, 0.05, 1.05)
+          .face([bx - nx, 1.05, 2.3 - bz - nz], [-bx - nx, 1.05, 2.3 + bz - nz], [-bx + nx, 1.05, 2.3 + bz + nz], [bx + nx, 1.05, 2.3 - bz + nz])
+          .build(),
+        'metal',
+      );
+    }
 
     // what each way is to a wheel or a boot (see `surface`), and the box it lies in
     const boxed = (pts: P3[], half: number, is: Surface) => {
@@ -703,19 +753,15 @@ export class Afield {
     this.wayside.tick(dt, pl, v, this.plough);
     this.run.tick(dt, v);
 
-    // the plough is as solid as it looks, and can be heard coming
+    // The plough is as solid as it looks, and can be heard coming. (To somebody on foot it is a deck:
+    // walked into, jumped onto, and ridden. See ploughDeck. Something driven is shouldered aside.)
     const pl0 = this.plough;
     const pd = Math.hypot(x - pl0.x, z - pl0.z);
-    if (pd < 2.7 && pd > 0.01 && Math.abs(y - pl0.y) < 3) {
+    if (v && pd < 2.7 && pd > 0.01 && Math.abs(y - pl0.y) < 3) {
       const k = (2.7 - pd) / pd;
-      if (v) {
-        v.x += (x - pl0.x) * k;
-        v.z += (z - pl0.z) * k;
-        v.slow(0.7);
-      } else {
-        pl.x += (x - pl0.x) * k;
-        pl.z += (z - pl0.z) * k;
-      }
+      v.x += (x - pl0.x) * k;
+      v.z += (z - pl0.z) * k;
+      v.slow(0.7);
     }
     if (pl0.near && (pl0.rumble -= dt) <= 0) {
       pl0.rumble = 0.24;
@@ -847,8 +893,18 @@ export class Afield {
     const k = clamp((s - at0[i - 1]) / Math.max(at0[i] - at0[i - 1], 0.001));
     const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
     const p = this.plough;
-    p.fx = ((b.x - a.x) / len) * dir;
-    p.fz = ((b.z - a.z) / len) * dir;
+    // Which way the road runs here. It comes round to that over a moment, as a thing with a wheelbase
+    // does: turned to each new length of road all at once, it threw whoever was stood on it about.
+    // (Going back the way it came, at either end of its beat, it is simply turned about.)
+    const [wx, wz] = [((b.x - a.x) / len) * dir, ((b.z - a.z) / len) * dir];
+    const since = time - p.seen;
+    p.seen = time;
+    const ease = since > 0 && since < 0.2 && p.mesh.visible && p.fx * wx + p.fz * wz > 0.2 ? 1 - Math.exp(-since * 7) : 1;
+    const [ex, ez] = [p.fx + (wx - p.fx) * ease, p.fz + (wz - p.fz) * ease];
+    const el = Math.hypot(ex, ez) || 1;
+    p.fx = ex / el;
+    p.fz = ez / el;
+    p.pitch += (Math.asin(clamp(((a.y - b.y) * dir) / len, -0.6, 0.6)) - p.pitch) * ease;
     // it keeps to its own side of the road (the yard it has to itself: it comes off its side as it
     // turns in, and is back on it as it leaves)
     const side = yard ? 1.7 * Math.max(0, 1 - s / 9, 1 - (end - s) / 9) : 1.7;
@@ -860,13 +916,16 @@ export class Afield {
     const d = Math.hypot(cam.x - p.x, cam.z - p.z);
     m.visible = d < 520;
     m.position.set(p.x, p.y, p.z);
-    m.rotation.set(Math.asin(clamp(((a.y - b.y) * dir) / len, -0.6, 0.6)), Math.atan2(p.fx, p.fz), 0, 'YXZ');
+    m.rotation.set(p.pitch, Math.atan2(p.fx, p.fz), 0, 'YXZ');
     const blink = Math.floor(time * 3) % 2 ? 1 : 0.1;
     this.c.glows.setPos(p.beacon, p.x, p.y + 2.75, p.z);
     this.c.glows.setColor(p.beacon, 1.6 * blink, 0.75 * blink, 0.15 * blink);
     p.near = d < 90;
     const ahead = who ? (who.x - p.x) * p.fx + (who.z - p.z) * p.fz : -1;
-    const wait = !!who && ahead > -1 && ahead < 26 && Math.abs((who.x - p.x) * p.fz - (who.z - p.z) * p.fx) < 6 && Math.abs(who.y - p.y) < 5;
+    const abeam = who ? Math.abs((who.x - p.x) * p.fz - (who.z - p.z) * p.fx) : 0;
+    // (somebody who has climbed onto it is not in its way: it takes them with it)
+    const aboard = !!who && ahead > -3.6 && ahead < 3.2 && abeam < 1.9 && who.y > p.y + 0.4;
+    const wait = !!who && !aboard && ahead > -1 && ahead < 26 && abeam < 6 && Math.abs(who.y - p.y) < 5;
     return { head: { x: p.x + p.fx * 2.4, y: p.y + 1.1, z: p.z + p.fz * 2.4 }, tail: { x: p.x - p.fx * 2.8, y: p.y + 1.1, z: p.z - p.fz * 2.8 }, wait };
   }
 

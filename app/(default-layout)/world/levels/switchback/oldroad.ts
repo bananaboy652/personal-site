@@ -407,6 +407,20 @@ export function buildOldRoad(kit: FieldKit, lamps: FieldLamp[], lights: BakedLig
       }
     });
   }, true, false);
+  // What is walked on is not the treads but one even slope laid over them (never drawn), from the edge
+  // of each to the edge of the next: it leaves the level place at that place's own height and comes
+  // to the ground at the last tread's, and nobody's eye drops a step at a time on the way down.
+  {
+    const ramp = new Builder();
+    const edge = (s: number, y: number): [V3, V3] => [w3(...way(s, -0.12), y), w3(...way(s, WAY_W + 0.12), y)];
+    let [a0, b0] = edge(0, Math.max(ly, treads[0].y));
+    for (const q of treads) {
+      const [a1, b1] = edge(q.s1, q.y);
+      upQuad(ramp, a0, a1, b1, b0, [0, 0, 1, 1], [1, 1, 1]);
+      [a0, b0] = [a1, b1];
+    }
+    kit.solid.add(new Mesh(ramp.build()), { wall: false });
+  }
   treads.forEach((q, i) => {
     const next = treads[i + 1];
     const h = heading(q.s1 - 0.01);

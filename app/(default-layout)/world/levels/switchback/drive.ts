@@ -3,6 +3,7 @@
 // it leaves in the snow, the snow its wheels throw up, the horn, and fetching
 // it back if it ever falls out of the world.
 import { BufferGeometry, Float32BufferAttribute, type Group, Mesh, type Texture } from 'three';
+import { Deck, DeckShape } from '../../engine/deck';
 import type { Engine } from '../../engine/engine';
 import type { Particles } from '../../engine/fx';
 import { clamp, rad } from '../../engine/math';
@@ -62,6 +63,23 @@ export class Drive {
       helm: { at: [-TRUCK.wheel[0], TRUCK.wheel[1], -TRUCK.wheel[2]], radius: 0.17, lean: 1.07 },
       reach: 3.4,
     });
+    // What of it is solid to somebody on foot, and can be jumped onto and ridden (deck.ts), in the
+    // carrier's own space (its nose down -z): its body all round up to the tops of the drop sides,
+    // the bed inside them, those tops themselves (stepped over, coming and going), the cab, and the
+    // roof of the cab under its snow.
+    this.vehicle.deck = new Deck(
+      carrier,
+      new DeckShape()
+        .box(-0.74, 0.74, -1.72, 1.74, 0.2, 0.96, false)
+        .floor(-0.69, 0.69, -0.31, 1.66, 0.72)
+        .floor(-0.76, -0.66, -0.33, 1.74, 0.96)
+        .floor(0.66, 0.76, -0.33, 1.74, 0.96)
+        .floor(-0.76, 0.76, 1.64, 1.74, 0.96)
+        .box(-0.74, 0.74, -1.66, -0.35, 0.9, 1.84, false)
+        .floor(-0.68, 0.68, -1.38, -0.38, 1.9)
+        .build(),
+      'metal',
+    );
     this.safe = { x: this.vehicle.x, y: this.vehicle.y, z: this.vehicle.z, heading: this.vehicle.heading, t: 0 };
     this.road = { ...this.safe };
 

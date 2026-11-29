@@ -363,7 +363,11 @@ export function buildShrine(kit: ShrineKit): Shrine {
     // (trodden bare in the middle: snow lies at the ends of each)
     for (const s of [-1, 1]) put(snow).translate(s * 2.9, top, LEN + (i + 0.5) * going + 0.02).box(1.7, 0.05, going - 0.1, SNOW);
   }
-  const ramp: V3[] = [p3(3.8, w1, LEN - 0.05), p3(-3.8, w1, LEN - 0.05), p3(-3.8, level, zT), p3(3.8, level, zT)];
+  // (What the feet find: one even slope laid over the steps from the edge of each to the edge of the
+  // next, beginning a tread's depth in front of the first, and the top one level with the terrace.
+  // It used to run under them from foot to head, and feet went up through the stone.)
+  const ramp: V3[] = [p3(3.8, w1, LEN - going), p3(-3.8, w1, LEN - going), p3(-3.8, level, zT - going), p3(3.8, level, zT - going)];
+  const rampTop: V3[] = [p3(3.8, level, zT - going), p3(-3.8, level, zT - going), p3(-3.8, level, zT + 0.05), p3(3.8, level, zT + 0.05)];
   hull.add(stone, () => put(stone).translate(0, w1 - 0.7, (zT + zB) / 2).box(TH * 2, level - w1 + 0.7, TD, STONE_A, STONE_B, 0.45));
   // snow lies along its sides and its back; the middle is swept
   for (const s of [-1, 1]) put(snow).translate(s * (TH - 1.0), level, (zT + zB) / 2 - 0.1).box(1.9, 0.05, TD - 0.5, [0.94, 0.99, 1.1]);
@@ -452,6 +456,6 @@ export function buildShrine(kit: ShrineKit): Shrine {
     flames: fires,
     lights,
     loop,
-    floors: [ramp],
+    floors: [ramp, rampTop],
   };
 }

@@ -15,6 +15,10 @@ export interface FindKit {
   snow: Builder;
   bits: Builder;
   hull: Hull;
+  /** Never drawn, and floor only: what the feet find where what is drawn is a flight of steps. Every
+   *  flight is walked on one even slope from the edge of each step to the edge of the next, so that
+   *  the eye of whoever goes up or down it does not climb or drop a step at a time. */
+  ghost: Builder;
   /** the land as it is drawn */
   ground(x: number, z: number): number;
 }

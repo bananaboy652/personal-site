@@ -44,7 +44,7 @@ import { parseScript } from '../../engine/talk';
 import { BANK, BARK, type FieldKit, type FieldLamp, GLASS, IRON, PACKED, SNOW, Sheet, TIMBER, bar, drum, lampStake, lantern, log, mixc, mulc, rope, upQuad } from './fieldkit';
 import { buildOldRoad } from './oldroad';
 import { EMBER } from './props';
-import { type P3, banks, ribbon } from './road';
+import { type P3, bankEnds, banks, ribbon } from './road';
 import { D, N, at } from './terrain';
 
 /** The strip, in road coordinates (t along the mountainside, n out over the valley): where its
@@ -179,7 +179,12 @@ export function buildAirfield(kit: AirfieldKit): Airfield {
   // (laid in one even fall: no length of it lies below the line between its neighbours)
   for (let pass = 0; pass < 3; pass++) for (let i = 1; i < strip.length - 1; i++) strip[i].y = Math.max(strip[i].y, (strip[i - 1].y + strip[i + 1].y) / 2);
   hull.add(road, () => ribbon(road, strip, STRIP.width, PACKED));
-  hull.add(snow, () => banks(snow, strip, STRIP.width, BANK, ground, 3), true, false);
+  // Its sides: the packed snow stands proud of the field, most of all down the low side, and a bank
+  // of snow slopes away from it all the way round, both ends included.
+  hull.add(snow, () => {
+    banks(snow, strip, STRIP.width, BANK, ground, 3);
+    bankEnds(snow, strip, STRIP.width, BANK, ground, 3);
+  }, true, false);
   /** the strip's surface, s metres down it and `off` to the left of its middle */
   const onStrip = (s: number, off = 0): P3 => {
     const k = Math.min(Math.max((s + BACK) / 6.16, 0), strip.length - 1.001);

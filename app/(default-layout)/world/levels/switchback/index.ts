@@ -452,6 +452,11 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       solid: this.ground,
       eye: 1.86,
       vehicles: [this.drive.vehicle],
+      // (the plough is somewhere to stand, and takes whoever stands on it along: it is moved before they are)
+      decks: [],
+      before: (dt) => {
+        if (this.afield) this.updateCar(dt, e.time);
+      },
       tick: (dt, pl, v) => this.walkTick(dt, pl, v),
       // (everything but the bend itself is made when somebody first steps in: until then it is all snow)
       // (...and the summit tunnel's floor is dry road, whoever asks)
@@ -502,6 +507,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.interactables.push(...this.afield.interactables);
     // the ski plane up at the airfield is something else that can be driven
     this.walk.vehicles?.push(this.afield.plane);
+    this.walk.decks?.push(this.afield.ploughDeck);
   }
 
   /** Somebody stepped into the scene, or back out to the page. */
@@ -1470,7 +1476,8 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     su.lamps.forEach((id, i) => this.glows.setColor(id, (i ? 1.0 : 1.4) * su.k, (i ? 0.56 : 0.8) * su.k, (i ? 0.2 : 0.3) * su.k));
     su.mats.forEach((m, i) => (i < 3 ? (m.uniforms.uBaked.value = su.k) : (m.uniforms.uTint.value as Vector3).setScalar(0.04 + 0.96 * su.k)));
     this.updateTrain(dt);
-    this.updateCar(dt, time);
+    // (while somebody is out there it has been moved already this frame: see Walk.before)
+    if (!this.engine.exploring || !this.afield) this.updateCar(dt, time);
     if (walking && this.tag.mode === 'home' && this.fox.state === 'sit') this.tag.mode = 'tag';
     if (walking && this.tag.mode !== 'home') this.updateFoxAfoot(dt, time);
     else this.updateFox(dt, time);
@@ -1778,26 +1785,8 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       }
       return;
     }
-    // the truck is in the way like anything else, and so is the plane's body (its wings are overhead)
-    const shove = (o: Vehicle, hw: number, hl: number) => {
-      const hr = rad(o.heading);
-      const dx = pl.x - o.x;
-      const dz = pl.z - o.z;
-      const along = dx * Math.sin(hr) - dz * Math.cos(hr);
-      const side = dx * Math.cos(hr) + dz * Math.sin(hr);
-      if (Math.abs(along) >= hl || Math.abs(side) >= hw || pl.y > o.y + 1.7 || pl.y < o.y - 1.6) return;
-      if (hw - Math.abs(side) < hl - Math.abs(along)) {
-        const k = (hw - Math.abs(side)) * (side < 0 ? -1 : 1);
-        pl.x += Math.cos(hr) * k;
-        pl.z += Math.sin(hr) * k;
-      } else {
-        const k = (hl - Math.abs(along)) * (along < 0 ? -1 : 1);
-        pl.x += Math.sin(hr) * k;
-        pl.z -= Math.cos(hr) * k;
-      }
-    };
-    if (this.present) shove(t, t.o.half[0] + 0.3, t.o.half[1] + 0.3);
-    shove(this.afield.plane, 0.95, 3.5);
+    // (The truck is in the way like anything else, and so is the plane's body: each has a deck, which
+    // is what stops whoever walks into it, and what they stand on if they jump up onto it. See deck.ts.)
     // an empty can underfoot is kicked along
     const pace = Math.hypot(pl.vx, pl.vz);
     this.cans.forEach((can, i) => {
