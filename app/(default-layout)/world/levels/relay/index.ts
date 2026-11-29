@@ -63,7 +63,8 @@ import {
   pole, rocks, signalLamp, smallMast, strut, trigPoint, yardGround,
 } from './station';
 import { CAGE, CRATE_AT, DISHES, DOOR_LAMP, MAST_DOOR, mastCage, mastWalls } from './station';
-import { feederRack, makeHull, yardLamps } from './yard';
+import { BACKGATE } from './land';
+import { BAY, backWay, makeHull, onBackWay, wayLamps, yardLamps, yardWays, yardWorks } from './yard';
 import { FINGER, PLANE_AT, PLANE_HEADING, SHELTER, SOCK, SOCK_H, WIND_TO, fingerpost, pathStones, stripGround, stripLamps, stripMarkers, stripPath, stripYard, windsock } from './strip';
 import { relayTextures } from './textures';
 
@@ -954,6 +955,8 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     const [mx, mz] = MAST;
 
     yardGround(b);
+    // (the road brought in through the gate, and the ways the yard is worked by: laid on its gravel)
+    yardWays(b.gravel);
     fence(b);
     mastFittings(b, DISHES);
     mastCage(b);
@@ -977,7 +980,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     // a hull that is never drawn, so that no cable or louvre is a wall by itself.
     const works = makeBuilders();
     const hull = makeHull();
-    feederRack(works, hull);
+    yardWorks(works, hull, ground);
     mastWalls(hull.wall);
 
     // the road: gravel as far as the cattle grid, tarmac under the cloud, and a verge either side
@@ -999,6 +1002,8 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     stripMarkers(b);
     pathStones(b, ground);
     fingerpost(b, FINGER[0], ground(FINGER[0], FINGER[1]), FINGER[1]);
+    // (and another just outside the back gate, where the way down to it starts)
+    fingerpost(b, BACKGATE[0] - 0.55, ground(BACKGATE[0] - 0.55, z0 - 0.6), z0 - 0.6);
     const tarMat = psxMaterial(shared, { map: this.rt.tarmac, vertexColors: true, texFade: [70, 220] });
     for (const m of [this.mesh(tar, tarMat), this.mesh(verge, this.groundMat)]) if (m) this.solid.add(m);
 
@@ -1024,13 +1029,14 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       const yaws = [r() * 3.1, r() * 3.1 + 1.4];
       const bush = r() < 0.2 ? 0.5 + r() * 0.5 : 0;
       // (nothing grows where somebody lies. The dice are thrown all the same, so every other tuft is where it was.)
-      if (!lain(x, z)) {
+      // (nor on the beaten way out of the back gate)
+      if (!lain(x, z) && !onBackWay(x, z)) {
         for (const yaw of yaws) {
           tufts.reset().translate(x, y - 0.04, z).rotateY(yaw);
           tufts.quad([-s * 0.6, 0, 0], [s * 0.6, 0, 0], [s * 0.6, s, 0], [-s * 0.6, s, 0], [0, 0, 1, 1], c);
         }
       }
-      if (bush && !lain(x + 0.7, z + 0.4) && !lain(x + 0.2, z + 0.4) && !lain(x + 1.2, z + 0.4)) heath.reset().translate(x + 0.7, y + 0.05, z + 0.4).blob(bush, { seed: i, detail: 0, jitter: 0.3, squash: [1.3, 0.45, 1.1], color: [0.36, 0.26, 0.36], colorTop: [0.6, 0.42, 0.56], uvScale: 0.6 });
+      if (bush && !lain(x + 0.7, z + 0.4) && !lain(x + 0.2, z + 0.4) && !lain(x + 1.2, z + 0.4) && !onBackWay(x + 0.7, z + 0.4)) heath.reset().translate(x + 0.7, y + 0.05, z + 0.4).blob(bush, { seed: i, detail: 0, jitter: 0.3, squash: [1.3, 0.45, 1.1], color: [0.36, 0.26, 0.36], colorTop: [0.6, 0.42, 0.56], uvScale: 0.6 });
     }
     this.mesh(tufts, psxMaterial(shared, { map: this.tex.tuft, vertexColors: true, cut: true, twoSided: true, wind: [0.07, 1.2, 1], windUv: true, texFade: [50, 140] }));
     this.mesh(heath, this.groundMat);
@@ -1046,6 +1052,8 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     way.push(PATH[PATH.length - 1]);
     // (and the way down from the brow behind the yard to the airstrip, trodden the same)
     stripPath(trod, ground);
+    // (and up from the head of that to the gate in the back fence, with the ruts of the fuel cart beside both)
+    backWay(trod, ground);
     trod.reset();
     for (let i = 0; i < way.length - 1; i++) {
       const [ax, az] = way[i], [bx, bz] = way[i + 1];
@@ -1199,7 +1207,8 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     // the lamps down either side of the airstrip (on the yard lamp's time switch)
     for (const l of stripLamps()) this.stripGlows.push({ id: this.glows.add(l.p[0], l.p[1], l.p[2], 0.3, [0, 0, 0]), col: l.col });
     // the yard's own small lamps, each a glow where its glass is (they are on the yard lamp's time switch too)
-    for (const l of yardLamps()) this.yardGlows.push({ id: this.glows.add(l.p[0], l.p[1], l.p[2], l.size, [0, 0, 0]), col: l.col });
+    for (const l of yardLamps(ground)) this.yardGlows.push({ id: this.glows.add(l.p[0], l.p[1], l.p[2], l.size, [0, 0, 0]), col: l.col });
+    for (const [lx, ly, lz] of wayLamps(ground)) this.solid.circle(lx, lz, 0.09, ly - 1, ly + 1.2);
     // moths at the yard lamp
     for (let i = 0; i < 6; i++) this.moths.push({ id: this.glows.add(0, -999, 0, 0.05, [0, 0, 0]), a: this.r() * TAU, r: 0.3 + this.r() * 0.7, h: this.r() * 0.8 - 0.5, w: 1.6 + this.r() * 2.6 });
   }
@@ -1748,15 +1757,15 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       ],
     });
 
-    // the buggy, left on the grass outside the gate with its nose to the road
+    // the buggy, stood in its bay just inside the road gate with its nose to the road
     const b = makeBuilders();
     buggy(b);
     const model = new Group();
     this.bakeAll(b, model);
     this.buggyHome.add(model);
-    const bx = GATEWAY[1] + 3.6, bz = FENCE[3] + 3.9;
-    this.buggyHome.position.set(bx, this.land.ground(bx, bz) + 0.02, bz);
-    this.buggyHome.rotation.y = 2.02;
+    const [bx, bz] = BAY;
+    this.buggyHome.position.set(bx, YARD + 0.03, bz);
+    this.buggyHome.rotation.y = Math.PI;
     this.root.add(this.buggyHome);
     this.buggy = new Vehicle(e, {
       object: this.buggyHome,
