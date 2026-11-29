@@ -156,7 +156,9 @@ const PARK_HEADING = -60;
 const ENTER: [number, number] = [15.5, -1.0];
 const POLE = polar(39, 20.8);
 const MACHINE = polar(44.9, 16.2);
-const SHELTER = polar(57, 17.4);
+/** (Back toward the rim of the lay-by: where it first stood, three paces nearer the bend, the truck drove
+ *  straight through it on its way in.) */
+const SHELTER = polar(57, 20.3);
 const CRATE = polar(37.5, 4.7);
 const FOX_HOME = polar(29.0, 7.4);
 const FOX_WAY: [number, number][] = [FOX_HOME, [6, -7.4], [11, -8], [16.5, -4], [23.8, 3.9]];

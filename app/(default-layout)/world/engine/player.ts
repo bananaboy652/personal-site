@@ -43,6 +43,12 @@ const GRAVITY_CUT = 52;
 const GRAVITY_DOWN = 34;
 /** how long after walking off an edge a jump still counts */
 const COYOTE = 0.11;
+/** Hopping: a jump taken within this long of the feet touching down, while still moving, carries on a
+ *  little faster than the last (metres a second more each time, up to a limit), the way holding jump
+ *  and running does in games of a certain age. Feet left on the ground lose it again at once. */
+const HOP_WINDOW = 0.1;
+const HOP_GAIN = 1.25;
+const HOP_MAX = 14;
 /** the length of a stride, walking and running */
 const STRIDE = 0.78;
 const STRIDE_RUN = 1.18;
@@ -76,6 +82,10 @@ export class Player {
   /** degrees the view rolls into a sideways step, and degrees the lens opens at a run */
   lean = 0;
   kick = 0;
+  /** speed built up by hopping, over and above a run: metres a second */
+  hop = 0;
+  /** how long the feet have been on the ground since they last came down */
+  private stood = 1;
   private stride = 0;
   private coyote = 0;
   private fell = 0;
@@ -85,7 +95,7 @@ export class Player {
   private home = { x: 0, y: 0, z: 0, yaw: 0 };
 
   place(x: number, y: number, z: number, yaw: number) {
-    Object.assign(this, { x, y, z, yaw, vx: 0, vy: 0, vz: 0, pitch: 0, onGround: false, swimming: false });
+    Object.assign(this, { x, y, z, yaw, vx: 0, vy: 0, vz: 0, pitch: 0, onGround: false, swimming: false, hop: 0 });
     this.home = { x, y, z, yaw };
   }
 
@@ -131,7 +141,9 @@ export class Player {
     }
 
     const grounded = this.onGround || this.swimming;
-    const speed = this.swimming ? SWIM : c.run ? RUN : WALK;
+    const pace = this.swimming ? SWIM : c.run ? RUN : WALK;
+    if (this.swimming) this.hop = 0;
+    const speed = pace + this.hop;
     const tx = wx * speed;
     const tz = wz * speed;
     const dvx = tx - this.vx;
@@ -172,7 +184,11 @@ export class Player {
       this.swimming = false;
       if (this.onGround) {
         this.coyote = COYOTE;
+        this.stood += h;
+        // (feet that stay down, or somebody who has all but stopped, lose whatever hopping had built)
+        if (this.stood > 0.22 || Math.hypot(this.vx, this.vz) < pace * 0.5) this.hop = Math.max(0, this.hop - 45 * h);
         if (c.jump) {
+          if (this.stood <= HOP_WINDOW && Math.hypot(this.vx, this.vz) > WALK * 0.8) this.hop = Math.min(HOP_MAX, this.hop + HOP_GAIN);
           this.y = Math.max(this.y, g);
           this.vy = JUMP;
           this.onGround = false;
@@ -199,6 +215,7 @@ export class Player {
           this.y = g;
           this.vy = 0;
           this.onGround = true;
+          this.stood = 0;
           if (this.fell < -2.5) {
             this.landed = -this.fell;
             // the knees take it: the view drops and comes back
@@ -213,6 +230,8 @@ export class Player {
       this.kick += (0 - this.kick) * Math.min(1, dt * 8);
       return;
     }
+    // (run into something and the speed is gone, however it was come by)
+    if (this.hop > 0) this.hop = Math.min(this.hop, Math.max(0, Math.hypot(this.vx, this.vz) - pace + 2.5));
     // fell out of the world: back to where you came in
     if (this.y < -2500) this.place(this.home.x, this.home.y + 2, this.home.z, this.home.yaw);
     // Each stride: the head dips as a foot comes down and rises through the middle of the step.
@@ -234,7 +253,7 @@ export class Player {
     // further on a long fall (fall.ts); it shuts again briskly when the ground arrives
     const side = this.vx * rx + this.vz * rz;
     this.lean += (clamp(side / RUN, -1, 1) * 1.6 - this.lean) * Math.min(1, dt * 7);
-    const open = (fast && this.onGround ? 4.5 : 0) + (this.onGround ? 0 : rushOf(this.vy) * 9);
+    const open = (fast && this.onGround ? 4.5 : 0) + (this.onGround ? 0 : rushOf(this.vy) * 9) + Math.min(9, this.hop * 0.65);
     this.kick += (open - this.kick) * Math.min(1, dt * (open < this.kick - 2 ? 12 : 4.5));
   }
 }
