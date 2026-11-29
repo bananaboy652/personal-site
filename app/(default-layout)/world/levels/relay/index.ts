@@ -9,9 +9,19 @@
 // other masts blink, out of step, further and further off: the rest of the
 // chain. Beyond them all, on a crag, the tower.
 //
-// The pointer works the signal lamp on the hut's roof. The horn carries, and
-// the chain answers it one mast at a time. The plate under the lamp says what
-// the station is for: light answers light.
+// Nothing here follows the pointer. The things to touch are the masts out on
+// the cloud: under the pointer a mast's lamp burns a little brighter and
+// steadier, and pressing it sends it a light. The signal lamp on the hut's
+// roof turns to it by itself, as a thing on a motor does, and gives one long
+// flash; the mast answers, and the answer is passed on down the chain to the
+// tower, which replies last. (Press the tower itself and the lamp holds its
+// light on it: three seconds, and the tower answers.) The horn carries, and
+// the chain answers that too, one mast at a time. The plate under the lamp
+// says what the station is for: light answers light.
+//
+// From the air the aeroplane does by hand what the lamp does from the roof:
+// fly close past a mast and it wakes, with a note of its own, and stays awake
+// between visits. Wake the whole chain and the tower answers the aeroplane.
 //
 // Scrolling the page takes the night on into the small hours: the stars come
 // right out, the town under the cloud goes to bed, and the chain can be seen
@@ -49,6 +59,7 @@ import { Plane } from '../../engine/plane';
 import { type Player, Vehicle } from '../../engine/player';
 import { customMaterial, psxMaterial } from '../../engine/shaders';
 import { Sky } from '../../engine/sky';
+import { store } from '../../engine/store';
 import { Timeline, easeOut } from '../../engine/timeline';
 import { type Below, buildBelow } from './below';
 import { Cat } from './cat';
@@ -96,13 +107,14 @@ const GLOW_AZ = -9;
 const MOON_AZ = 4.4;
 
 const HOURS: Record<string, Hour> = {
-  // the resting state: the blue hour, the last of the light going
+  // the resting state: the blue hour, the last of the light going. (It is a touch further on into night
+  // than it was: the same blues, about a tenth deeper overhead, so that the lamps and the windows tell.)
   bluehour: {
     label: 'Blue hour',
-    zenith: k('#050a22'),
-    mid: k('#0f2258'),
-    horCool: k('#1b3870'),
-    horWarm: k('#3e7ab4'),
+    zenith: k('#050a22', 0.78),
+    mid: k('#0f2258', 0.87),
+    horCool: k('#1b3870', 0.93),
+    horWarm: k('#3e7ab4', 0.97),
     glowCore: k('#a8d2ea'),
     glowAz: GLOW_AZ,
     glowWidth: 2.4,
@@ -111,18 +123,18 @@ const HOURS: Record<string, Hour> = {
     mistTop: CLOUD + 7,
     mistRange: 15,
     mist: 0.96,
-    ambient: k('#0c1430'),
-    hemi: k('#1a2b5e', 0.95),
+    ambient: k('#0c1430', 0.9),
+    hemi: k('#1a2b5e', 0.87),
     sunAz: GLOW_AZ,
     sunEl: 13,
-    sunCol: k('#3f6297', 0.75),
-    fillCol: k('#0a1126'),
+    sunCol: k('#3f6297', 0.7),
+    fillCol: k('#0a1126', 0.92),
     rim: k('#7fa8d8', 0.55),
-    stars: 0.5,
+    stars: 0.62,
     moonEl: 20,
     moonTint: [0.92, 0.95, 1],
-    cloudLit: k('#8098c6'),
-    cloudShade: k('#1a2850'),
+    cloudLit: k('#8098c6', 0.94),
+    cloudShade: k('#1a2850', 0.9),
     town: 0.6,
     streaks: 0.85,
     streakLit: k('#7fa3cf'),
@@ -265,16 +277,19 @@ const BROW_YAW = -40;
 const BIKE: [number, number] = [GATEWAY[1] + 7.2, FENCE[3] + 0.35];
 /** Who is about. Will lies on his back in the grass just below the tor, beside the path, with his feet
  *  to the mast, looking at the sky; there is room beside him (further from the path) to lie down too.
- *  The cat's seat is at his head. Nothing is planted on any of the three. */
+ *  The cat's seat is a stride above his head, side on to him (not with its back end in his face), and
+ *  when somebody lies down it takes itself off to a place of its own a few metres beyond their feet.
+ *  Nothing is planted on any of them. */
 const WILL: [number, number] = [1.17, -10.0];
 const BESIDE: [number, number] = [2.37, -10.0];
-const CAT_HOME: [number, number] = [0.62, -9.15];
+const CAT_HOME: [number, number] = [0.85, -8.35];
+const CAT_AWAY: [number, number] = [1.77, -13.5];
 /** A storm lantern stands in the grass at his other hand, turned low. Somebody in dark clothes on a dark
  *  hill is found by it from the tor; it is not enough light to spoil the sky. */
 const LANTERN: [number, number] = [0.16, -10.35];
 /** where somebody lying down takes up room: the two of them, head to foot, the cat, and the lantern */
 const lain = (x: number, z: number) =>
-  (x > WILL[0] - 1.05 && x < BESIDE[0] + 1.05 && z > WILL[1] - 1.5 && z < WILL[1] + 1.35) || Math.hypot(x - CAT_HOME[0], z - CAT_HOME[1]) < 0.45 || Math.hypot(x - LANTERN[0], z - LANTERN[1]) < 0.4;
+  (x > WILL[0] - 1.05 && x < BESIDE[0] + 1.05 && z > WILL[1] - 1.5 && z < WILL[1] + 1.35) || Math.hypot(x - CAT_HOME[0], z - CAT_HOME[1]) < 0.5 || Math.hypot(x - CAT_AWAY[0], z - CAT_AWAY[1]) < 0.55 || Math.hypot(x - LANTERN[0], z - LANTERN[1]) < 0.4;
 /** how long the beacon takes to come round */
 const BEAT = 4.8;
 const SODIUM: RGB = [1.0, 0.56, 0.2];
@@ -326,6 +341,18 @@ interface Relay {
   far: number;
   /** which note it is in the chain */
   note: number;
+  /** its number in the chain (this station is no. 7, so nothing out there is) */
+  num: number;
+  /** what the pointer touches, and how far its lamp has come up under it, 0..1 */
+  it?: Interactable;
+  hot: number;
+  /** how big its lamp is drawn */
+  size: number;
+  /** An aeroplane has been past and woken it (kept between visits): it burns steadier from then on.
+   *  `held` is how long it still holds the flare it woke with, and `by` whether the aeroplane is by it now. */
+  woken: boolean;
+  held: number;
+  by: boolean;
 }
 
 export default class TheRelay extends BaseLevel<Hour> implements Level {
@@ -428,6 +455,8 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   private pulse = 0;
   private beatAt = 0;
   private sync = 0;
+  /** seconds left of the whole chain keeping time together, alight to the horizon: the tower has answered an aeroplane */
+  private chorus = 0;
 
   // the signal lamp
   private yoke = new Group();
@@ -440,6 +469,9 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   private beamDir = new Vector3(-0.5, -0.3, -0.8).normalize();
   private aim = new Vector3(-200, CLOUD, -500);
   private aimHeld = 0;
+  /** A light being sent: what the lamp is turning to (a mast, or with none the tower), which way it pointed
+   *  when it set off, how long the turn takes, how far through all of it is, and what has happened so far. */
+  private sent: { at: Vector3; rl: Relay | null; from: Vector3; turn: number; t: number; open: boolean; answered: boolean; shut: boolean } | null = null;
   private lampOn = 0;
   private hold = 0;
   private armed = true;
@@ -503,7 +535,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.sky = new Sky(shared, this.tex, { stars: 1300, band: 1000, clouds: 9, cloudBand: [1.6, 7.5], seed: 31 });
     this.sky.drift = 0.0006;
     this.root.add(this.sky.group);
-    this.night = new Night(shared, this.sky, this.tex.waterNoise);
+    this.night = new Night(shared, this.sky);
 
     // the hill
     this.groundMat = psxMaterial(shared, { map: this.tex.ground, vertexColors: true, texFade: [60, 240] });
@@ -536,16 +568,21 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       // (the horn is the page's to sound: on foot it is not something to use)
       { id: 'horn', label: 'Sound the horn', center: new Vector3(HORN[0], HORN[1], HORN[2]), radius: 2.4, reach: 26, frameOnly: true, hidden: () => this.inside, onClick: () => this.horn() },
       { id: 'beacon', label: 'The beacon', center: new Vector3(MAST[0], YARD + BEACON_Y, MAST[1]), radius: 3.2, reach: 95, hidden: () => this.inside, onClick: () => this.ripple(0) },
-      ...this.relays.map((rl, i): Interactable => ({
+      // The masts of the chain, the tower and this station's own lamp are the things to touch. A mast is
+      // given room round its lamp generous enough for a thumb. (Pressing the lamp itself sends a light to
+      // the nearest of them: the whole way down the chain.)
+      ...this.relays.map((rl, i): Interactable => (rl.it = {
         id: `relay-${i}`,
-        label: `Relay ${i + 1}`,
+        label: `Relay ${rl.num}`,
         center: rl.top,
-        radius: Math.max(9, rl.top.length() * 0.011),
+        radius: Math.max(12, rl.top.length() * 0.03),
         reach: 1e5,
         marker: false,
         hidden: () => this.inside || this.under > 0.3 || rl.far > this.now.reach + 0.05,
-        onClick: () => this.pluck(rl),
+        onClick: () => this.send(rl),
       })),
+      { id: 'tower', label: 'The tower', center: this.tower.mid, radius: 190, reach: 1e5, marker: false, hidden: () => this.inside || this.under > 0.3, onClick: () => this.send(null) },
+      { id: 'lamp', label: 'The signal lamp', center: this.pivot, radius: 0.9, marker: false, frameOnly: true, onClick: () => this.send(this.relays[0]) },
       this.buggy.interactable,
       this.plane.interactable,
       this.cat.hello,
@@ -725,10 +762,57 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     if (!soft) this.pulseNow();
   }
 
-  /** One relay, on its own. */
-  private pluck(rl: Relay) {
-    rl.flare = 1;
-    this.engine.audio.chime(rl.note, { gain: 0.18, decay: 4, octave: 1 });
+  /** Send a light. The lamp on the hut's roof turns to a mast of the chain (or, with none given, to the
+   *  tower) by itself, as a thing on a motor does: about a second, starting and stopping gently. Then
+   *  its shutter opens for one long flash. A mast answers that, and its answer is passed on down the
+   *  chain (see answer). The tower wants the light held on it, and the lamp holds it: three seconds
+   *  (watchTower counts them, as it does for somebody working the lamp by hand). */
+  send(rl: Relay | null) {
+    const e = this.engine;
+    if (!this.power.signal) {
+      e.hud.toast('Nothing. The roof lamp is dead.', 3);
+      e.audio.ui('deny');
+      return;
+    }
+    if (this.timeline) return;                             // (the opening has the lamps in hand)
+    if (this.manned) this.man(false);
+    const at = rl ? rl.top : this.towerMarks[2];
+    const to = this.tmp.copy(at).sub(this.pivot).normalize();
+    if (!e.settings.motion) {
+      // (a still picture: it is simply done)
+      this.beamDir.copy(to);
+      if (rl) this.answer(rl);
+      else this.solve();
+      return;
+    }
+    const turn = clamp(0.55 + this.beamDir.angleTo(to) * 0.5, 0.8, 1.7);
+    this.sent = { at, rl, from: this.beamDir.clone(), turn, t: 0, open: false, answered: false, shut: false };
+    // the motor: a low whirr that winds up and down again, and the clunk of it stopping
+    const near = this.lampHeard();
+    e.audio.tone({ f: [62, 118], dur: turn * 0.55, type: 'sawtooth', gain: 0.06 * near, attack: 0.12, lp: 520, send: 0.25 });
+    e.audio.tone({ f: [118, 58], dur: turn * 0.5, type: 'sawtooth', gain: 0.06 * near, attack: 0.02, lp: 520, at: turn * 0.5, send: 0.25 });
+    e.audio.noise({ dur: 0.05, gain: 0.3 * near, type: 'lowpass', f: 300, attack: 0.002, at: turn, send: 0.3 });
+  }
+
+  /** How loud the lamp's own works are from where the listener is: plain on the roof, faint from the tor. */
+  private lampHeard() {
+    const cam = this.engine.camera.position;
+    return Math.max(0.3, smooth(130, 8, Math.hypot(cam.x - this.pivot.x, cam.y - this.pivot.y, cam.z - this.pivot.z)));
+  }
+
+  /** A mast has had a light: it answers, and the answer goes on from it down the chain, mast to mast,
+   *  further and further off, out to the tower, which is the last to reply. */
+  private answer(first: Relay) {
+    const audio = this.engine.audio;
+    const from = this.relays.indexOf(first);
+    const list = this.relays.slice(from).filter((rl) => rl === first || rl.far <= this.now.reach + 0.05 || !this.engine.settings.motion);
+    list.forEach((rl, i) =>
+      this.after(i === 0 ? 0 : 0.55 + i * 0.42 + (rl.far - first.far) * 0.6, () => {
+        rl.flare = 1;
+        audio.chime(rl.note, { gain: (i === 0 ? 0.18 : 0.13) * (1 - rl.far * 0.6), decay: i === 0 ? 4 : 3.6, octave: 1 });
+      }),
+    );
+    this.after(0.55 + (this.relays.length - from) * 0.42 + 2.2, () => this.towerReplies(false));
   }
 
   /** The beacon gives an extra beat at once. */
@@ -929,9 +1013,12 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     const withMast = ISLANDS.filter((o) => o.mast > 0).map((o) => ({ o, d: Math.hypot(o.x, o.z) })).sort((a, c) => a.d - c.d);
     const furthest = withMast[withMast.length - 1].d;
     const notes = [7, 14, 12, 19, 10, 15, 17, 22, 24, 14, 19, 26, 21, 24, 29, 26];
+    // (which of them an aeroplane has woken on an earlier visit)
+    const kept = store.notes(this.id);
     withMast.forEach(({ o, d }, i) => {
       const y = islandHeight(o, o.x, o.z);
       const top = new Vector3(o.x, y + o.mast, o.z);
+      const num = i < 6 ? i + 1 : i + 2;
       this.relays.push({
         island: o,
         top,
@@ -941,6 +1028,12 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
         flare: 0,
         far: clamp((d - 700) / (furthest - 700)),
         note: notes[i % notes.length],
+        num,
+        hot: 0,
+        size: 3 + d * 0.0019,
+        woken: kept.includes(`woke-${num}`),
+        held: 0,
+        by: false,
       });
     });
   }
@@ -1156,6 +1249,8 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
         { x: 2.4, z: 2.2, face: 345, from: [1.55, 1.55] },
         { x: 5.6, z: 0.4, face: 300, from: [3.95, -0.25] },
       ],
+      // (beyond the feet of whoever is lying down, with its back to them and its face to the mast)
+      away: { x: CAT_AWAY[0], z: CAT_AWAY[1], face: 0 },
       watch: [mx, YARD + BEACON_Y, mz],
     });
 
@@ -1284,9 +1379,10 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     // down in the cloud the world closes in
     const eyeY = e.camera.position.y;
     const under = e.exploring ? smooth(CLOUD + 5, CLOUD - 8, eyeY) : 0;
-    // lying on your back in the grass, the blue hour goes on into night: over half a minute, and back more quickly
+    // lying on your back in the grass, the blue hour goes on into night: in the couple of seconds it takes
+    // to lie back and look up, and back again as quickly
     const lying = e.resting;
-    this.nightK = clamp(this.nightK + (lying ? dt / 32 : -dt / 8));
+    this.nightK = clamp(this.nightK + (lying ? dt / 2.6 : -dt / 3.5));
     const nk = smooth(0, 1, this.nightK);
     let w = this.now;
     if (under > 0) w = blend(w, UNDER, under);
@@ -1304,7 +1400,9 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     // (the stars the page shows give way to the same stars held steady, among all the others)
     if (nk > 0) this.sky.setStars(w.stars * (1 - nk));
     this.night.set(nk, w.stars);
-    this.night.update(dt, lying);
+    // (the picture of the sky is made in the first moments, a little a frame: more of the frame is given
+    // to it while the opening has the screen dark, or somebody is already on foot)
+    this.night.update(dt, lying, e.exploring || time < 1.5);
     // It sounds different inside the cloud. And for somebody lying still the wind drops and the music
     // sits back, until it is quiet enough to hear the mast hum.
     const voice = under > 0.6 ? 'below' : this.nightK > 0.06 ? 'rest' : 'open';
@@ -1367,16 +1465,25 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.darkFor = mastOn ? 0 : this.darkFor + dt;
     const hurry = this.darkFor > 4 ? 2.6 : 1;
     this.sync = Math.max(0, this.sync - dt / 14);
-    const locked = smooth(0, 0.25, this.sync) * smooth(0, 0.2, 1 - this.sync);
+    this.chorus = Math.max(0, this.chorus - dt);
+    const locked = Math.max(smooth(0, 0.25, this.sync) * smooth(0, 0.2, 1 - this.sync), smooth(0, 4, this.chorus));
     for (const rl of this.relays) {
       rl.phase = (rl.phase + (dt / rl.period) * hurry) % 1;
       rl.flare = Math.max(0, rl.flare - dt / 1.6);
       // (sat on the bench long enough, they fall into step with this one for a while)
       const ph = lerp(rl.phase, phase, locked);
       const own = still ? 0.7 : Math.pow(0.5 - 0.5 * Math.cos(ph * TAU), 2.6);
-      const seen = smooth(rl.far - 0.12, rl.far + 0.02, w.reach) * this.lit.chain;
-      const v = Math.min(1.6, (0.04 + 0.96 * own) * seen + rl.flare * 1.3 * Math.max(seen, 0.5));
+      // (with the whole chain awake and the tower answering, every one of them is seen, however far off)
+      const seen = Math.max(smooth(rl.far - 0.12, rl.far + 0.02, w.reach), this.chorus > 0 ? 1 : 0) * this.lit.chain;
+      // Under the pointer its lamp comes up and holds: that is all a pointer does to it. One that an
+      // aeroplane has woken never sinks as low as the rest, and holds the flare it woke with a while.
+      rl.hot += ((this.engine.hovered === rl.it ? 1 : 0) - rl.hot) * Math.min(1, dt * 7);
+      rl.held = Math.max(0, rl.held - dt);
+      const floor = rl.woken ? 0.34 : 0.1;
+      const level = lerp(floor + (1 - floor) * own, 1, Math.max(rl.hot * 0.8, smooth(0, 4, rl.held) * 0.9));
+      const v = Math.min(1.6, level * seen * (1 + 0.3 * rl.hot) + rl.flare * 1.3 * Math.max(seen, 0.5));
       this.glows.setColor(rl.glow, 2.6 * v, 0.2 * v + 0.6 * rl.flare * rl.flare, 0.14 * v + 0.45 * rl.flare * rl.flare);
+      this.glows.setSize(rl.glow, rl.size * (1 + 0.22 * rl.hot));
     }
   }
 
@@ -1441,28 +1548,72 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.glows.setColor(this.windowGlow, 0.5 * bulb, 0.3 * bulb, 0.13 * bulb);
   }
 
-  /** Turn the signal lamp to where the pointer is. Left alone it goes out and hangs its head. */
+  /** Work the signal lamp. Nothing here follows the pointer: the lamp turns only when it has been sent
+   *  to something (see send), or while somebody on the roof has hold of it and is aiming it by eye. Left
+   *  alone it is dark, and after a moment hangs its head. */
   private aimLamp(dt: number, time: number) {
     const e = this.engine;
     const u = e.shared;
-    const ray = this.tmp;
     const cam = e.camera.position;
-    const walking = e.exploring;
-    const pointed = e.pointerRay(ray);
     const live = this.power.signal && !this.timeline;
-    if (live && (walking ? this.manned : pointed && !e.inScope && !e.hud.menu)) {
-      // where the line of sight meets the cloud, or a long way out along it if it never does
+    const s = this.sent;
+    // what the shutter is asked for, and how smartly it moves
+    let lit = 0;
+    let snap = 0.9;
+    if (live && e.exploring && this.manned) {
+      // in somebody's hands: where their line of sight meets the cloud, or a long way out along it if it never does
+      const ray = this.tmp;
+      e.pointerRay(ray);
       const t = ray.y < -0.02 ? Math.min(900, (CLOUD - cam.y) / ray.y) : 900;
       this.aim.copy(ray).multiplyScalar(Math.max(t, 30)).add(cam);
-      this.aimHeld = walking ? 0.6 : e.touch ? 5 : 1.6;
-    } else this.aimHeld -= dt;
-    const want = this.tmp2.copy(this.aim).sub(this.pivot).normalize();
-    if (this.aimHeld <= -3) want.set(-0.42, -0.5, -0.76).normalize();
-    if (dt > 0) this.beamDir.lerp(want, 1 - Math.exp(-dt * (this.aimHeld > 0 ? 4.2 : 0.8))).normalize();
-    else if (!e.settings.motion) this.beamDir.copy(want);
-    // it comes up when somebody takes hold of it, and dies away when they let go
-    const target = this.aimHeld > 0 && live ? 1 : 0;
-    this.lampOn += (target - this.lampOn) * (dt > 0 ? 1 - Math.exp(-dt * (target ? 5 : 0.9)) : 1);
+      this.aimHeld = 0.6;
+      this.sent = null;
+      if (dt > 0) this.beamDir.lerp(this.tmp2.copy(this.aim).sub(this.pivot).normalize(), 1 - Math.exp(-dt * 4.2)).normalize();
+      lit = 1;
+      snap = 5;
+    } else if (live && s) {
+      s.t += dt;
+      // the turn: eased at both ends, along the shortest way round
+      const to = this.tmp2.copy(s.at).sub(this.pivot).normalize();
+      const k = smooth(0, 1, s.t / s.turn);
+      const ang = s.from.angleTo(to);
+      const sn = Math.sin(ang);
+      if (sn > 1e-3) this.beamDir.copy(s.from).multiplyScalar(Math.sin((1 - k) * ang) / sn).addScaledVector(to, Math.sin(k * ang) / sn).normalize();
+      else this.beamDir.copy(to);
+      // then the shutter: one long flash at a mast; on the tower, held until it has had its three seconds
+      const after = s.t - s.turn;
+      const long = s.rl ? 1.5 : 3.7;
+      if (after >= 0) {
+        lit = after < long ? 1 : 0;
+        snap = lit ? 16 : 8;
+        const near = this.lampHeard();
+        if (!s.open) {
+          s.open = true;
+          e.audio.noise({ dur: 0.03, gain: 0.34 * near, f: 2300, q: 4, send: 0.2 });
+          e.audio.tone({ f: 190, dur: 0.05, type: 'square', gain: 0.07 * near, lp: 900, send: 0.1 });
+        }
+        if (!s.rl) this.aimHeld = 0.5;
+        // (light answers light: the mast replies while the lamp is still on it)
+        if (s.rl && !s.answered && after > 0.85) {
+          s.answered = true;
+          this.answer(s.rl);
+        }
+        if (after >= long && !s.shut) {
+          s.shut = true;
+          e.audio.noise({ dur: 0.03, gain: 0.26 * near, f: 1700, q: 4, send: 0.2 });
+        }
+        if (after > long + 1.4) {
+          this.sent = null;
+          this.aimHeld = 0;
+        }
+      }
+    } else {
+      if (s) this.sent = null;
+      this.aimHeld -= dt;
+      // (nobody has asked anything of it for a while: its head goes down)
+      if (this.aimHeld <= -3 && dt > 0) this.beamDir.lerp(this.tmp2.set(-0.42, -0.5, -0.76).normalize(), 1 - Math.exp(-dt * 0.8)).normalize();
+    }
+    this.lampOn += (lit - this.lampOn) * (dt > 0 ? 1 - Math.exp(-dt * snap) : 0);
     const d = this.beamDir;
     this.yoke.rotation.y = Math.atan2(-d.x, -d.z);
     this.drum.rotation.x = Math.asin(clamp(d.y, -1, 1));
@@ -1474,7 +1625,8 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     spotLight(u, 0, this.lens, d, 6.2, 760, 0.84 * on, 0.96 * on, 1.2 * on);
     // seen from in front, the lens is blinding; from behind, only its spill. Out, it still has an ember in it.
     const facing = clamp(this.tmp.copy(cam).sub(this.lens).normalize().dot(d) * 1.4 + 0.25);
-    const g = on * (0.5 + 2.2 * facing) + (this.power.signal ? 0.05 : 0);
+    // (under the pointer the ember in it comes up a little: it is one of the things that can be touched)
+    const g = on * (0.5 + 2.2 * facing) + (this.power.signal ? (e.hovered?.id === 'lamp' ? 0.3 : 0.05) : 0);
     this.glows.setPos(this.lensGlow, this.lens.x, this.lens.y, this.lens.z);
     this.glows.setColor(this.lensGlow, 0.8 * g, 0.9 * g, 1.05 * g);
   }
@@ -1496,8 +1648,9 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       this.hold = 0;
       this.solve();
     }
-    // (left alone it burns as it always does, and now and then the station sends a light round to it)
-    this.tower.awake += (1 - this.tower.awake) * (1 - Math.exp(-dt * 2.5));
+    // (left alone it burns as it always does, a little brighter under the pointer, and now and then the
+    // station sends a light round to it)
+    this.tower.awake += ((e.hovered?.id === 'tower' ? 1.3 : 1) - this.tower.awake) * (1 - Math.exp(-dt * 2.5));
     if (this.time > this.nextRound) {
       this.nextRound = this.time + 150 + this.r() * 190;
       if (this.power.mast) this.round();
@@ -2209,6 +2362,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.manned = false;
     this.sitting = null;
     this.inGate = false;
+    this.sent = null;
     this.cat.home();
     e.player.eye = 1.7;
     this.inside = false;
@@ -2248,5 +2402,6 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   dispose() {
     super.dispose();
     this.radio.dispose();
+    this.night.dispose();
   }
 }

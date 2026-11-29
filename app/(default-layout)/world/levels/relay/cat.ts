@@ -3,19 +3,25 @@
 // here and it is entirely at home.
 //
 // From the page it sits by the path in front of the tor, side on, and looks
-// about: at the beacon, out over the cloud, at the pointer, at you. Its ears
-// turn by themselves, its tail flicks, it washes, and when the night gets
-// cold it tucks its feet under and becomes a loaf. Say hello and it gets up,
-// stretches and comes round to face you; again, and it trots off down the
-// path to sit on the bench by the radio for a while.
+// about: at the beacon, out over the cloud, and (with the pointer on it) at
+// you. It does not follow the pointer about. Its ears turn by themselves, its
+// tail flicks, it washes, and when the night gets cold it tucks its feet
+// under and becomes a loaf. Say hello and it gets up, stretches and comes
+// round to face you; again, and it trots off down the path to sit on the
+// bench by the radio for a while.
 //
 // On foot it is a creature. It watches you come. It can be stroked (it purrs,
 // and leans into it), after which it may walk with you for a bit. Left alone
 // it does its rounds between a few favourite places: the bench, the top of
 // the survey pillar, a slab of the tor. If you stand still long enough it
 // comes to see what you are doing, and then loses interest. If you lie down
-// to look at the stars it comes and settles beside you. Anything on wheels
-// it gets well out of the way of.
+// to look at the stars it leaves you to it: it takes itself off to a spot a
+// few metres beyond your feet, sits down with its back to you, and watches
+// the mast until you get up. Anything on wheels it gets well out of the way of.
+//
+// Its eyes are a cat's: dark almonds with a small soft light in each. Wide
+// when something has its attention, half shut when it is content, shut when
+// it purrs, loafs or washes. Nothing in them glows.
 //
 // It is one small mesh in one draw call: thirteen stiff parts (hips, chest,
 // head, two ears, four legs, four lengths of tail) moved about by hand here
@@ -24,7 +30,7 @@ import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Euler, Group, Mesh, 
 import { Builder, type V3 } from '../../engine/builder';
 import type { Engine, Interactable } from '../../engine/engine';
 import type { GlowBatch } from '../../engine/fx';
-import { type RGB, clamp, lerp, rng } from '../../engine/math';
+import { type RGB, clamp, hash2, lerp, rng } from '../../engine/math';
 import { psxMaterial } from '../../engine/shaders';
 import type { Solid } from '../../engine/solid';
 
@@ -76,7 +82,7 @@ function parts(): Builder[] {
   blob(HEAD, [-0.037, hy + 0.043, hz - 0.008], 0.047, [1.0, 0.55, 1.1], BLACK, BLACK, 13);
   blob(HEAD, [0, hy - 0.02, hz + 0.062], 0.035, [1.2, 0.8, 0.95], WHITE, WHITE, 15);
   p[HEAD].reset().translate(0, hy - 0.022, hz + 0.09).box(0.016, 0.013, 0.012, PINK);
-  for (const s of [-1, 1]) p[HEAD].reset().translate(s * 0.036, hy + 0.003, hz + 0.061).box(0.023, 0.018, 0.012, [0.2, 0.26, 0.1]);
+  // (its eyes are made apart from the rest: see eyes)
   // ears: one ginger, one black, pink inside
   for (const [i, s, col] of [[EAR_L, 1, GINGER], [EAR_R, -1, BLACK]] as const) {
     p[i].reset().translate(s * 0.047, hy + 0.045, hz - 0.016).rotateZ(-s * 0.22).rotateX(-0.1).prism(0.043, 0, 0.1, 3, { color: col, colorTop: col, twist: 0.25 });
@@ -101,6 +107,62 @@ function parts(): Builder[] {
   }
   blob(TAIL + 3, [0, 0.27, -0.555], 0.015, [1, 1, 1.2], WHITE, WHITE, 23);
   return p;
+}
+
+/** The eyes. Each is a dark almond lying flat on the front of the skull (on the very facet it is drawn
+ *  with, so that it neither stands off the fur nor sinks into it), its outer corner a little higher
+ *  than its inner one, darkest in the middle, with one small soft light in it: the same side of both,
+ *  as a sky to one side would put it. They belong to the head. `shut` says, for every corner of
+ *  them, how far it has to go for the eye to be closed: the lids meet in a line that dips a little
+ *  in the middle, which is how a cat's do when it is pleased. */
+function eyes(): { b: Builder; shut: number[] } {
+  const b = new Builder();
+  const shut: number[] = [];
+  const [, hy, hz] = BIND[HEAD];
+  // the two facets on the front of the skull, as the skull's own blob has them (see parts, and Builder.blob)
+  const R = 0.079, SQ: V3 = [1.12, 0.92, 1.0];
+  const corner = (i: number, v: V3): V3 => {
+    const k = R * (1 + (hash2(i, 9, 97) - 0.5) * 2 * 0.03);
+    return [v[0] * k * SQ[0], hy + v[1] * k * SQ[1], hz + v[2] * k * SQ[2]];
+  };
+  const lo = corner(4, [0, -0.5257, 0.8507]), hi = corner(5, [0, 0.5257, 0.8507]);
+  const W = 0.033, H = 0.02;
+  for (const side of [1, -1]) {
+    const out = corner(side > 0 ? 9 : 11, [side * 0.8507, 0, 0.5257]);
+    // the facet's own frame: n out of it, u along it away from the nose, v up it
+    const e1 = new Vector3(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]), e2 = new Vector3(out[0] - lo[0], out[1] - lo[1], out[2] - lo[2]);
+    const n = new Vector3().crossVectors(e1, e2).multiplyScalar(-side).normalize();
+    const v = e1.clone().normalize();
+    const u = new Vector3().crossVectors(v, n).normalize();
+    if (u.x * side < 0) u.negate();
+    // its middle: so far out from the nose, a little above the middle of the face, and a hair proud of the fur
+    const mid = new Vector3((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2).addScaledVector(u, 0.039).addScaledVector(v, 0.0075).addScaledVector(n, 0.0022);
+    const at = (a: number, h: number, lift = 0): V3 => [mid.x + u.x * a + v.x * h + n.x * lift, mid.y + u.y * a + v.y * h + n.y * lift, mid.z + u.z * a + v.z * h + n.z * lift];
+    // where a point of the open eye goes when the lids close: onto a line through the corners, sagging in the middle
+    const closed = (a: number, h: number) => 0.13 * H * (a / (W / 2)) - 0.16 * H * (1 - (a / (W / 2)) ** 2) + h * 0.13;
+    const tri = (p: [number, number][], c: RGB[], lift: number, gone = false) => {
+      const open = p.map(([a, h]) => at(a, h, lift));
+      // (wound to face out of the skull, whichever side of the nose it is on)
+      const order = side > 0 ? [0, 1, 2] : [0, 2, 1];
+      b.tri(open[order[0]], open[order[1]], open[order[2]], [0, 0], [0, 0], [0, 0], c[order[0]], c[order[1]], c[order[2]], [[n.x, n.y, n.z], [n.x, n.y, n.z], [n.x, n.y, n.z]]);
+      for (const k of order) {
+        const [a, h] = p[k];
+        // (the light in it goes out altogether: it draws in to nothing as the lid comes down over it)
+        const to = gone ? at(0, closed(0, 0), lift) : at(a, closed(a, h), lift);
+        shut.push(open[k][0] - to[0], open[k][1] - to[1], open[k][2] - to[2]);
+      }
+    };
+    // the almond: its inner corner low, its outer corner high, fuller above than below
+    const rim: [number, number][] = [[-0.5, -0.1], [-0.27, -0.4], [0.02, -0.5], [0.3, -0.34], [0.5, 0.15], [0.28, 0.46], [0, 0.52], [-0.28, 0.36]].map(([a, h]) => [a * W, h * H]);
+    const DARK: RGB = [0.015, 0.015, 0.02], IRIS: RGB = [0.17, 0.2, 0.08];
+    for (let i = 0; i < rim.length; i++) tri([[0, 0], rim[i], rim[(i + 1) % rim.length]], [DARK, IRIS, IRIS], 0);
+    // the light in it: small, soft, up and to one side
+    const LIGHT: RGB = [1.25, 1.35, 1.55];
+    const [la, lh, lr] = [-0.16 * W * side, 0.2 * H, 0.085 * W];
+    tri([[la - lr, lh], [la, lh - lr], [la + lr, lh]], [LIGHT, LIGHT, LIGHT], 0.0009, true);
+    tri([[la + lr, lh], [la, lh + lr], [la - lr, lh]], [LIGHT, LIGHT, LIGHT], 0.0009, true);
+  }
+  return { b, shut };
 }
 
 /* ---- how it holds itself ------------------------------------------------------- */
@@ -215,6 +277,8 @@ export interface CatPlaces {
   bench: CatPlace;
   /** others it likes when somebody is about */
   rounds: CatPlace[];
+  /** where it takes itself while somebody is lying down looking at the sky: a few metres beyond their feet, facing away */
+  away: CatPlace;
   /** the thing it watches: the beacon at the head of the mast */
   watch: V3;
 }
@@ -269,7 +333,11 @@ export class Cat {
   private look = { yaw: 0, pitch: 0, wantYaw: 0, wantPitch: 0, hold: 2, tilt: 0 };
   private ears = [{ a: 0, want: 0, t: 1 }, { a: 0, want: 0, t: 2 }];
   private flick = { a: 0, v: 0, next: 3 };
-  private eyes: number[];
+  /** the eyes: which of the mesh's corners are theirs, how far each has to go to shut, how far open they are (0 shut .. 1 wide), and for how much longer something has its attention */
+  private eyeFrom = 0;
+  private eyeShut: Float32Array;
+  private lid = 0.55;
+  private wide = 0;
   private blink = { t: 4, shut: 0 };
   private stride = 0;
   private moving = 0;
@@ -302,17 +370,24 @@ export class Cat {
   private r = rng(5151);
   private news: CatNews = { pulse: 0, cold: 0, lying: null, wheels: null };
 
-  constructor(private engine: Engine, parent: Object3D, private glows: GlowBatch, private solid: Solid, map: Texture, private places: CatPlaces) {
-    // one mesh: every corner knows which part it belongs to, and where it is on that part
-    const built = parts().map((b) => b.build());
+  constructor(private engine: Engine, parent: Object3D, glows: GlowBatch, private solid: Solid, map: Texture, private places: CatPlaces) {
+    // (it used to have a glow in each eye: nothing of it glows now)
+    void glows;
+    // one mesh: every corner knows which part it belongs to, and where it is on that part. The eyes come
+    // last: they are the head's, and are the only corners that move on the part they belong to.
+    const eye = eyes();
+    const built = [...parts(), eye.b].map((b) => b.build());
     const count = built.reduce((n, g) => n + g.getAttribute('position').count, 0);
+    this.eyeFrom = count - eye.shut.length / 3;
+    this.eyeShut = new Float32Array(eye.shut);
     this.rest = new Float32Array(count * 3);
     this.restN = new Float32Array(count * 3);
     this.bone = new Uint8Array(count);
     const uv = new Float32Array(count * 2);
     const col = new Float32Array(count * 3);
     let at = 0;
-    built.forEach((g, i) => {
+    built.forEach((g, part) => {
+      const i = part < N ? part : HEAD;
       const p = g.getAttribute('position') as BufferAttribute;
       const n = g.getAttribute('normal') as BufferAttribute;
       for (let k = 0; k < p.count; k++, at++) {
@@ -337,7 +412,6 @@ export class Cat {
     this.group.add(this.mesh);
     this.group.scale.setScalar(SIZE);
     parent.add(this.group);
-    this.eyes = [glows.add(0, -999, 0, 0.02, [0, 0, 0]), glows.add(0, -999, 0, 0.02, [0, 0, 0])];
     this.place = places.home;
     this.hello = { id: 'cat', label: 'Say hello', center: this.pos, radius: 0.36, marker: false, frameOnly: true, onClick: () => this.greet() };
     this.stroke = { id: 'cat-stroke', label: 'Stroke the cat', center: this.pos, radius: 0.34, reach: 2.3, marker: false, walkOnly: true, onClick: () => this.stroked() };
@@ -440,6 +514,7 @@ export class Cat {
     }
     this.look.hold = Math.min(this.look.hold, 0.3);
     this.flick.v += 3;
+    this.wide = 3;
   }
 
   /* ---- getting about ---- */
@@ -507,6 +582,7 @@ export class Cat {
       for (const [at, f] of [[0, 520], [0.19, 640]] as const) a.tone({ f: [f, f * 1.5], dur: 0.14, type: 'triangle', gain: 0.1 * k, attack: 0.015, vib: [28, 110], lp: 2400, at, pan, send: 0.3 });
     }
     this.blink.t = Math.max(this.blink.t, 0.6);
+    this.wide = Math.max(this.wide, 2.5);
   }
 
   /** How loud something it does is where the listener stands, and from which side. */
@@ -705,25 +781,36 @@ export class Cat {
     }
     if (this.steps.length) return;
 
-    // somebody is lying on their back looking at the sky: after a while, go and be with them
+    // Somebody is lying on their back looking at the sky: it leaves them to it. If it is anywhere near
+    // them (or was walking with them) it gets up, goes round their feet to a spot a few metres beyond
+    // them, and sits down there with its back to them, facing the mast. Sat somewhere well away already,
+    // it stays where it is. Either way it keeps its place until they get up: it does not come between
+    // them, or near anybody's head, and it does none of its rounds.
     this.lyingFor = n.lying && walking ? this.lyingFor + dt : 0;
     if (n.lying && walking) {
+      const away = this.places.away;
       const yr = (n.lying.yaw * Math.PI) / 180;
-      // their head lies the other way from their feet; it settles by their shoulder, on the side that is free
-      const hx = n.lying.x - Math.sin(yr) * 0.62, hz = n.lying.z + Math.cos(yr) * 0.62;
-      const sx = n.lying.x + n.lying.free[0] * 0.74 - Math.sin(yr) * 0.3, sz = n.lying.z + n.lying.free[1] * 0.74 + Math.cos(yr) * 0.3;
-      if (Math.hypot(sx - g.x, sz - g.z) > 0.5 && this.lyingFor > 7) {
-        this.steps = [
-          ...this.down(),
-          { k: 'go', x: sx, z: sz, v: 1.5 },
-          { k: 'turn', to: Math.atan2(hx - sx, hz - sz) },
-          { k: 'pose', p: 'sit', s: 0.45 },
-          { k: 'say', s: 'trill' },
-          { k: 'wait', s: 7 },
-          { k: 'pose', p: 'loaf', s: 0.7 },
-          { k: 'do', fn: () => { this.purr.on = 600; this.since = 0; this.stay = 1e9; } },
-        ];
-        this.stepT = 0;
+      // (how near it is to the pair of them: measured from the middle of whoever lies nearer)
+      const off = Math.min(Math.hypot(n.lying.x - g.x, n.lying.z - g.z), Math.hypot(n.lying.x - n.lying.free[0] * 1.2 - g.x, n.lying.z - n.lying.free[1] * 1.2 - g.z));
+      if (this.place !== away && this.lyingFor > 0.5 && (off < 3.4 || this.tagging > 0 || this.stay < 1e8)) {
+        if (off < 3.4 || this.tagging > 0) {
+          // a point out past their feet first, on whichever side of them it is, so that its way never crosses them
+          const fx = -Math.sin(yr) * -1, fz = Math.cos(yr) * -1;
+          const side = (g.x - n.lying.x + n.lying.free[0] * 0.6) * n.lying.free[0] + (g.z - n.lying.z + n.lying.free[1] * 0.6) * n.lying.free[1] > 0 ? 1 : -1;
+          const rx = n.lying.x - n.lying.free[0] * 0.6 + n.lying.free[0] * side * 2.1 + fx * 0.6, rz = n.lying.z - n.lying.free[1] * 0.6 + n.lying.free[1] * side * 2.1 + fz * 0.6;
+          this.steps = [
+            ...this.down(),
+            { k: 'go', x: rx, z: rz, v: 1.5, near: 0.5 },
+            { k: 'go', x: away.x, z: away.z, v: 1.4 },
+            { k: 'turn', to: bearing(away.face) },
+            { k: 'pose', p: 'sit', s: 0.45 },
+            { k: 'do', fn: () => this.arrive(away) },
+          ];
+          this.stepT = 0;
+          this.tagging = this.curious = 0;
+          this.purr.on = Math.min(this.purr.on, 2);
+        }
+        this.stay = 1e9;
       }
       return;
     }
@@ -817,25 +904,28 @@ export class Cat {
     };
     const cam = e.camera.position;
     const busy = this.steps[0]?.k === 'go' || this.steps[0]?.k === 'hop' || this.steps[0]?.k === 'turn';
-    const ray = this.v2;
+    this.wide = Math.max(0, this.wide - dt);
     if (busy || this.washing > 0.5) {
       L.wantYaw = 0;
       L.wantPitch = 0;
       L.hold = 0.6;
+    } else if (walking && this.news.lying) {
+      // somebody is lying looking at the sky: it has its back to them, and keeps its eyes on the mast and the cloud
+      this.idleLook(dt, lookAt);
     } else if (walking) {
       // on foot it is you it watches, when you are near enough to matter; otherwise it minds its own business
       const d = Math.hypot(cam.x - g.x, cam.z - g.z);
       if (d < 11 && this.bored <= 0 && this.blink.shut <= 0.3) {
         lookAt(cam.x, cam.y - 0.1, cam.z);
         L.hold = 1.2;
+        // (somebody coming up to it has its whole attention, until it has been made a fuss of)
+        if (d < 7 && this.fond <= 0) this.wide = Math.max(this.wide, 0.4);
       } else this.idleLook(dt, lookAt);
-    } else if (e.pointerRay(ray) && !e.inScope && !e.hud.menu) {
-      // from the page: the pointer. Right over it, that means you.
-      const d = this.v.copy(this.pos).sub(cam).length();
-      ray.multiplyScalar(d).add(cam);
-      if (ray.distanceTo(this.pos) < 0.7) lookAt(cam.x, cam.y, cam.z);
-      else lookAt(ray.x, ray.y, ray.z);
+    } else if (e.hovered === this.hello) {
+      // from the page: with the pointer on it, it looks at you. (It does not follow the pointer about.)
+      lookAt(cam.x, cam.y, cam.z);
       L.hold = 1.6;
+      this.wide = Math.max(this.wide, 0.4);
     } else this.idleLook(dt, lookAt);
     const k = 1 - Math.exp(-dt * 13);
     L.yaw += (L.wantYaw - L.yaw) * k;
@@ -1015,22 +1105,25 @@ export class Cat {
       outN[o + 1] = m[b + 3] * nx + m[b + 4] * ny + m[b + 5] * nz;
       outN[o + 2] = m[b + 6] * nx + m[b + 7] * ny + m[b + 8] * nz;
     }
+    // The eyes. Shut for a blink, and while it purrs, loafs or washes; wide while something has its
+    // attention; otherwise half shut, which is a cat that is content. Their corners are moved again here,
+    // each as far toward where it shuts as the lids have come down.
+    const want = this.blink.shut > 0 || this.purr.on > 0 || this.posture === 'loaf' || this.washing > 0.5 ? 0 : this.wide > 0 || this.moving > 0.2 || this.hop ? 1 : 0.52;
+    this.lid += (want - this.lid) * (dt > 0 ? Math.min(1, dt * (want < this.lid ? 26 : 11)) : 1);
+    const closed = 1 - this.lid;
+    const hb = HEAD * 9;
+    const hp = bp[HEAD];
+    const shut = this.eyeShut;
+    for (let v = this.eyeFrom, n = bone.length, s = 0; v < n; v++, s += 3) {
+      const o = v * 3;
+      const x = rest[o] - shut[s] * closed, y = rest[o + 1] - shut[s + 1] * closed, z = rest[o + 2] - shut[s + 2] * closed;
+      outP[o] = m[hb] * x + m[hb + 1] * y + m[hb + 2] * z + hp.x;
+      outP[o + 1] = m[hb + 3] * x + m[hb + 4] * y + m[hb + 5] * z + hp.y;
+      outP[o + 2] = m[hb + 6] * x + m[hb + 7] * y + m[hb + 8] * z + hp.z;
+    }
     const geo = this.mesh.geometry;
     geo.attributes.position.needsUpdate = true;
     geo.attributes.normal.needsUpdate = true;
-
-    // the eyes: they catch whatever light there is, when they are turned your way
-    this.group.updateMatrixWorld();
-    const cam = this.engine.camera.position;
-    const fwd = this.v.set(0, 0, 1).applyQuaternion(bq[HEAD]).applyQuaternion(this.group.quaternion);
-    const eye = this.v2;
-    for (let s = 0; s < 2; s++) {
-      eye.set((s ? -1 : 1) * 0.036, 0.004, 0.07).applyQuaternion(bq[HEAD]).add(bp[HEAD]).applyMatrix4(this.group.matrixWorld);
-      const facing = clamp(((cam.x - eye.x) * fwd.x + (cam.y - eye.y) * fwd.y + (cam.z - eye.z) * fwd.z) / Math.max(0.1, Math.hypot(cam.x - eye.x, cam.y - eye.y, cam.z - eye.z)));
-      const shine = this.blink.shut > 0 ? 0 : Math.pow(facing, 3);
-      this.glows.setPos(this.eyes[s], eye.x + fwd.x * 0.012, eye.y, eye.z + fwd.z * 0.012);
-      this.glows.setColor(this.eyes[s], 0.62 * shine, 0.95 * shine, 0.42 * shine);
-    }
   }
 
   dispose() {

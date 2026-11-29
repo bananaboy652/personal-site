@@ -180,6 +180,9 @@ export function mastFittings(b: Builders, dishes: { y: number; az: number; r: nu
     for (const [x, z, w, d] of [[0, R, 2 * R, 0.06], [0, -R, 2 * R, 0.06], [R, 0, 0.06, 2 * R], [-R, 0, 0.06, 2 * R]] as const) {
       b.paint.reset().translate(mx + x, y - 0.16, mz + z).box(w, 0.34, d, STEEL);
     }
+    // (the joists are given where they are in the world: without this they were laid out from the last
+    // toe board instead, and hung in the sky a hundred metres north of the mast as four black strokes)
+    b.paint.reset();
     for (const s of [-1, 1]) {
       strut(b.paint, [mx + s * hw, y - 1.5, mz + hw], [mx + s * R, y - 0.1, mz + R], 0.09, STEEL);
       strut(b.paint, [mx + s * hw, y - 1.5, mz - hw], [mx + s * R, y - 0.1, mz - R], 0.09, STEEL);
