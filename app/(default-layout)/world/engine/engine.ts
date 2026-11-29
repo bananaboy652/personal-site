@@ -930,7 +930,10 @@ export class Engine {
     pl.flying = false;
     if (w.spawn) pl.place(w.spawn.pos[0], w.spawn.pos[1], w.spawn.pos[2], w.spawn.yaw);
     else {
-      const c = this.camera.position;
+      // (Where the page's own view of this world is from, not wherever the camera happens to be: somebody
+      // who has just come through a gate still has the camera where it was in the world they left, and
+      // used to be put down under it, in the middle of nowhere.)
+      const c = this.pose;
       const g = w.solid.floor(c.x, c.z, c.y + 0.5);
       pl.place(c.x, g > -1e8 ? g : c.y - pl.eye, c.z, this.pose.yaw);
     }

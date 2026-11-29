@@ -183,7 +183,7 @@ function Panel({ rt, onClose, onBare }: { rt: Runtime; onClose: () => void; onBa
       <div className={styles.row}>
         <div className={styles.rowLabel}>World</div>
         {worlds.map((w) => (
-          <Opt key={w.id} on={rt.world === w.id} label={w.title.replace('The ', '')} pick={() => rt.go(w.id)} />
+          <Opt key={w.id} on={rt.world === w.id} label={w.title} pick={() => rt.go(w.id)} />
         ))}
       </div>
       {level?.moods && (

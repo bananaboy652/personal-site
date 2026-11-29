@@ -31,7 +31,9 @@ import { WORLDS, nextWorld } from '../../engine/worlds';
 import { Dock } from './dock';
 import { Edge } from './edge';
 import { Keep } from './keep';
-import { SEA, TOP_WAY, brinkZ, heightAt } from './terrain';
+import { ROAD, SEA, TOP_WAY, brinkZ, heightAt } from './terrain';
+import { Warp } from './warp';
+import { layPatch, layWay } from './ways';
 
 /** The cabin by the shore. Its shell is built with the valley's other
  *  woodwork (from the camp it is the dark hut with a light on that it always
@@ -194,6 +196,8 @@ export interface Ctx {
   surface(x: number, z: number, yaw: number): void;
   /** the tower gives its answer */
   answer(): void;
+  /** the tower is called on from the beach, and answers */
+  hail(): void;
   /** is it up at the moment */
   surfaced(): boolean;
   rand(): number;
@@ -308,6 +312,8 @@ export class Explore {
   readonly boards: number[][] = [];
   /** where the floatplane is kept (dock.ts) */
   readonly dock: Dock;
+  /** the three stones on the beach, and what using one does (warp.ts) */
+  readonly warp: Warp;
   /** the boards to jump from, what they have to say, and the rope back up (edge.ts) */
   readonly edge: Edge;
   /** the tower's door and what is behind it (keep.ts) */
@@ -333,12 +339,14 @@ export class Explore {
     const ground = (x: number, z: number) => c.solid.floor(x, z, 1e9);
 
     const rails = new Builder();         // what keeps somebody on the stair: collided with, never drawn, and never stood on
+    this.warp = new Warp({ engine: c.engine, glows: c.glows, spray: c.spray, gate: c.gate, arch: c.arch, hail: () => c.hail(), rand: c.rand });
+    const trodden = new Builder();       // bare ground, where feet have worn it: laid on the land and textured as it is (ways.ts)
     this.buildStair(wood, walk, rails);
     this.buildTent(tent);
     this.buildSeat(tent);
     this.buildCabin(wood, walk, inside, cloth, ground);
     this.buildSwing(wood, ground);
-    this.buildShore(wood, stone, metal, runes, ground);
+    this.buildShore(wood, stone, metal, runes, ground, trodden);
     this.buildHeadland(wood, stone, metal, ground);
     this.buildTowerFoot(wood, walk, metal, cloth, runes);
     this.dock = new Dock({
@@ -380,6 +388,7 @@ export class Explore {
       return mesh;
     };
     add(wood, psxMaterial(shared, { map: c.tex.wood, vertexColors: true }));
+    add(trodden, psxMaterial(shared, { map: c.tex.ground, vertexColors: true, twoSided: true, texFade: [70, 300] }));
     add(stone, psxMaterial(shared, { map: c.tex.stone, vertexColors: true, texFade: [120, 400] }), true);
     add(cloth, psxMaterial(shared, { map: c.tex.canvas, vertexColors: true, twoSided: true }));
     // (What is solid of the metalwork is all of it but the tower's door, which opens. The door is added
@@ -809,7 +818,7 @@ export class Explore {
 
   /** The shore: a rod at the end of the pier, a bottle, a wrecked rowboat,
    *  and three standing stones, one for each of the three places the gate goes round. */
-  private buildShore(wood: Builder, stone: Builder, metal: Builder, runes: Builder, ground: (x: number, z: number) => number) {
+  private buildShore(wood: Builder, stone: Builder, metal: Builder, runes: Builder, ground: (x: number, z: number) => number, trodden: Builder) {
     const c = this.c;
     const pe = c.pierEnd;
     // two bollards at the end of the pier, and a ladder down to the water on the side the boat lies
@@ -871,11 +880,21 @@ export class Explore {
       const pos = new Vector3(px, py + 1.6, pz);
       this.stones.push({ pos, world: i });
       this.lamp(new Vector3(fx + nx * 0.2, py + 1.65, fz + nz * 0.2), [1.0, 0.5, 0.22], 0.5, 45, 5);
-      this.thing(`stone${i}`, w.title, pos, 0.75, () => {
-        c.engine.audio.chime([0, 7, 14][i], { gain: 0.14, decay: 4 });
-        c.engine.hud.toast(`${w.title}: ${wayRound(w.id)}`, 3.4);
-      });
+      // Using one calls on the gate from here (or, this place's own, on the tower): warp.ts.
+      const use = this.warp.add(w, new Vector3(fx, py + 1.64, fz), new Vector3(nx, 0, nz));
+      this.thing(`stone${i}`, () => this.warp.label(w), pos, 0.75, use, 4.2).hidden = () => c.engine.carried;
     });
+    // The ground the stones stand round is trodden bare, with a few flat stones set in it; and from it a
+    // faint way, grown over for whole stretches, goes off past the hut to the road.
+    layPatch(trodden, sx, sz - 0.5, 2.5, { ground, fire: [c.fire.x, c.fire.z], seed: 5 });
+    for (let k = 0; k < 6; k++) {
+      const a = k * 1.05 + 0.4;
+      const r = 1.15 + 0.5 * ((k * 3) % 2);
+      const [fx, fz] = [sx + Math.sin(a) * r, sz - 0.5 - Math.cos(a) * r];
+      stone.reset().translate(fx, ground(fx, fz) - 0.06, fz).rotateY(k * 1.7).scale(1, 0.24, 0.8).prism(0.42, 0.36, 0.5, 5 + (k % 2), { color: [0.56, 0.54, 0.6], colorTop: [0.86, 0.84, 0.9], capTop: true, uRepeat: 1 });
+    }
+    const road = ROAD[ROAD.length - 2];
+    layWay(trodden, [[road[0] - 1.2, road[1] + 8.5], [3.2, -178.4], [-8.5, -178.6], [-19.5, -181.2], [sx + 1.4, sz + 2.2]], { half: 0.45, ground, fire: [c.fire.x, c.fire.z], seed: 6, fadeIn: 3, fadeOut: 1.2, wear: 0.62, patchy: true });
   }
 
   /** The far headland: a cairn somebody built, their lantern, and a telescope
@@ -1275,6 +1294,7 @@ export class Explore {
     this.dock.tick(dt, p);
     this.keep.tick(dt, p);
     this.edge.tick(dt, p);
+    this.warp.tick(dt);
     // lamps come up as you come near, and the two nearest light what is round them
     let best: [Lamp | null, Lamp | null] = [null, null];
     let bd: [number, number] = [1e9, 1e9];
@@ -1301,7 +1321,7 @@ export class Explore {
     });
     // the carved signs show as you come near them
     const near = Math.min(...this.stones.map((s) => s.pos.distanceTo(eye)), this.doorPos.distanceTo(eye) * 0.12);
-    const rk = 1 - smooth(14, 60, near);
+    const rk = 1 - smooth(14, 60, near) + this.warp.burn;
     (this.runeMat.uniforms.uTint.value as Vector3).set(rk, rk, rk);
 
     // the fireflies that show the way to the stair: each wanders about its own spot, and pulses
@@ -1485,6 +1505,7 @@ export class Explore {
 
   hud(hud: Hud) {
     this.edge.hud(hud);
+    this.warp.hud(hud);
     const n = this.note;
     if (!n || !this.c.engine.exploring || this.c.engine.inScope) return;
     const u = hud.unit;
@@ -1535,6 +1556,7 @@ export class Explore {
     this.last.set(p.x, p.y, p.z);
     this.tentMesh.visible = on;
     this.edge.explore(on);
+    this.warp.explore(on);
     this.dock.explore(on);
     this.keep.explore(on);
     if (on && !this.drive) this.buildDrive();

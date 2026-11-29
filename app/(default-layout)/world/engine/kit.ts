@@ -180,6 +180,8 @@ export class Gate {
   readonly interactable: Interactable;
   /** 0..1 of extra light, for cutscenes and for the moment of leaving */
   energy = 0;
+  /** more light again, over and above whatever the level is giving it: somebody has called on it from a way off */
+  surge = 0;
   private mat: ShaderMaterial;
   private glow: number;
   private tint: RGB;
@@ -202,7 +204,7 @@ export class Gate {
     this.glow = glows.add(mid.x, mid.y, mid.z, this.size, [0, 0, 0]);
     this.interactable = {
       id: 'gate',
-      label: () => `To ${nextWorld(engine.level?.id).title}`,
+      label: () => `Go to ${nextWorld(engine.level?.id).title}`,
       center: mid,
       radius: Math.max(o.width, o.height) * 0.55,
       anchor: new Vector3(o.x, o.y + o.height * 1.05, o.z),
@@ -221,11 +223,12 @@ export class Gate {
 
   update(_dt: number, time: number) {
     const hover = this.engine.hovered === this.interactable ? 0.35 : 0;
-    const k = 0.34 + 0.06 * Math.sin(time * 0.8) + this.energy * 0.9 + hover;
+    const more = this.energy + this.surge;
+    const k = 0.34 + 0.06 * Math.sin(time * 0.8) + more * 0.9 + hover;
     this.mat.uniforms.uAlpha.value = k;
-    const g = 0.22 + this.energy * 0.6 + hover * 0.4;
+    const g = 0.22 + more * 0.6 + hover * 0.4;
     this.glows.setColor(this.glow, this.tint[0] * 0.4 * g, this.tint[1] * 0.75 * g, this.tint[2] * 0.75 * g);
-    this.glows.setSize(this.glow, this.size * (1 + this.energy * 0.4));
+    this.glows.setSize(this.glow, this.size * (1 + more * 0.4));
   }
 }
 

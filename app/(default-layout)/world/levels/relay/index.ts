@@ -327,7 +327,7 @@ interface Relay {
 
 export default class TheRelay extends BaseLevel<Hour> implements Level {
   readonly id = 'relay';
-  readonly title = 'The Relay';
+  readonly title = 'Relay';
   // yaw is an offset from the aim the engine works out to hold the mast in its place across the frame.
   // (The lens is wide and tipped up very little: the mast stands well to one side of the picture, and
   // the more the camera looks up, the more anything tall out there leans.)

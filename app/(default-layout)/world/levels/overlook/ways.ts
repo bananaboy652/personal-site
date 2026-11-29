@@ -36,6 +36,10 @@ export interface Way {
   /** metres over which it comes out of the grass at its start, and goes back into it at its end */
   fadeIn?: number;
   fadeOut?: number;
+  /** how worn it is at its most worn, 0..1 (1 unless given) */
+  wear?: number;
+  /** it comes and goes: whole stretches of it have grown over */
+  patchy?: boolean;
   seed?: number;
 }
 
@@ -69,7 +73,8 @@ export function layWay(b: Builder, line: [number, number][], o: Way) {
     const there = smooth(0, o.fadeIn ?? 0.01, s) * (1 - smooth(total - (o.fadeOut ?? 0.01), total, s));
     const wide = o.half * (0.8 + 0.4 * noise2(s * 0.3, 1.7, 40 + (o.seed ?? 0)));
     // how worn it is here: never quite the same two paces running
-    const worn = (0.72 + 0.28 * noise2(s * 0.55, 4.1, 50 + (o.seed ?? 0))) * there;
+    const kept = o.patchy ? smooth(0.36, 0.6, noise2(s * 0.13, 7.7, 70 + (o.seed ?? 0))) : 1;
+    const worn = (0.72 + 0.28 * noise2(s * 0.55, 4.1, 50 + (o.seed ?? 0))) * there * (o.wear ?? 1) * kept;
     const row = [-(wide + 0.8), -wide * 0.6, 0, wide * 0.6, wide + 0.8].map((off, k) => {
       // (the edges wander independently of each other, so that it has no straight sides)
       const wob = k === 0 || k === 4 ? 0.3 * (noise2(s * 0.5, k * 3.3, 60 + (o.seed ?? 0)) - 0.5) : 0;
@@ -89,6 +94,33 @@ export function layWay(b: Builder, line: [number, number][], o: Way) {
     }
     prev = row;
   });
+}
+
+/** A round patch of trodden ground: bare in the middle, the colour of the land at its edge. */
+export function layPatch(b: Builder, x: number, z: number, radius: number, o: Pick<Way, 'ground' | 'fire' | 'seed'>) {
+  const N = 14;
+  const rings = [0, radius * 0.45, radius * 0.8, radius * 1.25];
+  const at = (ring: number, k: number) => {
+    const a = (k / N) * Math.PI * 2 + ring * 0.2;
+    const r = rings[ring] * (ring ? 0.9 + 0.2 * noise2(k * 1.3, ring * 2.1, 80 + (o.seed ?? 0)) : 1);
+    const px = x + Math.sin(a) * r;
+    const pz = z - Math.cos(a) * r;
+    const d = Math.max(0.4, Math.hypot(px, pz) * 0.04);
+    const sx = (heightAt(px + d, pz) - heightAt(px - d, pz)) / (2 * d);
+    const sz = (heightAt(px, pz + d) - heightAt(px, pz - d)) / (2 * d);
+    const land = biome(px, pz, heightAt(px, pz), 1 - 1 / Math.sqrt(1 + sx * sx + sz * sz), Math.hypot(px, pz), o.fire);
+    const grass: RGB = [land[0] * LIT, land[1] * LIT, land[2] * LIT];
+    const bare: RGB = [DIRT[0] * LIT * 1.02, DIRT[1] * LIT, DIRT[2] * LIT * 0.98];
+    const c = ring === 3 ? grass : mixRGB(grass, bare, [0.95, 0.9, 0.62][ring]);
+    return { p: [px, o.ground(px, pz) + 0.045, pz] as V3, c, uv: [px * US, pz * US] as [number, number] };
+  };
+  for (let ring = 0; ring < 3; ring++) {
+    for (let k = 0; k < N; k++) {
+      const [a, b2, c2, d] = [at(ring, k), at(ring, k + 1), at(ring + 1, k + 1), at(ring + 1, k)];
+      if (ring) b.tri(a.p, c2.p, b2.p, a.uv, c2.uv, b2.uv, a.c, c2.c, b2.c);
+      b.tri(a.p, d.p, c2.p, a.uv, d.uv, c2.uv, a.c, d.c, c2.c);
+    }
+  }
 }
 
 /** How far a point is from a line through some points (as it is laid: rounded off). */

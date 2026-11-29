@@ -342,8 +342,15 @@ export function ribbon(b: Builder, pts: P3[], width: number, color: RGB, lift = 
 
 /** Banks of ploughed snow sloping away from both edges of a road down to the
  *  land, so that it sits on the ground instead of floating over it (and can be
- *  driven on and off anywhere). */
-export function banks(b: Builder, pts: P3[], width: number, color: RGB, ground: (x: number, z: number) => number, out = 3.8) {
+ *  driven on and off anywhere).
+ *
+ *  A road that is kept open by a plough has what the plough throws aside lying
+ *  along both edges of it: a ridge a foot or two high, a pace out from the
+ *  edge, dirtier on the side the grit lands. `ridge` says how much of one
+ *  there is at a point on the line, 0..1 (none at all unless it is given:
+ *  there the bank is the plain slope it always was). It is still snow, and
+ *  low enough to drive over. */
+export function banks(b: Builder, pts: P3[], width: number, color: RGB, ground: (x: number, z: number) => number, out = 3.8, ridge?: (p: P3, i: number) => number) {
   const h = width / 2;
   const o = h + out;
   const foot = (p: P3, ax: number, az: number, s: number): [number, number, number] => {
@@ -351,12 +358,34 @@ export function banks(b: Builder, pts: P3[], width: number, color: RGB, ground: 
     const z = p.z + az * o * s;
     return [x, Math.min(p.y - 0.2, ground(x, z) - 0.2), z];
   };
+  /** the top of the ridge: a pace out from the edge, and as far above the plain slope there as the ridge is high */
+  const crest = (p: P3, i: number, ax: number, az: number, s: number): [number, number, number] => {
+    const [fx, fy, fz] = foot(p, ax, az, s);
+    const k = 1.05 / out;
+    // (never the same height two lengths running, nor on both sides)
+    const up = ridge ? ridge(p, i) * (0.48 + 0.22 * Math.sin(i * 1.9 + s * 1.3) * Math.cos(i * 0.7 - s)) : 0;
+    const ex = p.x + ax * h * s;
+    const ez = p.z + az * h * s;
+    return [lerp(ex, fx, k), lerp(p.y, fy, k) + Math.max(0, up), lerp(ez, fz, k)];
+  };
+  const grit: RGB = [color[0] * 0.78, color[1] * 0.8, color[2] * 0.84];
   for (let i = 0; i < pts.length - 1; i++) {
     const [p, q] = [pts[i], pts[i + 1]];
     const [ax, az] = across(pts, i);
     const [bx, bz] = across(pts, i + 1);
-    b.quad(foot(p, ax, az, -1), [p.x - ax * h, p.y, p.z - az * h], [q.x - bx * h, q.y, q.z - bz * h], foot(q, bx, bz, -1), [0, 0, 1, 1], color);
-    b.quad([p.x + ax * h, p.y, p.z + az * h], foot(p, ax, az, 1), foot(q, bx, bz, 1), [q.x + bx * h, q.y, q.z + bz * h], [0, 0, 1, 1], color);
+    for (const s of [-1, 1]) {
+      const [e0, e1]: [number, number, number][] = [[p.x + ax * h * s, p.y, p.z + az * h * s], [q.x + bx * h * s, q.y, q.z + bz * h * s]];
+      const [c0, c1] = [crest(p, i, ax, az, s), crest(q, i + 1, bx, bz, s)];
+      const [f0, f1] = [foot(p, ax, az, s), foot(q, bx, bz, s)];
+      // (each face is wound to look up, whichever side of the road it is on)
+      if (s < 0) {
+        b.quad(c0, e0, e1, c1, [0, 0, 1, 1], color, grit, grit, color);
+        b.quad(f0, c0, c1, f1, [0, 0, 1, 1], color);
+      } else {
+        b.quad(e0, c0, c1, e1, [0, 0, 1, 1], grit, color, color, grit);
+        b.quad(c0, f0, f1, c1, [0, 0, 1, 1], color);
+      }
+    }
   }
 }
 

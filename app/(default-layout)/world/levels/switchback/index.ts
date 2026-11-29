@@ -173,7 +173,7 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export default class Switchback extends BaseLevel<Hour> implements Level {
   readonly id = 'switchback';
-  readonly title = 'The Switchback';
+  readonly title = 'Switchback';
   // yaw is an offset from the aim the engine works out for the view's centre
   // Every view is from the same spot (it is where the visitor stands, and the traffic mirror shows them standing there); they differ in tilt and lens.
   shots: Record<string, Shot> = {

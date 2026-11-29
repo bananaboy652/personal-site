@@ -13,9 +13,9 @@ export interface WorldDef {
 }
 
 export const WORLDS: WorldDef[] = [
-  { id: 'overlook', title: 'The Overlook', rune: 0, path: '/', load: () => import('../levels/overlook') },
-  { id: 'relay', title: 'The Relay', rune: 1, path: '/media', load: () => import('../levels/relay') },
-  { id: 'switchback', title: 'The Switchback', rune: 2, path: '/games', load: () => import('../levels/switchback') },
+  { id: 'overlook', title: 'Overlook', rune: 0, path: '/', load: () => import('../levels/overlook') },
+  { id: 'relay', title: 'Relay', rune: 1, path: '/media', load: () => import('../levels/relay') },
+  { id: 'switchback', title: 'Switchback', rune: 2, path: '/games', load: () => import('../levels/switchback') },
 ];
 
 /** The way round: the Overlook's gate leads to the Switchback, the Switchback's to the Relay, and the Relay's back again. */

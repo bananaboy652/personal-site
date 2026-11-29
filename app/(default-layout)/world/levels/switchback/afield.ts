@@ -14,7 +14,7 @@ import { G } from '../../engine/font';
 import type { GlowBatch, Particles } from '../../engine/fx';
 import { EMBER as HUD_EMBER, type Hud, INK, MUTED } from '../../engine/hud';
 import type { FarTower, Gate } from '../../engine/kit';
-import { type RGB, clamp, lerp } from '../../engine/math';
+import { type RGB, clamp, lerp, smooth } from '../../engine/math';
 import { Plane } from '../../engine/plane';
 import type { Player, Vehicle } from '../../engine/player';
 import { psxMaterial } from '../../engine/shaders';
@@ -150,7 +150,15 @@ export class Afield {
 
     const road = (this.road = descentPath(floor, BRIDGE[0]));
     hull.add(roadB, () => ribbon(roadB, road, 7.6, ROAD));
-    hull.add(snowB, () => banks(snowB, road, 7.6, BANK, floor), true, false);
+    // (What the plough throws aside lies in a ridge along both edges, except where another road comes in,
+    // and at the two ends of it, where it meets things that are built.)
+    const windrow = (line: P3[], other: () => P3[] | null) => (p: P3) => {
+      const o = other();
+      const meets = o ? smooth(5.5, 10, nearest(o, p.x, p.z).d) : 1;
+      const ends = smooth(6, 20, Math.min(Math.hypot(p.x - line[0].x, p.z - line[0].z), Math.hypot(p.x - line[line.length - 1].x, p.z - line[line.length - 1].z)));
+      return meets * ends;
+    };
+    hull.add(snowB, () => banks(snowB, road, 7.6, BANK, floor, 3.8, windrow(road, () => this.benchWay)), true, false);
     poles(bits, road, 7.6, 58);
     // its lamps were only ever lights hanging in the air: give each a standard to hang from
     c.lamps.forEach((l, i) => {
@@ -227,7 +235,7 @@ export class Afield {
     bench = bench.filter((p, i) => i < 4 || nearest(road, p.x, p.z).d > 3.0);
     this.benchWay = bench;
     hull.add(roadB, () => ribbon(roadB, bench, ROAD_W, ROAD));
-    hull.add(snowB, () => banks(snowB, bench, ROAD_W, BANK, floor, 3.2), true, false);
+    hull.add(snowB, () => banks(snowB, bench, ROAD_W, BANK, floor, 3.2, windrow(bench, () => road)), true, false);
     poles(bits, bench, ROAD_W, 15);
 
     /* ---- the tunnel: far enough in to be in the gate's light, and no further ---- */

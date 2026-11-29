@@ -96,7 +96,7 @@ const pineCell = (x: number, z: number) => (Math.floor(x / PINE_CELL) + 512) * 1
 
 export default class Overlook implements Level {
   readonly id = 'overlook';
-  readonly title = 'The Overlook';
+  readonly title = 'Overlook';
   interactables: Interactable[] = [];
   // yaw here is an offset from the aim the engine works out for the tower
   shots: Record<string, Shot> = {
@@ -351,6 +351,11 @@ export default class Overlook implements Level {
       surfaced: () => this.whaleT >= 0,
       // (the lamps in the tower have lined up for somebody: it answers as it does the fire)
       answer: () => this.acknowledge(),
+      // (called on from the stones on the beach: it is hailed, and it answers there and then)
+      hail: () => {
+        this.hailTower();
+        this.acknowledge();
+      },
       rand: this.r,
     });
     const lanternAt = new Vector3(LANTERN[0] + 0.4, heightAt(LANTERN[0], LANTERN[1]) + 1.8, LANTERN[1] + 0.25);
