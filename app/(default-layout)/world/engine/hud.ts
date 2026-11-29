@@ -647,8 +647,11 @@ export class Hud {
     return this.leverAt;
   }
 
+  /** From the page's own view nothing is labelled: a thing that can be pressed says so with the small
+   *  sound it makes as the pointer comes onto it, and by what it does when it is pressed. (A label over
+   *  it got in the way of the picture and of whatever was being said. Somebody who has stepped in gets
+   *  their prompts: see drawWalking.) */
   private drawPrompt(dt: number) {
-    const u = this.unit;
     const e = this.engine;
     const hover = this.menu ? null : e.hovered;
     if (hover !== this.hovered) {
@@ -657,22 +660,6 @@ export class Hud {
       if (hover) e.audio.ui('hover');
     }
     this.hoverT += dt;
-    if (hover && this.anchorOf(hover, this.at)) {
-      const label = `${typeof hover.label === 'function' ? hover.label() : hover.label}`;
-      const tw = this.measure(label) + 9 * u;
-      const bw = tw + 10 * u;
-      const bh = 13 * u;
-      const pop = this.hoverT < 0.07 ? 2 * u : 0;
-      let x = Math.round(this.at.x - bw / 2);
-      let y = Math.round(this.at.y - 22 * u) + pop;
-      x = Math.max(3 * u, Math.min(this.w - bw - 3 * u, x));
-      y = Math.max(3 * u, Math.min(this.h - bh - 8 * u, y));
-      this.panel(x, y, bw, bh);
-      this.text(G.arrow, x + 5 * u, y + 3 * u, EMBER, 1, false);
-      this.text(label, x + 14 * u, y + 3 * u, INK, 1, false);
-      const tx = Math.max(x + 4 * u, Math.min(x + bw - 9 * u, Math.round(this.at.x) - 2 * u));
-      this.text(G.tick, tx, y + bh - 2 * u, EDGE, 1, false);
-    }
   }
 
   private drawCard(dt: number) {
