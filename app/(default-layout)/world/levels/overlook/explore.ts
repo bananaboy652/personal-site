@@ -4,7 +4,9 @@
 // fishing rod at the end of the pier, three carved stones on the beach, a
 // cairn and a second telescope on the far headland, a jetty at the foot of the
 // tower with somebody's boat tied to it, the tower's door and what is behind
-// it (keep.ts), and a floatplane kept round the point from the pier (dock.ts).
+// it (keep.ts), a floatplane kept round the point from the pier (dock.ts),
+// boards to jump from by the telescope (edge.ts), and a blanket by the fire to
+// sit on.
 //
 // The camp's own framed view is not to change. So: nothing here stands on the
 // cliff top where that view could see it (the stair hangs below the lip of
@@ -27,6 +29,7 @@ import type { Solid } from '../../engine/solid';
 import { type Textures, makeTexture } from '../../engine/textures';
 import { WORLDS, nextWorld } from '../../engine/worlds';
 import { Dock } from './dock';
+import { Edge } from './edge';
 import { Keep } from './keep';
 import { SEA, brinkZ, heightAt } from './terrain';
 
@@ -223,6 +226,10 @@ const WOOD_A: RGB = [0.62, 0.56, 0.5];
 const WOOD_B: RGB = [0.92, 0.85, 0.77];
 const DARK: RGB = [0.42, 0.38, 0.36];
 
+/** The blanket by the fire: where it lies, and the way whoever sits on it is turned to look (across
+ *  the fire to the tent and the telescope, with the tower under the moon beyond). */
+const SEAT = { at: [5.07, -7.46] as [number, number], yaw: 5, pitch: -9 };
+
 /** The three places in the order the gate goes round them, starting from here. */
 const ROUND = (() => {
   const out: (typeof WORLDS)[number][] = [];
@@ -292,6 +299,8 @@ export class Explore {
   readonly boards: number[][] = [];
   /** where the floatplane is kept (dock.ts) */
   readonly dock: Dock;
+  /** the boards to jump from, and what they have to say (edge.ts) */
+  readonly edge: Edge;
   /** the tower's door and what is behind it (keep.ts) */
   keep!: Keep;
   /** the middle of the jetty at the tower's foot */
@@ -316,6 +325,7 @@ export class Explore {
 
     this.buildStair(wood, walk);
     this.buildTent(tent);
+    this.buildSeat(tent);
     this.buildCabin(wood, walk, inside, cloth, ground);
     this.buildSwing(wood, ground);
     this.buildShore(wood, stone, metal, runes, ground);
@@ -333,6 +343,7 @@ export class Explore {
       read: (id, pages, at) => this.read(id, pages, at),
       boards: this.boards,
     });
+    this.edge = new Edge({ engine: c.engine, root: c.root, tex: c.tex, solid: c.solid, boards: this.boards });
     // (the sign at the head of the pickup's ramp: the ramp itself is built the first time somebody steps in)
     {
       const [tx, tz] = TRESTLE.top;
@@ -492,16 +503,28 @@ export class Explore {
    *  view looks in at the tent's mouth, so these are only there on foot.) */
   private buildTent(b: Builder) {
     const [tx, tz] = [6.9, -11.7];
-    const ty = heightAt(tx, tz);
     const face = Math.atan2(this.c.fire.x - tx, this.c.fire.z - tz);
-    const at = () => b.reset().translate(tx, ty, tz).rotateY(face);
-    at().translate(0, 0.004, -1.46).box(2.2, 0.012, 2.8, [0.3, 0.3, 0.34], [0.38, 0.38, 0.42], 1.2);          // a groundsheet
-    at().translate(0.38, 0.01, -1.55).box(0.72, 0.1, 1.9, [0.4, 0.37, 0.42], [0.52, 0.48, 0.52], 1.2);
-    at().translate(0.38, 0.11, -2.3).box(0.5, 0.09, 0.32, [0.6, 0.57, 0.55], [0.7, 0.66, 0.62], 1.2);
-    at().translate(-0.5, 0.01, -1.9).rotateY(0.3).box(0.24, 0.04, 0.32, [0.5, 0.36, 0.3], [0.62, 0.44, 0.36], 3);
-    at().translate(-0.62, 0.01, -1.35).prism(0.05, 0.055, 0.1, 5, { color: [0.7, 0.7, 0.76], capTop: true });
     const c = Math.cos(face);
     const s = Math.sin(face);
+    // The ground under the tent is not level. The groundsheet lies flat on the highest of it, with
+    // enough thickness below to reach the lowest: none of it is under the turf, and no turf is over it.
+    const ground = (x: number, z: number) => this.c.solid.floor(x, z, heightAt(x, z) + 0.6);
+    let ty = -1e9;
+    let low = 1e9;
+    for (let lx = -1.1; lx <= 1.101; lx += 0.2) {
+      for (let lz = -2.86; lz <= -0.059; lz += 0.2) {
+        const g = ground(tx + lx * c + lz * s, tz - lx * s + lz * c);
+        ty = Math.max(ty, g);
+        low = Math.min(low, g);
+      }
+    }
+    ty += 0.014;
+    const at = () => b.reset().translate(tx, ty, tz).rotateY(face);
+    at().translate(0, low - 0.06 - ty, -1.46).box(2.2, ty - low + 0.06, 2.8, [0.3, 0.3, 0.34], [0.38, 0.38, 0.42], 1.2);          // a groundsheet
+    at().translate(0.38, 0, -1.55).box(0.72, 0.1, 1.9, [0.4, 0.37, 0.42], [0.52, 0.48, 0.52], 1.2);
+    at().translate(0.38, 0.1, -2.3).box(0.5, 0.09, 0.32, [0.6, 0.57, 0.55], [0.7, 0.66, 0.62], 1.2);
+    at().translate(-0.5, 0, -1.9).rotateY(0.3).box(0.24, 0.04, 0.32, [0.5, 0.36, 0.3], [0.62, 0.44, 0.36], 3);
+    at().translate(-0.62, 0, -1.35).prism(0.05, 0.055, 0.1, 5, { color: [0.7, 0.7, 0.76], capTop: true });
     const book = new Vector3(tx + -0.5 * c + -1.9 * s, ty + 0.1, tz - -0.5 * s + -1.9 * c);
     this.thing('notebook', 'Read the notebook', book, 0.3, () =>
       this.read('notebook', [
@@ -511,6 +534,53 @@ export class Explore {
       ], book),
       3.4,
     );
+  }
+
+  /** By the fire, on the side the view is best from: a blanket left on the grass, folded over once
+   *  and not very straight. Nobody was expecting company; it is only where somebody has been sitting.
+   *  (Like what is in the tent, it is only there on foot.) */
+  private buildSeat(b: Builder) {
+    const [x, z] = SEAT.at;
+    const turn = rad(-SEAT.yaw);
+    const ground = (px: number, pz: number) => this.c.solid.floor(px, pz, heightAt(px, pz) + 0.6);
+    let top = 0;
+    // It is cloth: it lies on the ground and takes the shape of it. Each half is a few squares across
+    // and along, every corner of every square at the height of the turf under it and a little over.
+    const drape = (w: number, d: number, nx: number, nz: number, skew: number, ox: number, oz: number, lift: (u: number, v: number) => number, colour: (i: number) => [RGB, RGB]) => {
+      const c2 = Math.cos(turn + skew);
+      const s2 = Math.sin(turn + skew);
+      const corner = (i: number, j: number): V3 => {
+        const u = i / nx;
+        const v = j / nz;
+        const lx = ox + (u - 0.5) * w;
+        const lz = oz + (v - 0.5) * d;
+        const wx = x + lx * c2 + lz * s2;
+        const wz = z - lx * s2 + lz * c2;
+        // (never quite flat: it was put down, not laid out)
+        const rumple = 0.012 * Math.sin(i * 2.3 + j * 1.7) * Math.cos(j * 2.9 - i * 0.8);
+        return [wx, ground(wx, wz) + lift(u, v) + rumple, wz];
+      };
+      b.reset();
+      for (let i = 0; i < nx; i++) {
+        const [dim, lit] = colour(i);
+        for (let j = 0; j < nz; j++) b.quad(corner(i, j + 1), corner(i + 1, j + 1), corner(i + 1, j), corner(i, j), [i / nx * 3, j / nz * 2, (i + 1) / nx * 3, (j + 1) / nz * 2], dim, dim, lit, lit);
+      }
+    };
+    const wool: RGB = [0.4, 0.22, 0.2];
+    const woolLit: RGB = [0.6, 0.33, 0.28];
+    const band: RGB = [0.8, 0.72, 0.58];
+    // the under half
+    drape(1.3, 0.92, 8, 6, 0.14, 0, 0, () => 0.02, () => [wool, woolLit]);
+    // the half folded back over it, not very straight: two pale bands near its end, and the corner
+    // nearest the fire turned up where it was thrown down
+    drape(1.12, 0.74, 10, 5, 0.03, 0.07, -0.05, (u, v) => 0.05 + 0.1 * Math.max(0, 1 - Math.hypot(u, 1 - v) * 3.2), (i) => (i === 7 || i === 8 ? [band, band] : [[wool[0] * 1.08, wool[1] * 1.08, wool[2] * 1.08], [woolLit[0] * 1.08, woolLit[1] * 1.08, woolLit[2] * 1.08]]));
+    top = ground(x, z);
+    const seat = new Vector3(x, top + 0.06, z);
+    const e = this.c.engine;
+    this.thing('seat', 'Sit down by the fire', new Vector3(x, top + 0.2, z), 0.55, () => {
+      e.sit([seat.x, seat.y, seat.z], SEAT.yaw, SEAT.pitch);
+      e.audio.noise({ dur: 0.22, gain: 0.07, type: 'lowpass', f: [900, 300], attack: 0.04 });
+    }, 3.4).hidden = () => e.down;
   }
 
   /** The cabin: a floor, a ceiling, a stove, a bunk, a table with a map and
@@ -1118,6 +1188,7 @@ export class Explore {
 
     this.dock.tick(dt, p);
     this.keep.tick(dt, p);
+    this.edge.tick(dt, p);
     // lamps come up as you come near, and the two nearest light what is round them
     let best: [Lamp | null, Lamp | null] = [null, null];
     let bd: [number, number] = [1e9, 1e9];
@@ -1327,6 +1398,7 @@ export class Explore {
   }
 
   hud(hud: Hud) {
+    this.edge.hud(hud);
     const n = this.note;
     if (!n || !this.c.engine.exploring || this.c.engine.inScope) return;
     const u = hud.unit;
@@ -1376,6 +1448,7 @@ export class Explore {
     const p = c.engine.player;
     this.last.set(p.x, p.y, p.z);
     this.tentMesh.visible = on;
+    this.edge.explore(on);
     this.dock.explore(on);
     this.keep.explore(on);
     if (on && !this.drive) this.buildDrive();
@@ -1393,5 +1466,6 @@ export class Explore {
 
   dispose() {
     this.runeTex.dispose();
+    this.edge.dispose();
   }
 }

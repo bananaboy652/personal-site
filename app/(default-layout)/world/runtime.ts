@@ -649,7 +649,7 @@ export class Runtime {
         else if (t.spot === 'full') this.fullscreen();
         else if (t.spot === 'note') this.note();
         else if (t.spot === 'out') {
-          if (e.resting) e.rise();
+          if (e.down) e.rise();
           else e.leave();
         }
         else if (t.spot === 'view') e.explore.seat = !e.explore.seat;

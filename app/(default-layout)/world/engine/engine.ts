@@ -27,6 +27,7 @@ import { People } from './people';
 import { type Controls, Player, type Vehicle } from './player';
 import { createShared, postMaterial } from './shaders';
 import type { Solid } from './solid';
+import { Fall } from './fall';
 import { Steps } from './steps';
 import { store } from './store';
 import type { SurfaceAt } from './surface';
@@ -230,7 +231,7 @@ export interface Where {
   world: string;
   view: string;
   /** what the visitor is doing: only the page is up, on foot, at a wheel, flying, lying down, at a telescope, or the debug camera */
-  mode: 'page' | 'walk' | 'drive' | 'fly' | 'lie' | 'scope' | 'free';
+  mode: 'page' | 'walk' | 'drive' | 'fly' | 'lie' | 'sit' | 'scope' | 'free';
   /** the eye: x, y, z, then yaw, pitch and the lens in degrees (the same six numbers ?cam= takes) */
   eye: number[];
   /** on foot or at a wheel: where the walker is (x, y, z, yaw, pitch) */
@@ -303,12 +304,14 @@ export class Engine {
   /** whoever is walking about */
   readonly player = new Player();
   private steps = new Steps();
+  /** what a long drop looks and sounds like (fall.ts) */
+  readonly fall = new Fall();
   /** what their keys or thumbs are asking for */
   readonly controls: Controls = { f: 0, r: 0, run: false, jump: false, up: 0 };
   /** walking-about state: `t` runs 0..1 as the camera goes from the framed view to the eye */
   readonly explore = { on: false, t: 0, vehicle: null as Vehicle | null, orbit: 0, seat: false, hint: 0, idle: 0 };
-  /** lying on your back somewhere, looking at the sky (see rest): `t` runs 0..1 as you go down */
-  private lying = { on: false, t: 0, x: 0, y: 0, z: 0, yaw: 0, use: null as (() => void) | null };
+  /** lying on your back somewhere, looking at the sky (see rest), or sat on the ground (see sit): `t` runs 0..1 as you go down */
+  private lying = { on: false, t: 0, x: 0, y: 0, z: 0, yaw: 0, sit: false, pitch: 0, use: null as (() => void) | null };
   onFirstFrame: (() => void) | null = null;
   /** the debug fly-about camera */
   readonly free = { on: false, x: 0, y: 2, z: 0, yaw: 0, pitch: 0, fov: 50, f: 0, r: 0, u: 0, fast: false };
@@ -1000,7 +1003,19 @@ export class Engine {
   rest(at: [number, number, number], yaw: number, use?: () => void) {
     const ex = this.explore;
     if (!ex.on || ex.vehicle || this.lying.on) return;
-    Object.assign(this.lying, { on: true, x: at[0], y: at[1], z: at[2], yaw, use: use ?? null });
+    Object.assign(this.lying, { on: true, x: at[0], y: at[1], z: at[2], yaw, sit: false, use: use ?? null });
+    Object.assign(this.controls, { f: 0, r: 0, run: false, jump: false, up: 0 });
+    Object.assign(this.player, { vx: 0, vy: 0, vz: 0 });
+    ex.hint = 0;
+  }
+
+  /** Somebody walking about sits down on the ground at a place. They are turned to face `yaw` as they go
+   *  down, looking `pitch` degrees up (down, if negative): the view the place was chosen for. After that
+   *  they can look where they like, and use whatever is in reach; any wish to move gets them up again. */
+  sit(at: [number, number, number], yaw: number, pitch = -6) {
+    const ex = this.explore;
+    if (!ex.on || ex.vehicle || this.lying.on) return;
+    Object.assign(this.lying, { on: true, x: at[0], y: at[1], z: at[2], yaw, sit: true, pitch, use: null });
     Object.assign(this.controls, { f: 0, r: 0, run: false, jump: false, up: 0 });
     Object.assign(this.player, { vx: 0, vy: 0, vz: 0 });
     ex.hint = 0;
@@ -1013,6 +1028,16 @@ export class Engine {
 
   /** Somebody is lying on their back looking at the sky. */
   get resting() {
+    return this.lying.on && !this.lying.sit;
+  }
+
+  /** Somebody is sat on the ground. */
+  get seated() {
+    return this.lying.on && this.lying.sit;
+  }
+
+  /** Lying or sat: not on their feet. */
+  get down() {
     return this.lying.on;
   }
 
@@ -1025,14 +1050,17 @@ export class Engine {
     if (L.t <= 0) return false;
     if (L.on && L.t < 1) {
       // on the way down the view comes round to lie along the body, and tips back to the sky
+      // (sitting down, it comes round to what the seat faces)
       let dy = (L.yaw - pl.yaw) % 360;
       if (dy > 180) dy -= 360;
       if (dy < -180) dy += 360;
       const k = Math.min(1, dt * 3.2);
       pl.yaw += dy * k;
-      pl.pitch += (80 - pl.pitch) * k;
-    } else if (L.on) pl.pitch = clamp(pl.pitch, 20, 88);
-    else pl.pitch += (4 - pl.pitch) * Math.min(1, dt * 3);
+      pl.pitch += ((L.sit ? L.pitch : 80) - pl.pitch) * k;
+    } else if (L.on && !L.sit) pl.pitch = clamp(pl.pitch, 20, 88);
+    else if (!L.on && !L.sit) pl.pitch += (4 - pl.pitch) * Math.min(1, dt * 3);
+    // (once they are sat, they are where the seat is: getting up, they stand up from it)
+    if (L.on && L.sit && L.t >= 1) Object.assign(pl, { x: L.x, y: L.y, z: L.z, vx: 0, vy: 0, vz: 0, onGround: true });
     return true;
   }
 
@@ -1113,13 +1141,15 @@ export class Engine {
       const L = this.lying;
       const k = L.t * L.t * (3 - 2 * L.t);
       const hr = rad(L.yaw);
+      // (sat on the ground, it is where it would be: over the seat, at the height of somebody sitting)
+      const back = L.sit ? 0 : 0.62;
       return {
-        x: lerp(pl.x, L.x - Math.sin(hr) * 0.62, k),
-        y: lerp(pl.y + pl.eye - pl.bob, L.y + 0.24, k),
-        z: lerp(pl.z, L.z + Math.cos(hr) * 0.62, k),
+        x: lerp(pl.x, L.x - Math.sin(hr) * back, k),
+        y: lerp(pl.y + pl.eye - pl.bob, L.y + (L.sit ? 0.8 : 0.24), k),
+        z: lerp(pl.z, L.z + Math.cos(hr) * back, k),
         yaw: pl.yaw,
         pitch: pl.pitch,
-        fov: lerp(66, 76, k),
+        fov: lerp(66, L.sit ? 66 : 76, k),
       };
     }
     // (An aeroplane's view takes on some of its attitude: Vehicle.camPitch and camRoll, nothing for a car.
@@ -1189,6 +1219,7 @@ export class Engine {
     // (what their feet sound like; a vehicle has its own voice)
     const w = this.level?.walk;
     if (this.explore.on && w && !this.explore.vehicle) this.steps.update(real, this.player, w, this.audio);
+    this.fall.update(real, this.player, this.explore.on && !this.explore.vehicle && this.lying.t <= 0, this.audio);
     this.updateCamera(dt, real);
     // scrolling the page changes the scene (the level decides how), not the view
     const sc = this.scroll;
@@ -1279,7 +1310,7 @@ export class Engine {
     return {
       world: this.level?.id ?? '',
       view: this.shotName,
-      mode: this.free.on ? 'free' : this.scope.on ? 'scope' : !ex.on ? 'page' : v ? (v.o.kind === 'plane' ? 'fly' : 'drive') : this.lying.on ? 'lie' : 'walk',
+      mode: this.free.on ? 'free' : this.scope.on ? 'scope' : !ex.on ? 'page' : v ? (v.o.kind === 'plane' ? 'fly' : 'drive') : this.lying.on ? (this.lying.sit ? 'sit' : 'lie') : 'walk',
       eye: [n(c.position.x), n(c.position.y), n(c.position.z), n(-deg(c.rotation.y), 1), n(deg(c.rotation.x), 1), n(c.fov, 1)],
       feet: ex.on ? [n(pl.x), n(pl.y), n(pl.z), n(pl.yaw, 1), n(pl.pitch, 1)] : undefined,
       riding: v ? { kind: v.o.kind, at: [n(v.x), n(v.y), n(v.z)], heading: n(v.heading, 1), speed: n(v.speed, 1), seat: ex.seat } : undefined,

@@ -302,6 +302,8 @@ export class Hud {
     const level = this.engine.level;
     const walking = this.engine.exploring;
     if (level) {
+      // (the air going past somebody on a long fall: under everything else here)
+      if (walking) this.engine.fall.draw(this);
       level.hud?.(this);
       this.engine.people.hud(this);
       if (walking) this.drawWalking(dt);
@@ -386,10 +388,10 @@ export class Hud {
       this.panel(x, y, bw, bh, a);
       lines.forEach((l, i) => this.text(l, Math.round(cx - this.measure(l) / 2), y + (4 + i * 10) * u, [INK[0], INK[1], INK[2], a], 1, false));
     }
-    this.restT = e.resting ? this.restT + dt : 0;
-    if (e.resting && !talking && !e.touch && this.restT > 1.5 && this.restT < 9) {
+    this.restT = e.down ? this.restT + dt : 0;
+    if (e.down && !talking && !e.touch && this.restT > 1.5 && this.restT < 9) {
       const a = Math.ceil(Math.min(1, (this.restT - 1.5) / 0.6, (9 - this.restT) / 0.8) * 4) / 4;
-      const line = 'E talk    W A S D get up';
+      const line = e.seated ? 'W A S D get up' : 'E talk    W A S D get up';
       this.text(line, Math.round(cx - this.measure(line) / 2), Math.round(this.safe.y1 * this.h - 16 * u), [MUTED[0], MUTED[1], MUTED[2], a]);
     }
     if (ex.vehicle?.o.kind === 'car' && !this.menu) this.drawDash(ex.vehicle);
@@ -502,7 +504,7 @@ export class Hud {
     this.thumbRows = 1;
     // Lying on your back, the whole screen is sky: one button to get up, and nothing else in the way.
     // (A tap is still "use", which is talking to whoever lies beside you; a drag still looks about.)
-    if (e.resting) {
+    if (e.down) {
       label('out', Math.round(s.x1 * this.w - 2 * u), true, 'Get up');
       this.spots = spots;
       return;

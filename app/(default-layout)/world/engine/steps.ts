@@ -34,7 +34,11 @@ export class Steps {
       }
       this.fall = 0;
     } else if (pl.onGround) {
-      if (pl.landed > 0) land(audio, at(), Math.min(1, pl.landed / 16));
+      if (pl.landed > 0) {
+        land(audio, at(), Math.min(1, pl.landed / 16));
+        // (a jump lands at about nine metres a second; from the top of a house, sixteen)
+        if (pl.landed > 15) crash(audio, at(), Math.min(1, (pl.landed - 15) / 24));
+      }
       else if (this.wasSwim) audio.noise({ dur: 0.3, gain: 0.1, type: 'bandpass', f: [1400, 500], q: 0.7, attack: 0.03 });
       else if (pl.footfall) {
         this.left = !this.left;
@@ -113,6 +117,26 @@ export function land(a: AudioEngine, s: Surface, k: number) {
   step(a, s, 1, 0.1);
   a.tone({ f: [120 - k * 30, 46], dur: 0.14 + k * 0.1, gain: 0.07 + k * 0.1, lp: 420 });
   a.noise({ dur: 0.1 + k * 0.12, gain: 0.05 + k * 0.1, type: 'lowpass', f: 300 + k * 200 });
+}
+
+/** Coming down from a long way up: the thump of a body arriving, the ground giving under it, whatever
+ *  was lying on it flung about, and the air it knocked out coming back off the hills. `k` is how far, 0..1. */
+export function crash(a: AudioEngine, s: Surface, k: number) {
+  // (measured: from as high as there is to fall from, it peaks a few decibels under full scale, and from
+  // the top of a house about as far over an ordinary landing)
+  const g = 0.45 + 0.55 * k;
+  // the thump: felt as much as heard
+  a.tone({ f: [96, 28], dur: 0.36 + 0.24 * k, type: 'sine', gain: 0.36 * g });
+  a.tone({ f: [190, 44], dur: 0.14, type: 'triangle', gain: 0.18 * g, lp: 520 });
+  // the ground giving
+  a.noise({ dur: 0.32 + 0.3 * k, gain: 0.3 * g, type: 'lowpass', f: [760, 100], q: 0.6 });
+  // the crunch: grit and stones, or boards
+  const pitch = s === 'wood' ? 900 : s === 'rock' || s === 'gravel' ? 2500 : s === 'sand' || s === 'snow' ? 1100 : 1700;
+  const n = 5 + Math.round(5 * k);
+  for (let i = 0; i < n; i++) {
+    a.noise({ dur: 0.035 + Math.random() * 0.045, gain: (0.16 - i * 0.01) * g, type: 'bandpass', f: jitter(pitch, 0.4), q: 1.7, at: 0.01 + i * 0.022 + Math.random() * 0.012, pan: (Math.random() - 0.5) * 0.7, send: 0.3 });
+  }
+  a.noise({ dur: 0.55, gain: 0.06 * g, type: 'bandpass', f: [520, 190], q: 0.5, attack: 0.04, at: 0.06, send: 0.9 });
 }
 
 /** Going into water. `k` is how hard, 0..1. */

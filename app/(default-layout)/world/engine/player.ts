@@ -1,6 +1,7 @@
 // Getting about in a world: on foot (walk, run, jump, swim), or in something
 // you can drive or fly. Nothing here knows about any one
 // world; it only asks the level's Solid where the ground and the walls are.
+import { rushOf } from './fall';
 import { clamp, rad } from './math';
 import type { Solid } from './solid';
 
@@ -209,6 +210,7 @@ export class Player {
     }
     if (this.swimming) {
       this.bob *= 0.9;
+      this.kick += (0 - this.kick) * Math.min(1, dt * 8);
       return;
     }
     // fell out of the world: back to where you came in
@@ -228,10 +230,12 @@ export class Player {
     this.dipV += (-this.dip * 160 - this.dipV * 22) * dt;
     this.dip = Math.max(0, this.dip + this.dipV * dt);
     this.bob = this.sway + Math.min(0.34, this.dip);
-    // the view rolls a little into a sideways step, and the lens opens a little at a run
+    // the view rolls a little into a sideways step, and the lens opens a little at a run, and
+    // further on a long fall (fall.ts); it shuts again briskly when the ground arrives
     const side = this.vx * rx + this.vz * rz;
     this.lean += (clamp(side / RUN, -1, 1) * 1.6 - this.lean) * Math.min(1, dt * 7);
-    this.kick += ((fast && this.onGround ? 4.5 : 0) - this.kick) * Math.min(1, dt * 4.5);
+    const open = (fast && this.onGround ? 4.5 : 0) + (this.onGround ? 0 : rushOf(this.vy) * 9);
+    this.kick += (open - this.kick) * Math.min(1, dt * (open < this.kick - 2 ? 12 : 4.5));
   }
 }
 
