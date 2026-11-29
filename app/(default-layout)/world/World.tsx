@@ -43,7 +43,12 @@ export default function World() {
         return;
       }
       runtime.current = made;
-      (window as unknown as { __world?: unknown }).__world = made;
+      // (where the site is being built (a preview deployment, or development: next.config.mjs says which),
+      // the builder has their tools: notes left from inside the world, the panel with its scene select and
+      // its wardrobe, and the runtime within reach of the console. On the live site there is none of it:
+      // neither the key nor ?debug opens the panel, and nothing is left on the window.)
+      const building = process.env.NEXT_PUBLIC_WORLD_NOTES === '1';
+      if (building) (window as unknown as { __world?: unknown }).__world = made;
       // (on a preview deployment or in development, notes can be left from inside the world with N:
       // notes.ts. next.config.mjs says where this is so; on the live site it never is.)
       if (process.env.NEXT_PUBLIC_WORLD_NOTES === '1') made.notes.allow(process.env.NEXT_PUBLIC_WORLD_BUILD ?? '');
@@ -57,10 +62,10 @@ export default function World() {
         );
         redraw();
       };
-      made.onDebugKey = () => setPanel((p) => !p);
+      if (building) made.onDebugKey = () => setPanel((p) => !p);
       // each world belongs to a page: using a gate is going to that page
       made.onNavigate = (path) => go.current.push(path);
-      if (options.debug) setPanel(true);
+      if (building && options.debug) setPanel(true);
       try {
         await made.start(window.location.pathname);
       } catch {
