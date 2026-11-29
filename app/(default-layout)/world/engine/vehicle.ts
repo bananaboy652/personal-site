@@ -404,10 +404,21 @@ export class Vehicle {
     this.motor.horn();
   }
 
-  /** May whoever is in it get out just now? (A plane in the air says no, and says why, unless asked `quietly`.) */
+  /** May whoever is in it get out just now? Asked `quietly` (a click of the mouse, not the key that
+   *  means it), a plane in the air says no: see Plane.canLeave. */
   canLeave(quietly = false) {
     void quietly;
     return true;
+  }
+
+  /** The view from its seat, for something that can be any way up (an aeroplane): the yaw, pitch and
+   *  roll (right side down) of the eye, in degrees, with the head turned `orbit` degrees to the right
+   *  and tipped `look` degrees up. Null for the usual, which the engine works out from `heading`,
+   *  `camPitch` and `camRoll`. */
+  seatView(orbit: number, look: number): { yaw: number; pitch: number; roll: number } | null {
+    void orbit;
+    void look;
+    return null;
   }
 
   /** Where somebody getting out of it should be put (their feet), or null for the usual place: a step

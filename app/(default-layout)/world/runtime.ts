@@ -552,7 +552,7 @@ export class Runtime {
       let f = -dy * k;
       const c = e.controls;
       if (e.explore.vehicle?.o.kind === 'plane') {
-        // flying: side to side is the bank, and drawing the stick back toward you lifts the nose
+        // flying: side to side rolls it, and drawing the stick back toward you pulls the nose up
         c.r = Math.abs(r) < 0.1 ? 0 : r;
         c.stick = Math.abs(f) < 0.12 ? 0 : -f;
         c.run = false;

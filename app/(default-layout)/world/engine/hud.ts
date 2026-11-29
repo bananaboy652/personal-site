@@ -371,12 +371,12 @@ export class Hud {
       const flying = ex.vehicle?.o.kind === 'plane';
       const lines = e.touch
         ? flying
-          ? ['Lever: throttle', 'Below its notch: brakes', 'Stick: bank; back to climb', 'Drag: look round']
+          ? ['Lever: throttle', 'Below its notch: brakes', 'Stick: roll; back to pull up', 'Roll, then pull, to turn', 'Drag: look round']
           : ex.vehicle
             ? ['Stick: drive and steer (pull back to brake)', 'Drag: look round', 'Button: handbrake']
             : ['Stick: walk (push it far to run)', 'Drag: look', 'Tap: use']
         : flying
-          ? ['W S throttle    A D bank    Space climb    Shift dive', 'Hold S: brakes    H horn    V view    E get out, once stopped', 'Arrow keys: a stick, for those who want one    Esc back']
+          ? ['W S throttle    A D roll    Space pull up    Shift push down', 'To turn: roll, then pull    Held, either goes right round', 'Hold S: brakes    H horn    V view    E get out (any time)', 'Arrow keys: a stick, for those who want one    Esc back']
           : ex.vehicle
             ? ['W drive    S brake, then back up    A D steer    Space handbrake', 'H horn    E get out    V view    F full screen    Esc back']
             : ['W A S D move    Shift run    Space jump    E use', `F full screen    ${this.canNote ? 'N note    ' : ''}H these keys    Esc back`];
@@ -511,7 +511,9 @@ export class Hud {
     }
     if (driving) {
       const right = Math.round(s.x1 * this.w - 2 * u);
-      const ow = label('out', right, true);
+      // (an aeroplane can be got out of in the air: the button says what that is)
+      const v = e.explore.vehicle;
+      const ow = label('out', right, true, v?.o.kind === 'plane' && v.airborne ? 'Jump out' : TOUCH.out);
       // (a narrow phone has no room along the top for all of them beside the two on the left: what
       // does not fit goes in a second row under "Get out")
       let x = right - ow - 5 * u;

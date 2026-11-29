@@ -46,8 +46,9 @@ export const GEAR: Record<PlaneGear, V3[]> = {
   skis: [[-1.1, -1.54, -0.8], [1.1, -1.54, -0.8], [0, -0.42, 3.45]],
   floats: [[-1.3, -1.72, -1.9], [1.3, -1.72, -1.9], [-1.3, -1.72, 1.5], [1.3, -1.72, 1.5]],
 };
-/** The rest of it that can strike the ground: the nose, the belly, each wing tip and the tail. */
-export const HULL: V3[] = [[0, -0.42, -2.9], [0, -0.66, 0.1], [-5.2, 0.84, 0], [5.2, 0.84, 0], [0, 0.1, 3.7]];
+/** The rest of it that can strike the ground: the nose, the belly, each wing tip and the tail; and, for
+ *  when it comes down on its back, the roof of the cabin and the top of the fin. */
+export const HULL: V3[] = [[0, -0.42, -2.9], [0, -0.66, 0.1], [-5.2, 0.84, 0], [5.2, 0.84, 0], [0, 0.1, 3.7], [0, 0.88, -0.2], [0, 1.28, 3.1]];
 
 const WHEEL_R = 0.34;
 const PROP_R = 0.9;

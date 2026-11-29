@@ -1010,8 +1010,8 @@ export class Engine {
     }
   }
 
-  /** Get out of what you are in, if it will let you just now (an aeroplane in the air will not, and
-   *  says why). True if you are out. */
+  /** Get out of what you are in, if it will let you just now (everything does, an aeroplane in the air
+   *  included: that is a jump). True if you are out. */
   leave(): boolean {
     const v = this.explore.vehicle;
     if (!v) return true;
@@ -1248,6 +1248,9 @@ export class Engine {
     const sn = Math.sin(rad(ex.orbit));
     if (ex.seat) {
       const p = this.tmp.set(v.o.seat[0], v.o.seat[1], v.o.seat[2]).applyMatrix4(v.o.object.matrixWorld);
+      // (an aeroplane can be any way up, on its back included, and says what is seen from its own seat)
+      const own = v.seatView(ex.orbit, pl.pitch);
+      if (own) return { x: p.x, y: p.y, z: p.z, yaw: own.yaw, pitch: own.pitch, fov: 70, roll: own.roll };
       return { x: p.x, y: p.y, z: p.z, yaw: v.heading + ex.orbit, pitch: pl.pitch + v.camPitch * cs - v.camRoll * sn, fov: 70, roll: v.camRoll * cs + v.camPitch * sn };
     }
     // The camera behind has some weight of its own (see Vehicle.follow): it comes round after the

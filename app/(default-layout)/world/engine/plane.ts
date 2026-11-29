@@ -12,13 +12,23 @@
 //     a certain angle it lets go: then it sinks and its nose drops until it is
 //     flying again (it mushes; it does not spin)
 //   - the propeller pulls hardest standing still, so it gets off the ground
-//     briskly and then has to work for its speed and its height
+//     briskly, and it has enough left at speed to be thrown about
 //   - on the ground it sits on a spring at each foot: it squats, rocks,
 //     bounces a firm landing and noses down under the brakes
-// What makes it easy is in how the controls are read, not in the air: left
-// alone the wings come level and the nose finds level flight; the stick asks
-// for a climb or a dive rather than for an angle; and no amount of pulling
-// asks the wing for more than it has. A crash is a noise, a skid and a stop.
+// It is flown the way an aeroplane is. The stick from side to side rolls it,
+// and goes on rolling it for as long as it is held: right over, if that is
+// what is wanted. The stick back asks the wing for all it has, which pulls the
+// nose round toward the plane's own top: so a turn is a roll and then a pull,
+// and holding it back is a loop. There is no rudder to work (the fin keeps the
+// nose following the way it is going), and nothing stops it being put on its
+// back, on its side or straight up.
+// What makes it easy is how much it does by itself, and how much it has in
+// hand. Let go, it keeps the bank and the climb or dive it was left in, and
+// carries its own weight round a turn. The stick never asks the wing for
+// quite enough to let go, so the only way to stall it is to run it out of
+// speed; then it mushes and puts its own nose down. A crash is a noise, a
+// skid and a stop. And whoever is flying it can get out of it whenever they
+// like: it flies on by itself until it comes down.
 import type { Object3D } from 'three';
 import { Airframe, type AirframePose, GEAR, HULL, PILOT_EYE, type PlaneGear, standing, stickTop } from './airframe';
 import type { V3 } from './builder';
@@ -74,31 +84,43 @@ const A_NEG = rad(-12);
 const CL_MAX = CL0 + CLA * A_STALL;
 /** (how much air there is to fly in, worked back from the stall) */
 const KQ = G / (STALL_V * STALL_V * CL_MAX);
-/** drag: just for being there, and for the lift it is making */
+/** drag: just for being there, and for the lift it is making (not much: a hard turn costs it little of its speed) */
 const CD0 = 0.045;
-const CDI = 0.07;
+const CDI = 0.05;
 /** what it costs to go sideways through the air */
 const CY = 1.4;
-/** the propeller: m/s² it pulls standing still, what each m/s of airspeed takes off that, and what is left ticking over */
-const PULL = 4.2;
-const PULL_FADE = 0.038;
+/** The propeller: m/s² it pulls standing still, what each m/s of airspeed takes off that, and what is left
+ *  ticking over. It is a strong engine for so light a thing: flat out it goes hardly faster than a weaker
+ *  one would take it, but it climbs hard, and it will pull it up and over the top of a loop from its
+ *  ordinary speed (and, more slowly, from a good deal less). */
+const PULL = 7;
+const PULL_FADE = 0.1;
 const PULL_IDLE = 0.12;
 
-/** How far the stick may take the wing: short of the stall, so that holding it back is a slow climb and not a fall. */
-const A_HI = rad(12);
-const A_LO = rad(-5);
+/** How far the stick may take the wing, back and forward: just short of where it lets go, either way up.
+ *  So no amount of pulling stalls it while it has the speed; out of speed, nothing the stick asks is enough. */
+const A_HI = rad(11.5);
+const A_LO = rad(-10.5);
 /** on the ground with the stick left alone: tail up, the wing nearly edge-on; and what it is given once it is going fast enough to leave */
 const A_RUN = rad(2);
 const A_UNSTICK = rad(8);
-/** the steepest climb and the steepest dive the stick asks for, and how many times its own weight the wing is asked to carry */
-const CLIMB = rad(24);
-const DIVE = rad(30);
-const N_MAX = 3.2;
-const BANK_MAX = rad(55);
+/** how many times its own weight the wing is asked to carry, with the stick hard back and hard forward */
+const N_MAX = 4.5;
+const N_MIN = 2.5;
+/** the steepest climb it will keep with the stick let go (a steeper one is kept for as long as it is held) */
+const HOLD = rad(40);
+/** How far over it still carries all of its own weight round a turn with the stick let go: the cosine of
+ *  70 degrees of bank, where that takes three times its weight. Steeper than that it begins to come down,
+ *  and wants the stick back. */
+const CARRY = 0.34;
+/** how fast it rolls with the stick hard over, radians a second: right round in three seconds */
+const ROLL = rad(125);
+/** let go within this much of level, the wings come level by themselves: it is easy to fly straight */
+const LEVEL = rad(14);
 
 /** what its surfaces can do with a good wind over them: radians a second squared, in pitch, roll and yaw */
 const PITCH_T = 6;
-const ROLL_T = 8;
+const ROLL_T = 11;
 const YAW_T = 4.5;
 /** how unwilling it is to be turned: the square of its radius of gyration, nose-up and wing-over */
 const KY2 = 2.6;
@@ -145,6 +167,30 @@ function dragCoef(a: number, cl: number) {
   return CD0 + CDI * cl * cl + 1.3 * s * s * smooth(A_STALL - rad(2), A_STALL + rad(8), Math.abs(a));
 }
 
+/** The heading (degrees), and how far the nose is up and the right side down (radians), of something
+ *  whose nose points along f and whose top points along u. Pointing straight up or straight down it has
+ *  no heading of its own, and keeps `last`. The heading is given as near to `last` as it can be put: 359
+ *  goes on to 361, not back to 1. */
+function attitudeOf(fx: number, fy: number, fz: number, ux: number, uy: number, uz: number, last: number, out: V3): V3 {
+  // (its right-hand side: nose crossed with top)
+  const rx = fy * uz - fz * uy, ry = fz * ux - fx * uz, rz = fx * uy - fy * ux;
+  let heading = last;
+  let bank: number;
+  if (Math.hypot(fx, fz) > 1e-4) {
+    heading = deg(Math.atan2(fx, -fz));
+    bank = Math.atan2(-ry, uy);
+  } else {
+    // (all that is left to say is which way its right-hand side points, against the heading it had)
+    const a = Math.atan2(rz, rx) - rad(last);
+    bank = fy > 0 ? -a : a;
+    bank -= Math.round(bank / (2 * Math.PI)) * 2 * Math.PI;
+  }
+  out[0] = last + ((((heading - last) % 360) + 540) % 360) - 180;
+  out[1] = Math.asin(clamp(fy, -1, 1));
+  out[2] = bank;
+  return out;
+}
+
 /** flat ground at a height, for standing a plane on before there is a world to ask */
 const flat = (y: number) => ({ floor: () => y, push: () => false }) as unknown as Solid;
 /** how each kind sits at rest on level ground: how high its middle is, and how far its nose is up */
@@ -160,7 +206,10 @@ export class Plane extends Vehicle {
   /** metres above where it was parked, and above whatever is under it now */
   height = 0;
   agl = 0;
-  /** how far the right wing is down, radians (the Vehicle's own `roll` is this the other way up) */
+  /** How far the right wing is down, radians (the Vehicle's own `roll` is this the other way up). Past a
+   *  quarter turn either way it is on its back. This, `pitch` and `heading` are read off its real
+   *  attitude after every step, for whoever wants them as angles: the attitude itself is kept as three
+   *  axes (see `turn`), which have no trouble with straight up or upside down. */
   bank = 0;
   /** how near the wing is to letting go: 0 flying, 1 at the stall and past it */
   stall = 0;
@@ -186,21 +235,52 @@ export class Plane extends Vehicle {
   private rest: { h: number; pitch: number };
   private range: number;
   private ceiling: number;
-  /** turning, radians a second: nose up, right wing down, nose to the right */
+  /** its own axes in the world: the way its nose points, its own top, and its right-hand side */
+  private fx = 0;
+  private fy = 0;
+  private fz = -1;
+  private ux = 0;
+  private uy = 1;
+  private uz = 0;
+  private rx = 1;
+  private ry = 0;
+  private rz = 0;
+  /** turning, radians a second, each about one of those axes: nose toward its top, right wing down, nose to the right */
   private wPitch = 0;
   private wBank = 0;
   private wYaw = 0;
-  /** the angle the stick is asking of the wing, and the climb it is asking for */
+  /** the angle the stick is asking of the wing, and the climb or dive that is kept with the stick let go */
   private aCmd = A_RUN;
   private gCmd = 0;
-  private bankCmd = 0;
+  /** the rolling the stick is asking for, radians a second; or nothing is asked, and it keeps the bank it has */
+  private rollAsk = 0;
+  private rollFree = true;
   private alpha = 0;
-  /** where the nose was last asked to be, to tell how fast that is moving */
-  private aimP = 0;
-  private aimY = 0;
-  private aimRateP = 0;
-  private aimRateY = 0;
-  private aimed = false;
+  /** how fast the way it is going is itself turning, about its wing and about its fin: the nose is kept up with it */
+  private pathP = 0;
+  private pathY = 0;
+  private led = false;
+  /** it has just left the ground under power, and nobody has touched the stick yet: it is climbed clear of whatever is at the end of the strip */
+  private climbOut = false;
+  /** seconds yet before a stick that has been let go counts as let go */
+  private letGo = 0;
+  /** which way the stick was over when it left the ground (-1 left, 1 right), until that is let go */
+  private steered = 0;
+  /** How near its ceiling it is: 0 well under it, 1 at it, 2 well over it. Coming up to it, climbing is
+   *  made hard work; over it, there is less and less air for the wing and the propeller to work on. */
+  private thin = 0;
+  /** somebody was in it at the last look; and they got out of it in the air, so it is flying on by itself (for
+   *  this many seconds so far, falling off slowly to this side) */
+  private aboard = false;
+  private adrift = false;
+  private loose = 0;
+  private list = 1;
+  /** seconds it has been on its back, for the camera behind */
+  private over = 0;
+  /** (the last heading the view from the seat was given, and somewhere to work that view out) */
+  private viewYaw = 0;
+  private viewed: V3 = [0, 0, 0];
+  private view = { yaw: 0, pitch: 0, roll: 0 };
   /** each foot: on something, and where it last found the ground; and the lie of the ground under them all */
   private on: boolean[];
   private found: number[];
@@ -220,6 +300,9 @@ export class Plane extends Vehicle {
   private aloft = 0;
   private hit = 0;
   private bump = 0;
+  /** when it last took a knock, on its own clock, and how hard that was */
+  private struck = -9;
+  private blow = 0;
   private dragging = false;
   /** seconds the engine goes on coughing after a crash */
   private daze = 0;
@@ -231,7 +314,7 @@ export class Plane extends Vehicle {
   private shake = 0;
   private shakeV = 0;
   private jam = 0;
-  private told = { stuck: false, far: false, high: false, air: -9 };
+  private told = { stuck: false, far: false, high: false };
   private homing = false;
   private land: Solid | null = null;
   private sea: number | null = null;
@@ -284,25 +367,28 @@ export class Plane extends Vehicle {
     let rest = REST.get(o.gear);
     this.x = o.at[0];
     this.z = o.at[2];
+    const heading = this.heading;
     if (!rest) {
       this.rest = { h: afloat ? 1.42 : 1.25, pitch: afloat ? 0.02 : 0.23 };
       this.y = o.at[1] + this.rest.h;
-      this.pitch = this.rest.pitch;
+      this.face(heading, this.rest.pitch, 0);
       this.settle(flat(afloat ? o.at[1] - 50 : o.at[1]), afloat ? o.at[1] : null);
       rest = { h: this.y - o.at[1], pitch: this.pitch };
       REST.set(o.gear, rest);
     }
     this.rest = rest;
     this.y = o.at[1] + rest.h;
-    this.pitch = rest.pitch;
+    this.face(heading, rest.pitch, 0);
     this.nest = { x: this.x, y: this.y, z: this.z, heading: this.heading, pitch: this.pitch, bank: 0 };
     this.camY = this.y;
     this.aCmd = A_RUN;
     this.stood = false;
-    // getting out is only for when it has stopped: nobody leaves it in the air by a slip of the finger
+    // The prompt to get out is only shown once it has stopped: in the air there is nothing to point at.
+    // (E gets them out all the same, wherever it is; a click of the mouse does not: see canLeave.) And
+    // flying on by itself it cannot be got back into, however near it still is to whoever just left it.
     const it = this.interactable;
     it.label = () => (this.occupied ? 'Get out' : label);
-    it.hidden = () => this.occupied && !this.parked;
+    it.hidden = () => (this.occupied ? !this.parked : !this.grounded);
     it.onClick = () => {
       if (!this.occupied) engine.board(this);
       else engine.leave();
@@ -330,23 +416,29 @@ export class Plane extends Vehicle {
     return this.grounded && Math.hypot(this.vx, this.vy, this.vz) < 3;
   }
 
-  /** Getting out is for when it is down and all but stopped. Asked in the air, it says so instead (unless asked `quietly`). */
+  /** Whoever is flying it may get out whenever they like: stopped, on the run, or in the air (they fall
+   *  from where it was, going the way it was going, and it flies on without them: see `vacated`). Asked
+   *  `quietly` it says yes only once it is down and all but stopped. That is how a click of the mouse
+   *  asks, and in the air a click is a slip of the finger far more often than a wish to jump: E is the
+   *  key that means it. */
   override canLeave(quietly = false) {
-    if (this.parked) return true;
-    if (!quietly && this.occupied && this.time - this.told.air > 3) {
-      this.told.air = this.time;
-      this.eng.hud.toast(this.grounded ? 'Let it stop first' : 'Land it first: E gets out once it has stopped', 3.5);
-      this.eng.audio.ui('deny');
-    }
-    return false;
+    return !quietly || this.parked;
   }
 
-  /** Where somebody getting out should be put: beside the cabin, on whatever is there to stand on. */
+  /** Where somebody getting out should be put. On the ground or the water: beside the cabin, on whatever
+   *  is there to stand on. In the air: clear of it, four metres off the way its belly faces (under it
+   *  when it is the right way up, over it when it is on its back). That is past its floats, and nowhere
+   *  near its wings or its tail however it is lying. Never under the ground or the sea it is skimming. */
   override alight(): [number, number, number] | null {
     // afloat on its floats, there is a float to step out onto, wherever it has got to
     if (this.undercarriage === 'floats' && this.afloat > 0.05) return super.alight();
     const s = this.land;
     if (!s) return null;
+    if (!this.grounded) {
+      const x = this.x - this.ux * 4, z = this.z - this.uz * 4;
+      const under = Math.max(s.floor(x, z, this.y + 2), this.sea ?? -Infinity);
+      return [x, Math.max(this.y - this.uy * 4, under + 0.05), z];
+    }
     const hr = rad(this.heading);
     const fx = Math.sin(hr), fz = -Math.cos(hr);
     for (const [side, back] of [[-1.7, -0.2], [1.7, -0.2], [-2.5, 0.2], [2.5, 0.2], [-3.3, 0.2], [3.3, 0.2], [-1.7, 2.2], [1.7, 2.2]]) {
@@ -361,6 +453,28 @@ export class Plane extends Vehicle {
   /** The top of the stick in the cabin, in the plane's own space: where a pilot's hands go. */
   grip(out: V3 = this.grabbed): V3 {
     return stickTop(this.elevator, this.aileron, out);
+  }
+
+  /** The view from its seat, whichever way up it is: the way the eye looks with the head turned `orbit`
+   *  degrees to the right and tipped `look` degrees up, both against the plane's own axes, as the yaw,
+   *  pitch and roll (right side down) of a camera, in degrees. (The same object every time, written over.) */
+  override seatView(orbit: number, look: number) {
+    const o = rad(orbit), l = rad(look);
+    const so = Math.sin(o), co = Math.cos(o), sl = Math.sin(l), cl = Math.cos(l);
+    // the way the eye looks and the top of the head: so much to the plane's right, toward its top, and ahead
+    const a = so * cl, b = sl, c = co * cl;
+    const d = -so * sl, e = cl, g = -co * sl;
+    const at = attitudeOf(
+      this.rx * a + this.ux * b + this.fx * c, this.ry * a + this.uy * b + this.fy * c, this.rz * a + this.uz * b + this.fz * c,
+      this.rx * d + this.ux * e + this.fx * g, this.ry * d + this.uy * e + this.fy * g, this.rz * d + this.uz * e + this.fz * g,
+      this.viewYaw, this.viewed,
+    );
+    this.viewYaw = at[0];
+    const v = this.view;
+    v.yaw = at[0];
+    v.pitch = deg(at[1]);
+    v.roll = deg(at[2]);
+    return v;
   }
 
   /** The horn. Stuck fast (on its nose, in the water on wheels, on dry land on floats), the same key takes it home. */
@@ -382,7 +496,8 @@ export class Plane extends Vehicle {
 
   override place(x: number, y: number, z: number, heading: number) {
     this.halt();
-    Object.assign(this, { x, y: y + this.rest.h, z, heading, pitch: this.rest.pitch, bank: 0 });
+    Object.assign(this, { x, y: y + this.rest.h, z });
+    this.face(heading, this.rest.pitch, 0);
     this.camYaw = heading;
     this.camY = this.y;
     this.stood = false;
@@ -393,7 +508,8 @@ export class Plane extends Vehicle {
     super.reset();
     this.halt();
     const h = this.nest;
-    Object.assign(this, { x: h.x, y: h.y, z: h.z, heading: h.heading, pitch: h.pitch, bank: h.bank });
+    Object.assign(this, { x: h.x, y: h.y, z: h.z });
+    this.face(h.heading, h.pitch, h.bank);
     this.camYaw = h.heading;
     this.camY = h.y;
     this.sound.hush();
@@ -402,7 +518,8 @@ export class Plane extends Vehicle {
     this.starter = 0;
     this.turns = 0;
     this.dozing = true;
-    this.told = { stuck: false, far: false, high: false, air: -9 };
+    this.aboard = false;
+    this.told = { stuck: false, far: false, high: false };
     this.sync();
   }
 
@@ -414,8 +531,66 @@ export class Plane extends Vehicle {
 
   /** Everything that moves, stopped. */
   private halt() {
-    Object.assign(this, { vx: 0, vy: 0, vz: 0, wPitch: 0, wBank: 0, wYaw: 0, aCmd: A_RUN, gCmd: 0, bankCmd: 0, alpha: 0, aimed: false, aimRateP: 0, aimRateY: 0, stall: 0, aloft: 0, air: 0, airborne: false, grounded: true, stuck: false, jam: 0, quiet: 0, homing: false, jolt: 0, shake: 0, shakeV: 0, camBack: 1, camFov: 0, camPitch: 0, camRoll: 0, aileron: 0, elevator: 0, rudder: 0, hit: 0, bump: 0, splash: 0, daze: 0, dragging: false });
+    Object.assign(this, { vx: 0, vy: 0, vz: 0, wPitch: 0, wBank: 0, wYaw: 0, aCmd: A_RUN, gCmd: 0, rollAsk: 0, rollFree: true, alpha: 0, led: false, pathP: 0, pathY: 0, climbOut: false, letGo: 0, steered: 0, thin: 0, adrift: false, loose: 0, over: 0, stall: 0, aloft: 0, air: 0, airborne: false, grounded: true, stuck: false, jam: 0, quiet: 0, homing: false, jolt: 0, shake: 0, shakeV: 0, camBack: 1, camFov: 0, camPitch: 0, camRoll: 0, aileron: 0, elevator: 0, rudder: 0, hit: 0, bump: 0, splash: 0, daze: 0, dragging: false });
     this.on.fill(false);
+  }
+
+  /** Stand it at an attitude given as angles: a heading in degrees, and how far its nose is up and its
+   *  right wing down, in radians. */
+  private face(heading: number, pitch: number, bank: number) {
+    const hr = rad(heading);
+    const sh = Math.sin(hr), ch = Math.cos(hr);
+    const sp = Math.sin(pitch), cp = Math.cos(pitch);
+    const sb = Math.sin(bank), cb = Math.cos(bank);
+    this.fx = sh * cp;
+    this.fy = sp;
+    this.fz = -ch * cp;
+    this.ux = -sh * sp * cb + ch * sb;
+    this.uy = cp * cb;
+    this.uz = ch * sp * cb + sh * sb;
+    this.rx = ch * cb + sh * sp * sb;
+    this.ry = -cp * sb;
+    this.rz = sh * cb - ch * sp * sb;
+    Object.assign(this, { heading, pitch, bank });
+  }
+
+  /** Turn it for a moment at the rates it has, about its own axes; keep those axes square to one another;
+   *  and read its heading, pitch and bank off them again. Nothing here minds which way up it is. */
+  private turn(h: number) {
+    const wx = (this.rx * this.wPitch + this.fx * this.wBank - this.ux * this.wYaw) * h;
+    const wy = (this.ry * this.wPitch + this.fy * this.wBank - this.uy * this.wYaw) * h;
+    const wz = (this.rz * this.wPitch + this.fz * this.wBank - this.uz * this.wYaw) * h;
+    let fx = this.fx + wy * this.fz - wz * this.fy;
+    let fy = this.fy + wz * this.fx - wx * this.fz;
+    let fz = this.fz + wx * this.fy - wy * this.fx;
+    let ux = this.ux + wy * this.uz - wz * this.uy;
+    let uy = this.uy + wz * this.ux - wx * this.uz;
+    let uz = this.uz + wx * this.uy - wy * this.ux;
+    const fl = Math.hypot(fx, fy, fz) || 1;
+    fx /= fl;
+    fy /= fl;
+    fz /= fl;
+    const d = ux * fx + uy * fy + uz * fz;
+    ux -= fx * d;
+    uy -= fy * d;
+    uz -= fz * d;
+    const ul = Math.hypot(ux, uy, uz) || 1;
+    ux /= ul;
+    uy /= ul;
+    uz /= ul;
+    this.fx = fx;
+    this.fy = fy;
+    this.fz = fz;
+    this.ux = ux;
+    this.uy = uy;
+    this.uz = uz;
+    this.rx = fy * uz - fz * uy;
+    this.ry = fz * ux - fx * uz;
+    this.rz = fx * uy - fy * ux;
+    const at = attitudeOf(fx, fy, fz, ux, uy, uz, this.heading, this.viewed);
+    this.heading = at[0];
+    this.pitch = at[1];
+    this.bank = at[2];
   }
 
   /* ---- every frame ---- */
@@ -423,7 +598,7 @@ export class Plane extends Vehicle {
   /** `steer` is the stick from side to side, `throttle` the lever being pushed up (+1) or pulled down
    *  (-1), `brake` the stick pulled back (the jump key). The rest of what a pilot can ask (the stick
    *  pushed forward, the lever set outright by a thumb) is read from the engine's controls. With
-   *  nobody aboard it is left to settle where it is. */
+   *  nobody aboard it is left to settle where it is; or, left in the air, to fly on until it comes down. */
   override update(dt: number, steer: number, throttle: number, brake: boolean, solid: Solid, water: number | null, surface?: SurfaceAt) {
     this.bumped = false;
     this.landed = this.knocked = 0;
@@ -432,6 +607,8 @@ export class Plane extends Vehicle {
     this.land = solid;
     this.sea = water;
     if (!this.stood) this.plant(solid, water);
+    if (this.aboard && !this.occupied) this.vacated();
+    this.aboard = this.occupied;
     if (this.dozing && !this.occupied) return;
     this.dozing = false;
     this.time += dt;
@@ -448,11 +625,13 @@ export class Plane extends Vehicle {
       if (home) return;
     }
 
-    // -- the engine: a moment on the starter, then it catches; left, it runs down
+    // -- the engine: a moment on the starter, then it catches; left, it runs down. (Left in the air,
+    // nobody has shut it off: it runs on, with the lever where it was, until the thing is down.)
+    if (this.grounded) this.adrift = false;
     if (this.occupied) {
       this.starter += dt;
       if (this.starter > 0.95) this.running += (1 - this.running) * (1 - Math.exp(-dt / 0.3));
-    } else {
+    } else if (!this.adrift) {
       this.starter = 0;
       this.running *= Math.exp(-dt / 0.7);
       if (this.running < 0.01) this.running = 0;
@@ -464,7 +643,7 @@ export class Plane extends Vehicle {
     if (set !== undefined) this.power = clamp(set);
     else if (live && throttle) this.power = clamp(this.power + (throttle > 0 ? 0.75 : -1.1) * dt);
     // (the lever pulled back past shut: the brakes, and in the air a sideslip to come down by)
-    const hold = !this.occupied || (throttle < 0 && this.power < 0.02);
+    const hold = this.occupied ? throttle < 0 && this.power < 0.02 : !this.adrift;
     this.braking = hold;
     const pull = clamp((brake ? 1 : 0) - (live && c.run ? 1 : 0) + (live ? c.stick ?? 0 : 0), -1, 1);
     this.steerIn = clamp(steer, -1, 1);
@@ -490,7 +669,11 @@ export class Plane extends Vehicle {
     this.grounded = this.aloft < 0.12;
     this.airborne = !this.grounded;
     this.air = this.aloft;
-    if (this.bump > 2.5) {
+    // (One crash is one knock, however many parts of it take their turn at the ground in the few tenths
+    // of a second it lasts: so soon after one, only a harder blow counts as another.)
+    if (this.bump > 2.5 && (this.time - this.struck > 0.4 || this.bump > this.blow * 1.4)) {
+      this.struck = this.time;
+      this.blow = this.bump;
       this.knocked = this.bump;
       this.bumped = true;
       // (whoever is watching is thrown about)
@@ -499,7 +682,10 @@ export class Plane extends Vehicle {
     this.daze = Math.max(0, this.daze - dt);
     this.airspeed = Math.hypot(this.vx, this.vy, this.vz);
     this.height = this.y - this.nest.y;
-    this.stall = this.airborne ? smooth(rad(10.5), rad(15), this.alpha) * smooth(4, 9, this.airspeed) + (1 - smooth(6, 11, this.airspeed)) * smooth(0.6, 1.5, this.aloft) : 0;
+    // (the wing has let go when the air meets it too steeply, from above or below; and it is as good as
+    // gone when there is not the speed for it to carry anything, whatever angle it is at)
+    const steep = Math.max(smooth(rad(12.5), rad(16), this.alpha), smooth(rad(11), rad(14), -this.alpha));
+    this.stall = this.airborne ? steep * smooth(4, 9, this.airspeed) + (1 - smooth(STALL_V - 3, STALL_V + 0.5, this.airspeed)) * smooth(0.6, 1.5, this.aloft) : 0;
     this.stall = clamp(this.stall);
 
     // -- fell out of the bottom of the world: home
@@ -524,11 +710,27 @@ export class Plane extends Vehicle {
     }
   }
 
-  /** Read the stick: what climb is wanted, so what angle the wing must be at; and what bank. */
+  /** Whoever was flying it has got out. If it was moving they go on as it was going (in the air, that is
+   *  the start of a fall: the walker's own weight does the rest); and if it was in the air it is left
+   *  flying itself. */
+  private vacated() {
+    const e = this.eng;
+    if (!this.parked && e.explore.on && !e.explore.vehicle) Object.assign(e.player, { vx: this.vx, vy: this.vy, vz: this.vz });
+    this.adrift = !this.grounded;
+    this.loose = 0;
+    // (it falls off toward whichever wing was already low)
+    this.list = this.bank < 0 ? -1 : 1;
+  }
+
+  /** Read the stick: what angle the wing is asked for, and what rolling. */
   private aim(dt: number, pull: number, slipping: boolean) {
-    const V = Math.hypot(this.vx, this.vy, this.vz);
-    const gamma = V > 1 ? Math.asin(clamp(this.vy / V, -1, 1)) : 0;
+    const vx = this.vx, vy = this.vy, vz = this.vz;
+    const V = Math.hypot(vx, vy, vz);
+    const gamma = V > 1 ? Math.asin(clamp(vy / V, -1, 1)) : 0;
     const P = this.power * this.running;
+    let ask = 0;
+    let free = true;
+    this.thin = 0;
     if (this.grounded) {
       // On the ground: left alone the tail comes up and it runs along level; once it is going fast enough
       // to fly, and the engine is pulling, it is eased off by itself. Pulling back lifts it off sooner.
@@ -537,50 +739,106 @@ export class Plane extends Vehicle {
       const want = pull > 0 ? lerp(neutral, A_HI, pull) : lerp(neutral, rad(-3), -pull);
       this.aCmd += (want - this.aCmd) * (1 - Math.exp(-dt / 0.25));
       this.gCmd = gamma;
-      this.bankCmd = 0;
+      // (leaving the ground with the engine pulling and the stick alone, it is climbed away: see below)
+      this.climbOut = P > 0.5 && pull === 0;
+      this.loose = 0;
+      this.steered = Math.sign(this.steerIn);
+    } else if (!this.occupied) {
+      // Nobody is flying it: whoever was has jumped. The stick stays where they left it, so at first it
+      // goes on as it was going. But with nobody to pick a wing up it falls off to one side, slowly and
+      // then steeply, and comes down round and round: not far from where it was left.
+      this.loose += dt;
+      this.gCmd = gamma;
+      free = false;
+      ask = Math.abs(this.bank) < rad(100) ? this.list * rad(16) * smooth(0.3, 2.5, this.loose) : 0;
     } else {
-      // In the air the stick asks for a climb or a dive, and left alone asks for level flight. Low down
-      // with the engine pulling, "level" is a gentle climb: enough to clear what is at the end of the strip.
-      let want = pull > 0 ? pull * CLIMB : pull * DIVE;
-      if (pull === 0 && P > 0.5) want = rad(8) * (1 - smooth(22, 36, this.agl));
-      // (it is not let climb away what speed it has: as it slows toward the stall the climb is taken off it,
-      // so that holding the stick back is the steepest climb the engine can keep up and never a fall)
-      want = Math.min(want, lerp(rad(-3), CLIMB, smooth(STALL_V - 0.5, STALL_V + 4.5, V)));
-      // (as high as it goes: the climb is taken away, and then a little more)
+      const cg = Math.cos(gamma);
+      const q = Math.max(KQ * V * V, 0.01);
+      // Which way up its lift is: 1 with its top to the sky, 0 on its side (or going straight up or
+      // down), -1 on its back. (Its top and the sky are both squared off against the way it is going.)
+      let up = 0;
+      if (V > 1 && cg > 0.08) {
+        const ix = vx / V, iy = vy / V, iz = vz / V;
+        const d = this.ux * ix + this.uy * iy + this.uz * iz;
+        up = clamp((this.uy - d * iy) / (Math.sqrt(Math.max(1e-6, 1 - d * d)) * cg), -1, 1);
+      }
+      if (pull !== 0) this.letGo = 0.35;
+      else this.letGo -= dt;
+      if (this.letGo > 0) {
+        // The stick is being held, or was a moment ago (its path is still coming straight): whatever
+        // climb or dive comes of that is what it will be left in.
+        this.gCmd = gamma;
+        this.climbOut = false;
+      } else {
+        // The stick let go: it keeps the climb or the dive it was left in.
+        if (this.climbOut) {
+          // (just off the ground with the engine pulling: a gentle climb, enough to clear what is at the
+          // end of the strip, and level once it is clear)
+          this.gCmd += (rad(8) * (1 - smooth(22, 36, this.agl)) - this.gCmd) * (1 - Math.exp(-dt / 0.3));
+          if (this.agl > 36 || P <= 0.5) this.climbOut = false;
+        }
+        // A dive left alone comes out of itself as it gathers speed, the way a real one does. And a climb
+        // left alone is eased off as its speed goes, down to the steepest the engine can keep up (with no
+        // engine, to a glide): it takes a hand on the stick to stall it.
+        if (this.gCmd < 0) this.gCmd *= Math.exp((-dt * smooth(STALL_V + 2, 34, V)) / 2.5);
+        const steepest = lerp(rad(-8), HOLD, smooth(STALL_V + 0.5, STALL_V + 7, V));
+        if (this.gCmd > steepest) this.gCmd += (steepest - this.gCmd) * (1 - Math.exp(-dt / 0.3));
+      }
+      // (as high as it goes: the climb is taken away, and then a little more; and the air up there will
+      // not be climbed through whatever the stick says: see `thin` in fly)
       const top = smooth(this.ceiling - 160, this.ceiling, this.height);
-      want = Math.min(want, lerp(CLIMB, rad(-4), top));
+      this.thin = top + smooth(this.ceiling, this.ceiling + 120, this.height);
+      if (top > 0) this.gCmd = Math.min(this.gCmd, lerp(HOLD, rad(-4), top));
       if (top > 0.8 && pull > 0 && !this.told.high) {
         this.told.high = true;
         this.eng.hud.toast('This is as high as it goes', 3.5);
       } else if (top <= 0) this.told.high = false;
-      this.gCmd += (want - this.gCmd) * (1 - Math.exp(-dt / 0.3));
-      // the lift it takes to bend its path that way, and to carry it meanwhile (more of it in a turn)
+      // The lift it takes to carry it, and to bend its path back to the one being kept. More of it in a
+      // turn, so that a bank by itself is a level turn. Less than none on its back, where it is pushed to
+      // stay up. On its side there is nothing the wing can do about its weight, and nothing is asked.
       const bend = clamp(1.5 * (this.gCmd - gamma), -0.7, 0.7);
-      const q = Math.max(KQ * V * V, 0.01);
-      let cl = (V * bend + G * Math.cos(gamma)) / (Math.max(0.45, Math.cos(this.bank)) * q);
-      cl = clamp(cl, CL0 + CLA * A_LO, Math.min(CL0 + CLA * A_HI, (N_MAX * G) / q));
+      const share = Math.abs(up) > CARRY ? 1 / up : up / (CARRY * CARRY);
+      const most = Math.min(CL0 + CLA * A_HI, (N_MAX * G) / q);
+      const least = Math.max(CL0 + CLA * A_LO, (-N_MIN * G) / q);
+      let cl = clamp(((V * bend + G * cg) * share) / q, least, most);
+      // The stick: back for all the wing has, which is what pulls it round a turn and over the top of a
+      // loop; forward for what it has the other way up.
+      if (pull > 0) cl = lerp(cl, most, pull);
+      else if (pull < 0) cl = lerp(cl, least, -pull);
       this.aCmd += ((cl - CL0) / CLA - this.aCmd) * (1 - Math.exp(-dt / 0.12));
-      // the stick from side to side asks for a bank and holds it; let go, the wings come level
-      let bank = this.steerIn * BANK_MAX;
+
       // too far from home: it is brought round until home is ahead of it
       const dx = this.nest.x - this.x, dz = this.nest.z - this.z;
       const far = Math.hypot(dx, dz);
       if (far > this.range) this.homing = true;
       else if (far < this.range - 150) this.homing = false;
+      let off = 0;
       if (this.homing) {
-        let off = deg(Math.atan2(dx, -dz)) - deg(Math.atan2(this.vx, -this.vz));
+        off = deg(Math.atan2(dx, -dz)) - deg(Math.atan2(vx, -vz));
         off = ((((off + 180) % 360) + 360) % 360) - 180;
-        if (Math.abs(off) > 25) bank = clamp(off / 50, -1, 1) * rad(42);
         if (!this.told.far) {
           this.told.far = true;
           this.eng.hud.toast('Nothing out this far: coming about for home', 4);
         }
       } else this.told.far = false;
-      this.bankCmd = bank;
+      // (A stick that was already over when it left the ground was steering it along the ground. It is
+      // not taken for a wish to roll until it has been let go, or the ground is well below: or every
+      // take-off with a turn in it would end on a wing tip.)
+      if (this.steered && (Math.sign(this.steerIn) !== this.steered || this.agl > 6 || this.aloft > 2)) this.steered = 0;
+      if (this.homing && (Math.abs(off) > 25 || !this.steerIn)) {
+        free = false;
+        ask = clamp(3 * (clamp(off / 50, -1, 1) * rad(42) - this.bank), -ROLL / 2, ROLL / 2);
+      } else if (this.steerIn && !this.steered) {
+        // The stick from side to side rolls it, for as long as it is held: there is no bank it stops at.
+        free = false;
+        ask = this.steerIn * ROLL * smooth(0, 0.5, this.aloft);
+      }
     }
+    this.rollAsk = ask;
+    this.rollFree = free;
     // what the surfaces are seen to do (and the stick in the cabin with them)
     const k = 1 - Math.exp(-dt / 0.08);
-    const roll = this.grounded ? this.steerIn * 0.5 : clamp((this.bankCmd - this.bank) * 2.2, -1, 1);
+    const roll = this.grounded ? this.steerIn * 0.5 : clamp(ask / ROLL, -1, 1);
     this.aileron += (roll - this.aileron) * k;
     this.elevator += (clamp(pull * 0.75 + (this.aCmd - A_RUN) * 1.4, -1, 1) - this.elevator) * k;
     this.rudder += ((this.grounded ? this.steerIn : clamp(this.aileron * 0.4, -1, 1)) - (slipping && !this.grounded ? 0.8 : 0) - this.rudder) * k;
@@ -588,14 +846,10 @@ export class Plane extends Vehicle {
 
   /** One short step of the air, the ground and the water. */
   private fly(h: number, solid: Solid, water: number | null) {
-    const hr = rad(this.heading);
-    const sh = Math.sin(hr), ch = Math.cos(hr);
-    const sp = Math.sin(this.pitch), cp = Math.cos(this.pitch);
-    const sb = Math.sin(this.bank), cb = Math.cos(this.bank);
     // its own axes in the world: the way its nose points, its own up, and its right-hand side
-    const fx = sh * cp, fy = sp, fz = -ch * cp;
-    const ux = -sh * sp * cb + ch * sb, uy = cp * cb, uz = ch * sp * cb + sh * sb;
-    const rx = ch * cb + sh * sp * sb, ry = -cp * sb, rz = sh * cb - ch * sp * sb;
+    const fx = this.fx, fy = this.fy, fz = this.fz;
+    const ux = this.ux, uy = this.uy, uz = this.uz;
+    const rx = this.rx, ry = this.ry, rz = this.rz;
     let ax = 0, ay = -G, az = 0;
     let aP = 0, aB = 0, aY = 0;
     const vx = this.vx, vy = this.vy, vz = this.vz;
@@ -612,8 +866,10 @@ export class Plane extends Vehicle {
     const beta = flying ? Math.atan2(side, Math.abs(along) + 0.05) : 0;
     this.alpha = alpha;
     const back = along < -0.5;
+    // (over its ceiling there is less and less air: for the wing, and for the propeller)
+    const rare = 1 - 0.85 * clamp(this.thin - 1);
     if (flying) {
-      const q = KQ * V * V;
+      const q = KQ * V * V * rare;
       const cl = back ? 0 : liftCoef(alpha);
       // (shut right down the propeller is a brake; with the lever held back, it is flown a little sideways to come down)
       const cd = back ? 1.2 : dragCoef(alpha, cl) + (P < 0.08 ? 0.014 : 0) + (this.braking && !this.grounded ? 0.09 : 0);
@@ -625,10 +881,13 @@ export class Plane extends Vehicle {
       ax += lx * L - vx * D + rx * S;
       ay += ly * L - vy * D + ry * S;
       az += lz * L - vz * D + rz * S;
+      // (coming up to as high as it goes, climbing is made hard work whatever the stick says)
+      if (this.thin > 0 && vy > 0) ay -= vy * 2 * Math.min(1, this.thin);
     }
-    // (a propeller with its tips in the water pulls nothing: a plane on its belly in the sea stays there)
-    const drowned = this.undercarriage === 'floats' ? 1 : 1 - clamp(this.afloat / 3);
-    const T = still || this.daze > 0 ? 0 : this.running * drowned * Math.max(0, PULL_IDLE + this.power * (PULL - PULL_FADE * Math.max(0, along)));
+    // (a propeller with its tips in the water pulls nothing: a plane on its belly in the sea stays there,
+    // and so does one on floats that has finished up in it on its back)
+    const drowned = this.undercarriage === 'floats' ? (this.afloat > 0.05 && uy < 0.3 ? 0 : 1) : 1 - clamp(this.afloat / 3);
+    const T = still || this.daze > 0 ? 0 : this.running * drowned * rare * Math.max(0, PULL_IDLE + this.power * (PULL - PULL_FADE * Math.max(0, along)));
     ax += fx * T;
     ay += fy * T;
     az += fz * T;
@@ -642,7 +901,8 @@ export class Plane extends Vehicle {
     const under = Math.max(g0, water ?? -Infinity);
     this.agl = under > -1e8 ? this.y - under - this.rest.h : 1e4;
     const floats = this.undercarriage === 'floats';
-    const wx = rx * this.wPitch + fx * this.wBank, wy = ry * this.wPitch + fy * this.wBank - this.wYaw, wz = rz * this.wPitch + fz * this.wBank;
+    // (how it is turning, as one turn about one line in the world)
+    const wx = rx * this.wPitch + fx * this.wBank - ux * this.wYaw, wy = ry * this.wPitch + fy * this.wBank - uy * this.wYaw, wz = rz * this.wPitch + fz * this.wBank - uz * this.wYaw;
     if (this.agl < 9) {
       const F = this.feet;
       const total = this.pts.length + HULL.length;
@@ -690,10 +950,17 @@ export class Plane extends Vehicle {
         const pvx = vx + wy * oz - wz * oy, pvy = vy + wz * ox - wx * oz, pvz = vz + wx * oy - wy * ox;
         const into = -(pvx * nx + pvy * ny + pvz * nz);
         const tail = foot && !floats && i === 2;
+        // The moment a push here has about its middle, for a push of one: about its wing, and about its
+        // nose. A push far out (a wing tip, the top of the fin) turns it much more than it lifts it, so
+        // its damper is kept down to what stops that part of it within this step. One any stiffer throws
+        // it back the way it came, harder each time: on a wing tip or on its back it would never lie still.
+        const kx = oy * nz - oz * ny, ky = oz * nx - ox * nz, kz = ox * ny - oy * nx;
+        const armP = kx * rx + ky * ry + kz * rz, armB = kx * fx + ky * fy + kz * fz;
+        const most = 0.6 / (h * (1 + (armP * armP) / KY2 + (armB * armB) / KX2));
         let f: number;
-        if (swims) f = foot ? F.k * Math.min(depth, F.travel) + F.c * into : FLOAT_K * Math.min(depth, 1.3) + FLOAT_C * into;
-        else if (foot && !floats) f = (tail ? F.tailK : F.k) * depth + (tail ? F.tailC : F.c) * into + Math.max(0, depth - F.travel) * 190;
-        else f = HULL_K * depth + HULL_C * into;
+        if (swims) f = foot ? F.k * Math.min(depth, F.travel) + Math.min(F.c, most) * into : FLOAT_K * Math.min(depth, 1.3) + Math.min(FLOAT_C, most) * into;
+        else if (foot && !floats) f = (tail ? F.tailK : F.k) * depth + Math.min(tail ? F.tailC : F.c, most) * into + Math.max(0, depth - F.travel) * 190;
+        else f = HULL_K * depth + Math.min(HULL_C, most) * into;
         f = clamp(f, 0, 120);
         if (f <= 0) continue;
         if (swims) afloat += f;
@@ -713,9 +980,8 @@ export class Plane extends Vehicle {
         ay += ny * f;
         az += nz * f;
         // and what that does to its attitude: the moment of the push about its middle
-        const mx = (oy * nz - oz * ny) * f, my = (oz * nx - ox * nz) * f, mz = (ox * ny - oy * nx) * f;
-        aP += (mx * rx + my * ry + mz * rz) / KY2;
-        aB += (mx * fx + my * fy + mz * fz) / KX2;
+        aP += (armP * f) / KY2;
+        aB += (armB * f) / KX2;
       }
       if (lie === 3) {
         // the lie of the ground under its feet: left to right, crossed with left to tail
@@ -801,62 +1067,68 @@ export class Plane extends Vehicle {
       aB -= (across * arm * 0.6) / KX2;
       const firm = clamp((push + afloat) / G);
       aY += (turn * Math.sign(vf > -0.5 ? 1 : -1) - this.wYaw) * 7 * firm;
-      if (scrape > 0) aY -= this.wYaw * 3 * clamp(scrape / G);
+      if (scrape > 0) {
+        // (lying on anything but its feet it is not going to rock for long, whichever way up it is lying)
+        const lain = clamp(scrape / G);
+        aY -= this.wYaw * 3 * lain;
+        aP -= this.wPitch * 2.5 * lain;
+        aB -= this.wBank * 2.5 * lain;
+      }
     }
 
-    // -- its surfaces: the nose is brought to where the stick wants the wing, the wings to the bank asked for
+    // -- its surfaces. The tail keeps the wing at the angle the stick asks for and the nose pointing the
+    // way it is going. Both are measured against the air, about the plane's own axes: it is all one to
+    // them which way up it is, which is why it can be looped and rolled.
     const tailWind = Math.max(0, along) + 5 * P;
     const auth = still ? 0 : clamp((tailWind / 22) ** 2, 0, 1.5);
     const authW = still ? 0 : clamp((Math.max(0, along) / 22) ** 2, 0, 1.5);
-    let have = false;
+    let led = false;
     if (V > 2.5 && !back && !still) {
-      const ix = vx / V, iy = vy / V, iz = vz / V;
-      // straight up, squared off against the way it is going; then the lift's own direction for the bank it has
-      let px = -ix * iy, py = 1 - iy * iy, pz = -iz * iy;
-      const pl = Math.hypot(px, py, pz);
-      if (pl > 0.06) {
-        px /= pl;
-        py /= pl;
-        pz /= pl;
-        const qx = iy * pz - iz * py, qy = iz * px - ix * pz, qz = ix * py - iy * px;
-        const lx = px * cb + qx * sb, ly = py * cb + qy * sb, lz = pz * cb + qz * sb;
-        const ca = Math.cos(this.aCmd), sa = Math.sin(this.aCmd);
-        const nx = ix * ca + lx * sa, ny = iy * ca + ly * sa, nz = iz * ca + lz * sa;
-        const wantP = Math.asin(clamp(ny, -1, 1));
-        const wantY = Math.atan2(nx, -nz);
-        if (this.aimed) {
-          const k = Math.min(1, h * 18);
-          let dy = wantY - this.aimY;
-          if (dy > Math.PI) dy -= 2 * Math.PI;
-          if (dy < -Math.PI) dy += 2 * Math.PI;
-          this.aimRateP += ((wantP - this.aimP) / h - this.aimRateP) * k;
-          this.aimRateY += (dy / h - this.aimRateY) * k;
-        }
-        this.aimP = wantP;
-        this.aimY = wantY;
-        have = true;
-        let off = wantY - hr;
-        off -= Math.round(off / (2 * Math.PI)) * 2 * Math.PI;
-        const rateP = clamp(6 * (wantP - this.pitch), -1.3, 1.3) + clamp(this.aimRateP, -1.5, 1.5);
-        const rateY = clamp(5 * off, -1.2, 1.2) + clamp(this.aimRateY, -1.5, 1.5);
-        aP += clamp((rateP - this.wPitch) * 12, -PITCH_T * auth, PITCH_T * auth);
-        // (on the ground its feet decide which way it points, and the fin only helps)
-        const fin = holdN > 0 ? 0.3 : 1;
-        aY += clamp((rateY - this.wYaw) * 10, -YAW_T * auth * fin, YAW_T * auth * fin);
-      }
+      // The way it is going is itself turning, as its lift and its weight bend its path: so much about
+      // its wing, so much about its fin. The nose is kept up with that (or the wing would lose its angle
+      // as soon as it began to pull).
+      const k = this.led ? Math.min(1, h * 18) : 1;
+      const tx = (vy * az - vz * ay) / (V * V), ty = (vz * ax - vx * az) / (V * V), tz = (vx * ay - vy * ax) / (V * V);
+      this.pathP += (clamp(tx * rx + ty * ry + tz * rz, -3, 3) - this.pathP) * k;
+      this.pathY += (clamp(-(tx * ux + ty * uy + tz * uz), -3, 3) - this.pathY) * k;
+      led = true;
+      const rateP = clamp(8 * (this.aCmd - alpha), -1.3, 1.3) + clamp(this.pathP, -2, 2);
+      const rateY = clamp(5 * beta, -1.2, 1.2) + clamp(this.pathY, -1.5, 1.5);
+      aP += clamp((rateP - this.wPitch) * 12, -PITCH_T * auth, PITCH_T * auth);
+      // (on the ground its feet decide which way it points, and the fin only helps)
+      const fin = holdN > 0 ? 0.3 : 1;
+      aY += clamp((rateY - this.wYaw) * 10, -YAW_T * auth * fin, YAW_T * auth * fin);
     }
-    this.aimed = have;
-    if (!have) this.aimRateP = this.aimRateY = 0;
+    this.led = led;
+    if (!led) this.pathP = this.pathY = 0;
     if (!still) {
-      const rateB = clamp(3.6 * (this.bankCmd - this.bank), -rad(72), rad(72));
+      // Rolling. On the ground and on the water the wings are held level. In the air they go round as
+      // fast as the stick asks, for as long as it asks; let go, they stay as they are, unless that is
+      // nearly level and the right way up, and then they come level.
+      let rateB = this.rollAsk;
+      if (holdN > 0) rateB = clamp(-3.6 * this.bank, -rad(72), rad(72));
+      else if (this.rollFree) {
+        // (Staying as they are means against the horizon. Pulled round a turn with its nose above the
+        // horizon it would steepen its own bank, and with its nose below would take its bank off, if the
+        // wings were only kept from rolling about the nose: so they are rolled against that by as much.
+        // Not near straight up or down, where there is no bank to speak of.)
+        const flat = 1 - fy * fy;
+        if (uy > 0 && Math.abs(fy) < 0.85 && Math.abs(this.bank) < LEVEL) rateB = clamp(-2.5 * this.bank, -rad(40), rad(40));
+        else rateB = flat > 0.12 ? clamp(((this.wPitch * ry - this.wYaw * uy) * fy) / flat, -0.9, 0.9) * smooth(0.12, 0.3, flat) : 0;
+      }
       aB += clamp((rateB - this.wBank) * 14, -ROLL_T * authW, ROLL_T * authW);
       if (holdN <= 0) {
-        // with no air over it to speak of it is nose-heavy, and it comes wings-level by itself, slowly
-        aP -= 1.5 * cp * (1 - clamp(V / STALL_V)) ** 2 + this.wPitch * 0.6;
-        aB -= this.bank * 0.7 + this.wBank * 0.9;
-        aY -= this.wYaw * 0.8 * (1 - clamp(auth));
-        // past the stall the nose goes down whatever the stick says
+        // With no air over it to speak of it is nose-heavy: its nose swings toward the ground, whichever
+        // way up it is, and it comes the right way up, slowly. (Flown backwards, it swings round too.)
+        const limp = back ? 1 : (1 - clamp(V / STALL_V)) ** 2;
+        aP -= 1.5 * uy * limp + this.wPitch * 0.6;
+        aY -= 1.5 * ry * limp + this.wYaw * 0.8 * (1 - clamp(auth));
+        aB += 0.7 * ry * limp - this.wBank * 0.9;
+        // past the stall, either way up, the nose goes toward the way it is falling whatever the stick says
         if (alpha > A_STALL) aP -= clamp((alpha - A_STALL) / 0.12, 0, 1.6);
+        else if (alpha < A_NEG) aP += clamp((A_NEG - alpha) / 0.12, 0, 1.6);
+        // (and falling sideways with nothing coming over its tail, the fin still turns it into the fall)
+        aY += clamp(beta / 0.5, -1, 1) * 1.5 * clamp(V / 22) * (1 - clamp(auth));
       }
     } else {
       // (being stood on its feet: nothing but its weight and its springs, and those well damped)
@@ -884,18 +1156,8 @@ export class Plane extends Vehicle {
     this.wPitch += aP * h;
     this.wBank += aB * h;
     this.wYaw += aY * h;
-    this.pitch += this.wPitch * h;
-    this.bank += this.wBank * h;
-    this.heading += deg(this.wYaw * h);
-    // (it will not go over on its back, whatever is done to it)
-    if (Math.abs(this.pitch) > 1.25) {
-      this.pitch = Math.sign(this.pitch) * 1.25;
-      this.wPitch *= 0.5;
-    }
-    if (Math.abs(this.bank) > 1.2) {
-      this.bank = Math.sign(this.bank) * 1.2;
-      this.wBank *= 0.5;
-    }
+    // (nothing stops it short of any attitude: it will go over on its back if that is where it is put)
+    this.turn(h);
     if (still) {
       this.vx = this.vz = this.wYaw = 0;
       this.y += this.vy * h;
@@ -924,7 +1186,7 @@ export class Plane extends Vehicle {
             const keep = into > 8 ? 0.45 : 0.75;
             this.vx *= keep;
             this.vz *= keep;
-            this.wYaw += ((dx * ch + dz * sh) / dl) * Math.min(1.5, into * 0.12);
+            this.wYaw += ((dx * rx + dz * rz) / dl) * Math.min(1.5, into * 0.12);
             this.bump = Math.max(this.bump, into);
           }
         }
@@ -1012,11 +1274,25 @@ export class Plane extends Vehicle {
   private trail(dt: number) {
     const V = this.airspeed;
     const hs = Math.hypot(this.vx, this.vz);
-    // it looks along the way the thing is going, once it is going anywhere
+    // It looks along the way the thing is going, once it is going anywhere. But not while the thing is on
+    // its back, or going straight up or down. Over the top of a loop the way it is going swings right
+    // round, and a camera that swung round after it (twice in every loop) would show a blur and no
+    // loop. So it stays where it was, level, and watches the plane go up, over and round in front of
+    // it; and a roll the same. Flown on its back for longer than any loop takes, the camera comes
+    // round behind it after all.
+    // (On its side and going along level it is followed as usual: that is a steep turn, and the turn is
+    // the thing to see.)
+    this.over = this.uy < -0.3 && !this.grounded ? this.over + dt : 0;
     let want = this.heading;
-    if (hs > 6 && !this.grounded) want = deg(Math.atan2(this.vx, -this.vz));
+    let keen = 1;
+    if (!this.grounded) {
+      want = hs > 0.5 ? deg(Math.atan2(this.vx, -this.vz)) : this.camYaw;
+      const flat = hs / Math.max(V, 1);
+      const upright = Math.max(smooth(0.1, 0.3, this.uy), smooth(4, 5.5, this.over));
+      keen = clamp((hs - 6) / 8) * Math.max(smooth(0.25, 0.6, flat) * upright, smooth(0.8, 0.95, flat) * smooth(-0.5, -0.1, this.uy));
+    }
     const d = ((((want - this.camYaw) % 360) + 540) % 360) - 180;
-    this.camYaw += d * (1 - Math.exp(-dt * lerp(2.6, 4.2, clamp(V / 40))));
+    this.camYaw += d * (1 - Math.exp(-dt * lerp(2.6, 4.2, clamp(V / 40)) * keen));
     const k = Math.min(1, dt * 2.2);
     this.camBack += (1 + 0.22 * smooth(8, 42, V) - this.camBack) * k;
     this.camFov += (9 * smooth(14, 44, V) - this.camFov) * k;
@@ -1032,9 +1308,12 @@ export class Plane extends Vehicle {
     this.jolt = this.shake + buffet;
     const seat = this.eng.explore.vehicle === this && this.eng.explore.seat;
     const gamma = V > 3 ? Math.asin(clamp(this.vy / V, -1, 1)) : 0;
-    // from the seat the view has the plane's own attitude; from behind, some of its climb and a little of its bank
+    // From the seat the view has the plane's own attitude, whole (the engine asks `seatView` for it; these
+    // two are the same thing as angles). From behind it has some of its climb, and a little of the lean
+    // of its wings: never more than a little, and none of it with the plane on its back, so that a roll
+    // is something to watch and not something the whole world does.
     const tip = seat ? deg(this.pitch) : this.grounded ? 0 : deg(gamma) * 0.55;
-    const lean = seat ? deg(this.bank) : deg(this.bank) * 0.3;
+    const lean = seat ? deg(this.bank) : deg(Math.asin(clamp(-this.ry, -1, 1))) * 0.3;
     const q = seat ? 1 : Math.min(1, dt * 3.5);
     this.camPitch += (tip - this.camPitch) * q;
     this.camRoll += (lean - this.camRoll) * (seat ? 1 : Math.min(1, dt * 5));
@@ -1047,7 +1326,8 @@ export class Plane extends Vehicle {
     const far = Math.hypot(cam.x - this.x, cam.y - this.y, cam.z - this.z);
     const inside = e.explore.vehicle === this && e.explore.seat;
     const s = this.heard;
-    s.on = this.occupied;
+    // (flying on by itself, its engine sounds as it did with somebody in it: nobody has shut it off)
+    s.on = this.occupied || this.adrift;
     s.running = this.running;
     s.rev = this.rpm;
     s.load = this.load;
