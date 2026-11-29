@@ -135,6 +135,22 @@ export class Builder {
     return this;
   }
 
+  /** A steering wheel, flat in the frame's x-y plane with its middle on the origin (turn the frame first
+   *  so that its z lies along the column): a rim of short lengths, three spokes and a boss. Not a disc:
+   *  hands close round a rim, and what is behind it shows through. */
+  helm(radius: number, color: RGB, thick = 0.028) {
+    const n = 12;
+    const side = 2 * radius * Math.tan(Math.PI / n) + thick * 0.35;
+    for (let i = 0; i < n; i++) {
+      this.push().rotateZ((i / n) * Math.PI * 2).translate(radius, -side / 2, 0).box(thick, side, thick, color).pop();
+    }
+    for (let i = 0; i < 3; i++) {
+      this.push().rotateZ((i / 3) * Math.PI * 2).translate(0, radius * 0.16, 0).box(thick * 0.9, radius * 0.86, thick * 0.6, color).pop();
+    }
+    this.push().rotateX(Math.PI / 2).translate(0, -thick * 0.7, 0).prism(radius * 0.24, radius * 0.2, thick * 1.4, 8, { color, capTop: true, capBottom: true }).pop();
+    return this;
+  }
+
   /** A column, cone or frustum standing on the local origin. */
   prism(rBottom: number, rTop: number, h: number, sides: number, o: PrismOptions = {}) {
     const cb = o.color ?? WHITE;

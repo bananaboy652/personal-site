@@ -740,7 +740,7 @@ export function buggy(b: Builders) {
   const [wx, wy, wz] = BUGGY_WHEEL;
   strut(p, [wx, 0.62, wz - 0.22], [wx, wy, wz], 0.04, DARK);
   // (its face tipped back toward the driver, who sits behind it at +z)
-  p.push().translate(wx, wy, wz).rotateX(0.9).prism(0.16, 0.16, 0.03, 8, { color: DARK }).pop();
+  p.push().translate(wx, wy, wz).rotateX(0.9 - Math.PI / 2).helm(0.16, DARK).pop();
   // wheels
   for (const [x, z] of [[-0.62, -0.82], [0.62, -0.82], [-0.62, 0.82], [0.62, 0.82]] as const) {
     b.felt.reset().translate(x - 0.11, 0.3, z).rotateZ(-Math.PI / 2).prism(0.3, 0.3, 0.22, 10, { color: [0.3, 0.3, 0.33], colorTop: [0.42, 0.42, 0.46], capTop: true, capBottom: true });

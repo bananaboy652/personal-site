@@ -329,11 +329,7 @@ export class Pickup {
     // the wheel on its column, in front of the driver, who sits on the left (see `seat`, below)
     const [wx, wy, wz] = [-0.36, 1.045, -0.24];
     inside.reset().translate(wx, wy - 0.149, wz - 0.26).rotateX(1.05).prism(0.025, 0.025, 0.3, 5, { color: BLACK });
-    inside.reset().translate(wx, wy, wz).rotateX(-0.52);
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      inside.push().rotateZ(a).translate(0.2, -0.083, 0).box(0.03, 0.166, 0.03, [0.3, 0.28, 0.27]).pop();
-    }
+    inside.reset().translate(wx, wy, wz).rotateX(-0.52).helm(0.2, [0.3, 0.28, 0.27], 0.03);
     for (let i = 0; i < 3; i++) inside.push().rotateZ((i / 3) * Math.PI * 2 + 0.5).translate(0, 0, 0).box(0.03, 0.2, 0.02, [0.3, 0.28, 0.27]).pop();
     // a bench with a back to it
     inside.reset().translate(0, 0.5, 0.17).box(IN * 2 - 0.1, 0.22, 0.5, [0.5, 0.42, 0.34], [0.72, 0.62, 0.5], 1.2);

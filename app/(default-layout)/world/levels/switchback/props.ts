@@ -217,7 +217,7 @@ export function buildTruck(shared: Uniforms, tex: { panel: Texture; parcel: Text
   inside.reset().translate(0, TRUCK.seatY - 0.15, 0.7).box(1.3, 0.15, 0.56, [0.3, 0.36, 0.56], fabric, 2);
   inside.reset().translate(0, TRUCK.seatY, TRUCK.seatBackZ - 0.05).box(1.3, 0.5, 0.1, [0.34, 0.4, 0.62], [0.58, 0.66, 0.92], 2);
   inside.reset().translate(0, 1.02, 1.5).box(1.36, 0.16, 0.26, black, [0.24, 0.25, 0.31]);
-  inside.reset().translate(TRUCK.wheel[0], TRUCK.wheel[1], TRUCK.wheel[2]).rotateX(-0.5).prism(0.17, 0.17, 0.03, 8, { color: [0.07, 0.07, 0.08], capTop: true, capBottom: true });
+  inside.reset().translate(TRUCK.wheel[0], TRUCK.wheel[1], TRUCK.wheel[2]).rotateX(-0.5 - Math.PI / 2).helm(0.17, [0.1, 0.1, 0.12]);
   strut(inside, [TRUCK.wheel[0], 1.1, 1.5], [TRUCK.wheel[0], TRUCK.wheel[1] - 0.01, TRUCK.wheel[2] + 0.01], 0.05, black);
   // the delivery sheet on a board on the other seat, and the lamp in the roof
   inside.reset().translate(0.36, TRUCK.seatY, 0.72).rotateY(0.3).box(0.24, 0.02, 0.32, [0.5, 0.36, 0.24], [1.2, 1.16, 1.04]);
