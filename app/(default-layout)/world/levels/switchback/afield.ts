@@ -21,12 +21,12 @@ import { psxMaterial } from '../../engine/shaders';
 import { store } from '../../engine/store';
 import type { Surface } from '../../engine/surface';
 import type { Textures } from '../../engine/textures';
-import { WORLDS, nextWorld } from '../../engine/worlds';
 import { type Airfield, STRIP, buildAirfield, buildSock } from './airfield';
 import type { Drive } from './drive';
-import { type Shrine, type Spring, type Wreck, buildShrine, buildSpring, buildWreck } from './finds';
+import { type Spring, type Wreck, buildSpring, buildWreck } from './finds';
 import type { Truck } from './props';
 import { type Ground, Hull, LOOP_GATE_AZ, type P3, ROAD, ROAD_W, across, banks, benchPath, descentPath, inGap, loopPath, loopWorks, nearest, poles, ribbon } from './road';
+import { Passage, type Shrine, buildShrine } from './shrine';
 import { D, FLOOR, TRACK_N, at, nOf, polar, railLine, riverN, tOf } from './terrain';
 import type { LocalTextures } from './textures';
 import { BRIDGE, ICE_Y, MAIN_T, PLATFORM_Y, RIVER_HALF, type Spark, type Town, type Train, buildLevees, buildTown, buildTrain } from './town';
@@ -70,8 +70,6 @@ const BANK: RGB = [0.8, 0.86, 1.0];
 const DECK: RGB = [0.36, 0.38, 0.47];
 const WARM: RGB = [1.5, 0.9, 0.42];
 const LANTERNS = 34;
-/** what each place's stone at the shrine burns with */
-const SIGNS: RGB[] = [[1.5, 0.62, 0.25], [0.4, 1.0, 1.25], [0.85, 1.0, 1.5]];
 
 const v3 = (p: P3, lift = 0) => new Vector3(p.x, p.y + lift, p.z);
 
@@ -107,7 +105,8 @@ export class Afield {
   private warm = [0, 0, 0];
   private windows: number[][] = [];
   private still = [0, 0, 0];
-  private stones: number[] = [];
+  /** the shrine's three stones and the gate on its stage: a way to the other places (shrine.ts) */
+  private passage: Passage;
   private hearth = 0;
   private hearthK = 0;
   private blinker = 0;
@@ -144,6 +143,8 @@ export class Afield {
     const water = new Builder();
     // (never drawn: see Kit.ghost)
     const ghost = new Builder();
+    // (never drawn either: what stops somebody at the shrine's rails and posts. See ShrineKit.fence.)
+    const fence = new Builder();
     const lights: BakedLight[] = [...c.lamps];
 
     /* ---- the old road, made into something to drive on ---- */
@@ -291,12 +292,16 @@ export class Afield {
     this.poolGlow = glows.add(spring.pool.x, spring.pool.y + 0.5, spring.pool.z, 3.6, [0, 0, 0]);
     this.wreck = buildWreck(kit);
     this.blinker = glows.add(this.wreck.blinker.x, this.wreck.blinker.y, this.wreck.blinker.z, 0.75, [0, 0, 0]);
-    const shrine = (this.shrine = buildShrine(kit));
+    // (The shrine stands on the land as it is drawn, steep or not: its stair goes up the face of the cutting.)
+    const drawn = (x: number, z: number) => {
+      const y = ground.surface(x, z);
+      return y > -1e8 ? y : floor(x, z);
+    };
+    const shrine = (this.shrine = buildShrine({ ...kit, fence, ground: drawn }));
     lights.push(...shrine.lights);
-    this.lamp(shrine.lantern, [1.5, 0.85, 0.36], 0.9, 0.3);
-    for (const l of shrine.lights.slice(0, 2)) this.lamp({ x: l.pos[0], y: l.pos[1] - 0.08, z: l.pos[2] }, [1.3, 0.75, 0.32], 0.55, 0.3);
-    this.stones = shrine.stones.map((s) => glows.add(s.x, s.y, s.z, 0.75, [0, 0, 0]));
+    for (const l of shrine.lamps) this.lamp(l.at, l.color, l.size, l.flame);
     this.hearth = glows.add(shrine.hearth.x, shrine.hearth.y, shrine.hearth.z, 0.8, [0, 0, 0]);
+    this.passage = new Passage({ engine, root, noise: tex.fogNoise, glows, gate: c.gate, mouth: c.mouth, hail: () => c.tower.flash(), say: (lines, seconds) => this.say(lines, seconds), rand: c.rand }, shrine);
 
     /* ---- up the closed road: the airfield ---- */
 
@@ -328,6 +333,7 @@ export class Afield {
     });
     add(water, psxMaterial(shared, { map: tex.white, lit: false, tint: [0.16, 0.5, 0.52] }));
     ground.add(new Mesh(ghost.build()), { wall: false });
+    ground.add(new Mesh(fence.build()), { floor: false });
     // the windsock, on its own so that it can stream and snap; and the plane, on the strip (which is solid by now)
     this.sock = new Mesh(buildSock().build(), psxMaterial(shared, { map: local.panel, vertexColors: true, twoSided: true }));
     this.sock.frustumCulled = false;
@@ -370,7 +376,7 @@ export class Afield {
     boxed(loop.pts, ROAD_W / 2 + 0.3, 'concrete');
     boxed(bench, ROAD_W / 2 + 0.2, 'gravel');
     boxed(road, 3.9, 'gravel');
-    boxed(shrine.way, 1.2, 'wood');
+    for (const b of shrine.boards) boxed(b.line, b.half, 'wood');
     // (the strip is snow like the field round it, but packed: said here so that it is plain what it is)
     boxed(field.strip, STRIP.width / 2 + 0.4, 'snow');
 
@@ -478,8 +484,21 @@ export class Afield {
       { id: 'offering', label: () => (this.old === 1 ? 'Leave the old parcel' : 'The offering box'), center: v3(this.shrine.box), radius: 0.6, walkOnly: true, marker: false, onClick: () => this.offer() },
       { id: 'hearth', label: 'The little house', center: v3(this.shrine.hearth), radius: 0.5, walkOnly: true, marker: false, onClick: () => this.readHearth() },
     );
-    this.shrine.stones.forEach((s, i) => {
-      this.interactables.push({ id: `stone-${i}`, label: 'A carved stone', center: v3(s), radius: 0.55, walkOnly: true, marker: false, onClick: () => this.readStone(i) });
+    const e = this.c.engine;
+    const bench = this.shrine.bench;
+    this.interactables.push(...this.passage.interactables, {
+      id: 'bench',
+      label: 'Sit and look out',
+      center: v3(bench.at, 0.1),
+      radius: 0.65,
+      reach: 3.4,
+      walkOnly: true,
+      marker: false,
+      hidden: () => e.down || e.carried,
+      onClick: () => {
+        e.sit([bench.at.x, bench.at.y, bench.at.z], bench.yaw, bench.pitch);
+        a.noise({ dur: 0.22, gain: 0.07, type: 'lowpass', f: [900, 300], attack: 0.04 });
+      },
     });
     const field = this.airfield;
     this.interactables.push(
@@ -591,7 +610,10 @@ export class Afield {
     const a = this.c.engine.audio;
     if (this.old !== 1) {
       a.noise({ dur: 0.03, gain: 0.06, f: 1400, q: 2 });
-      return this.say(this.old === 2 ? ['The parcel is theirs now'] : ['A box with a slot in the lid', 'You have nothing to leave']);
+      if (this.old === 2) return this.say(['The parcel is theirs now']);
+      // (nothing to leave: what it is waiting for is on the slip stuck to it, and where that went)
+      this.passage.shout('The box is owed one parcel.', 'It is below the bend.');
+      return this.say(['A delivery slip, years old:', '"One parcel. Truck left the road."'], 6);
     }
     this.old = 2;
     this.manifest = 0;
@@ -603,15 +625,6 @@ export class Afield {
     [0, 7, 9, 14].forEach((s, k) => a.chime(s, { at: 0.5 + k * 0.2, gain: 0.08, decay: 4 }));
     this.say(['Delivered. Some years late.', 'The little house is warm inside'], 6);
     this.c.tower.flash();
-  }
-
-  /** Three stones for the three places on the one way round. Each says where its place lies on it from here. */
-  private readStone(i: number) {
-    const w = WORLDS[i];
-    const here = this.c.engine.level?.id ?? 'switchback';
-    this.c.engine.audio.noise({ dur: 0.014, gain: 0.05, f: 2000, q: 3.5 });
-    const where = w.id === here ? 'This mountain. The fox keeps it' : nextWorld(here).id === w.id ? 'Next on the way round: the tunnel' : 'The way round comes in from there';
-    this.say([`${G.rune(w.rune)}  ${w.title}`, where], 5);
   }
 
   private readHearth() {
@@ -629,6 +642,7 @@ export class Afield {
     const y = v ? v.y : pl.y;
     const z = v ? v.z : pl.z;
     this.manifest = Math.max(0, this.manifest - dt);
+    this.passage.tick(dt, pl);
 
     // into the mouth of the tunnel: that is the gate, and it leads on to the next place round
     const m = c.mouth;
@@ -716,12 +730,9 @@ export class Afield {
       (mat.uniforms.uEmissive.value as Vector3).set(lerp(0.02, 1.25, w), lerp(0.03, 0.84, w), lerp(0.05, 0.42, w));
       for (const id of this.windows[i]) g.setColor(id, WARM[0] * w * on * 0.7, WARM[1] * w * on * 0.7, WARM[2] * w * on * 0.7);
     });
-    // the shrine's three stones burn, each in its own place's colour; the little house behind them is
-    // lit once the parcel that was owed it has been left (and for a while after the bell is rung)
-    this.stones.forEach((id, i) => {
-      const k = on * (0.75 + 0.25 * Math.sin(time * 2.1 + i * 2));
-      g.setColor(id, SIGNS[i][0] * k, SIGNS[i][1] * k, SIGNS[i][2] * k);
-    });
+    // the shrine's stones and its gate (shrine.ts); the little house behind them is lit once the
+    // parcel that was owed it has been left (and for a while after the bell is rung)
+    this.passage.update(dt, time, on);
     this.hearthK = Math.max(this.old === 2 || this.memory.includes('shrine') ? 0.8 : 0, this.hearthK - dt * 0.5);
     const hk = this.hearthK * on * (0.85 + 0.15 * Math.sin(time * 7));
     g.setColor(this.hearth, 1.5 * hk, 0.85 * hk, 0.36 * hk);
@@ -866,6 +877,7 @@ export class Afield {
   /** Somebody has stepped in, or back out: on the way out everything is as it was found. */
   explore(on: boolean) {
     this.manifest = on ? 0 : this.manifest;
+    this.passage.explore(on);
     if (on) return;
     this.done.fill(false);
     this.still.fill(0);
@@ -892,6 +904,7 @@ export class Afield {
 
   hud(hud: Hud) {
     const e = this.c.engine;
+    this.passage.hud(hud);
     if (!e.exploring || hud.menu || e.inScope) return;
     // (it is the truck's sheet: at its wheel it is always up, on foot when there is reason, in the plane never)
     const v = e.explore.vehicle;

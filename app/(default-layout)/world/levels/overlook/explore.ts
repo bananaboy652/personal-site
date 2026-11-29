@@ -27,13 +27,13 @@ import type { Player, Vehicle } from '../../engine/player';
 import { psxMaterial } from '../../engine/shaders';
 import type { Solid } from '../../engine/solid';
 import { type Textures, makeTexture } from '../../engine/textures';
+import { Warp } from '../../engine/warp';
 import { WORLDS, nextWorld } from '../../engine/worlds';
 import { Dock } from './dock';
 import { Edge } from './edge';
 import { Keep } from './keep';
 import { MOODS, MOOD_ORDER, type Mood } from './moods';
 import { ROAD, SEA, TOP_WAY, brinkZ, heightAt } from './terrain';
-import { Warp } from './warp';
 import { layPatch, layWay } from './ways';
 
 /** The cabin by the shore. Its shell is built with the valley's other
@@ -371,7 +371,7 @@ export class Explore {
   readonly boards: number[][] = [];
   /** where the floatplane is kept (dock.ts) */
   readonly dock: Dock;
-  /** the three stones on the beach, and what using one does (warp.ts) */
+  /** the three stones on the beach, and what using one does (engine/warp.ts) */
   readonly warp: Warp;
   /** the boards to jump from, what they have to say, and the rope back up (edge.ts) */
   readonly edge: Edge;
@@ -1158,7 +1158,7 @@ export class Explore {
       const pos = new Vector3(px, py + 1.6, pz);
       this.stones.push({ pos, world: i });
       this.lamp(new Vector3(fx + nx * 0.2, py + 1.65, fz + nz * 0.2), [1.0, 0.5, 0.22], 0.5, 45, 5);
-      // Using one calls on the gate from here (or, this place's own, on the tower): warp.ts.
+      // Using one calls on the gate from here (or, this place's own, on the tower): engine/warp.ts.
       const use = this.warp.add(w, new Vector3(fx, py + 1.64, fz), new Vector3(nx, 0, nz));
       this.thing(`stone${i}`, () => this.warp.label(w), pos, 0.75, use, 4.2).hidden = () => c.engine.carried;
     });

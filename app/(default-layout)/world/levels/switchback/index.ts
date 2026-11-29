@@ -143,8 +143,10 @@ const CLOUD: Hour = {
 };
 
 /** Pines that stood where the loop bridge now leaves the lay-by and comes
- *  down (none of them could be seen from the bend): which, of plantPines(). */
-const FELLED = [10, 12, 355, 406];
+ *  down, and two at the shrine up the mountain: one whose boughs hung across
+ *  the way up to it, and one that stood in the side of its stage. (None of
+ *  them could be seen from the bend.) Which, of plantPines(). */
+const FELLED = [10, 12, 355, 406, 763, 771];
 
 const MOON: [number, number, number] = [25.5, 19, 2.4];
 const TOWER_AZ = 22;

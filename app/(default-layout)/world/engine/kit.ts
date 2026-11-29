@@ -214,6 +214,9 @@ export class Gate {
 
   /** Go through: on to the next world round. A level calls this too, when somebody walks into the light. */
   open() {
+    // (Whoever a stone has sent is carried into the light, and is already on their way to the place
+    // the stone chose: arriving in it is not also asking for the next place round. See warp.ts.)
+    if (this.engine.carried) return;
     // (once is enough: walking on through the light while the picture dissolves must not ask again)
     const now = performance.now();
     if (now - this.used < 4000) return;
