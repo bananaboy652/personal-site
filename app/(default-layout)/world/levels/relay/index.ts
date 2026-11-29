@@ -1743,10 +1743,9 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     });
 
     // the station's aeroplane, at the top of the strip with its nose down it. (It is behind the brow
-    // of the yard, where the page's view cannot see it; it is not drawn at all until somebody steps in.)
+    // of the yard, where the page's view cannot see it; it is there all the same, so that nothing appears as somebody steps in.)
     // (It may be flown as far as the tower on its crag, which is a long way: the chain of relays is the way there.)
     this.plane = new Plane(e, { parent: this.root, gear: 'wheels', at: PLANE_AT, heading: PLANE_HEADING, body: '#e4dfd0', trim: '#b3271e', label: 'Pilot', range: 6400 });
-    this.plane.o.object.visible = false;
 
     // the ladder up the back of the hut. (The one up the inside of the mast is a different thing: see takeMast.)
     this.ladders.push({
@@ -2201,7 +2200,6 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
 
   explore(on: boolean) {
     const e = this.engine;
-    this.plane.o.object.visible = on;
     if (on) return;
     // stepped back out to the page: the place is put back as the page shows it
     this.climbing = null;
