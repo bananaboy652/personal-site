@@ -275,8 +275,8 @@ export class Plane extends Vehicle {
   private adrift = false;
   private loose = 0;
   private list = 1;
-  /** seconds it has been on its back, for the camera behind */
-  private over = 0;
+  /** seconds it has been on its back, for the camera behind (a car that has gone over is `over`: this is not that) */
+  private onBack = 0;
   /** (the last heading the view from the seat was given, and somewhere to work that view out) */
   private viewYaw = 0;
   private viewed: V3 = [0, 0, 0];
@@ -1282,13 +1282,13 @@ export class Plane extends Vehicle {
     // round behind it after all.
     // (On its side and going along level it is followed as usual: that is a steep turn, and the turn is
     // the thing to see.)
-    this.over = this.uy < -0.3 && !this.grounded ? this.over + dt : 0;
+    this.onBack = this.uy < -0.3 && !this.grounded ? this.onBack + dt : 0;
     let want = this.heading;
     let keen = 1;
     if (!this.grounded) {
       want = hs > 0.5 ? deg(Math.atan2(this.vx, -this.vz)) : this.camYaw;
       const flat = hs / Math.max(V, 1);
-      const upright = Math.max(smooth(0.1, 0.3, this.uy), smooth(4, 5.5, this.over));
+      const upright = Math.max(smooth(0.1, 0.3, this.uy), smooth(4, 5.5, this.onBack));
       keen = clamp((hs - 6) / 8) * Math.max(smooth(0.25, 0.6, flat) * upright, smooth(0.8, 0.95, flat) * smooth(-0.5, -0.1, this.uy));
     }
     const d = ((((want - this.camYaw) % 360) + 540) % 360) - 180;
