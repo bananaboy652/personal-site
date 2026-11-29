@@ -177,6 +177,32 @@ export class Hud {
     this.rect(x + w - u, y + u, u, h - 2 * u, edge);
   }
 
+  /** Words set square in the middle of the frame, a third of the way down it: a black box with a white
+   *  edge, and type two sizes up from everything else the frame says (where the frame is wide enough
+   *  to take it). Plain and loud. It is drawn for one frame: whoever has something to shout calls this
+   *  every frame until it has been said. `more` is a second line under the first, a size bigger still
+   *  and in a colour of its own; with `kick` it is a size bigger again, for the frame it lands on. */
+  shout(words: string, more?: { words: string; color: RGBA; kick?: boolean }) {
+    const u = this.unit;
+    const big = this.measure(words, 2) + 28 * u < this.w ? 2 : 1;
+    const size = big + 1 + (more?.kick ? 1 : 0);
+    const wa = this.measure(words, big);
+    const wb = more ? this.measure(more.words, size) : 0;
+    const pad = 8 * u;
+    const bw = Math.max(wa, wb) + pad * 2;
+    const ha = 7 * big * u;
+    const gap = 7 * u;
+    const hb = more ? 7 * (big + 1) * u + gap : 0;
+    const bh = ha + hb + pad * 2;
+    const cx = Math.round(this.w / 2);
+    const x = Math.round(cx - bw / 2);
+    const y = Math.round(this.h * 0.3 - bh / 2);
+    this.rect(x - u, y - u, bw + 2 * u, bh + 2 * u, [INK[0], INK[1], INK[2], 1]);
+    this.rect(x, y, bw, bh, [0, 0, 0, 0.92]);
+    this.text(words, Math.round(cx - wa / 2), y + pad, INK, big, false);
+    if (more) this.text(more.words, Math.round(cx - wb / 2), y + pad + ha + gap - (size - big - 1) * 3 * u, more.color, size, false);
+  }
+
   /** Where a point in the world lands on the frame. False if it is behind you. */
   place(world: Vector3, out: { x: number; y: number }) {
     return this.engine.project(world, out);
@@ -397,7 +423,7 @@ export class Hud {
     this.restT = e.down ? this.restT + dt : 0;
     if (e.down && !talking && !e.touch && this.restT > 1.5 && this.restT < 9) {
       const a = Math.ceil(Math.min(1, (this.restT - 1.5) / 0.6, (9 - this.restT) / 0.8) * 4) / 4;
-      const line = e.seated ? 'W A S D get up' : 'E talk    W A S D get up';
+      const line = e.downUse ? 'E talk    W A S D get up' : 'W A S D get up';
       this.text(line, Math.round(cx - this.measure(line) / 2), Math.round(this.safe.y1 * this.h - 16 * u), [MUTED[0], MUTED[1], MUTED[2], a]);
     }
     if (ex.vehicle?.o.kind === 'car' && !this.menu) this.drawDash(ex.vehicle);

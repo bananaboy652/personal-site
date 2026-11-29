@@ -18,7 +18,7 @@
 import { Group, Mesh, Quaternion, type ShaderMaterial, Vector3 } from 'three';
 import { Builder, type V3 } from '../../engine/builder';
 import type { Engine, Interactable } from '../../engine/engine';
-import { type Hud, type RGBA, INK } from '../../engine/hud';
+import type { Hud, RGBA } from '../../engine/hud';
 import { type RGB, clamp, hex, lerp, smooth } from '../../engine/math';
 import type { Player } from '../../engine/player';
 import { psxMaterial } from '../../engine/shaders';
@@ -546,27 +546,8 @@ export class Edge {
     const byHand = this.told === 'no' && this.aside > 0;
     if (this.told === 'no' && !byHand) return;
     const rest = byHand ? (this.aside <= 2.7 ? 2.7 - this.aside : -1) : this.told === 'falling' ? this.t - BEAT : -1;
-    const u = hud.unit;
-    // (two sizes up from everything else the frame says, where the frame is wide enough to take it)
-    const big = hud.measure(SAID, 2) + 28 * u < hud.w ? 2 : 1;
-    // the rest of it lands a size bigger still, and settles
-    const size = big + 1 + (rest >= 0 && rest < 0.07 ? 1 : 0);
-    const wa = hud.measure(SAID, big);
-    const wb = rest >= 0 ? hud.measure(REST, size) : 0;
-    const pad = 8 * u;
-    const bw = Math.max(wa, wb) + pad * 2;
-    const ha = 7 * big * u;
-    const gap = 7 * u;
-    const hb = rest >= 0 ? 7 * (big + 1) * u + gap : 0;
-    const bh = ha + hb + pad * 2;
-    const cx = Math.round(hud.w / 2);
-    const x = Math.round(cx - bw / 2);
-    const y = Math.round(hud.h * 0.3 - bh / 2);
-    const edge: RGBA = [INK[0], INK[1], INK[2], 1];
-    hud.rect(x - u, y - u, bw + 2 * u, bh + 2 * u, edge);
-    hud.rect(x, y, bw, bh, [0, 0, 0, 0.92]);
-    hud.text(SAID, Math.round(cx - wa / 2), y + pad, INK, big, false);
-    if (rest >= 0) hud.text(REST, Math.round(cx - wb / 2), y + pad + ha + gap - (size - big - 1) * 3 * u, RED, size, false);
+    // (the frame's loud type: see Hud.shout. The rest of it lands a size bigger still, and settles.)
+    hud.shout(SAID, rest >= 0 ? { words: REST, color: RED, kick: rest < 0.07 } : undefined);
   }
 
   /** Somebody stepped in, or back out. */

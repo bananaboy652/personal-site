@@ -14,9 +14,9 @@
 // rest is down in the valley or far out, a few dark pixels at most; and every
 // light and glow here is driven only while somebody is walking, and put out
 // again when they step back (see explore()).
-import { type BufferAttribute, type Group, Mesh, type ShaderMaterial, Vector3 } from 'three';
-import { pointLight } from '../../engine/atmos';
-import { Builder, type V3 } from '../../engine/builder';
+import { type BufferAttribute, type Group, Mesh, type ShaderMaterial, type Texture, Vector3 } from 'three';
+import { dirFrom, pointLight } from '../../engine/atmos';
+import { type BakedLight, Builder, type V3 } from '../../engine/builder';
 import type { Engine, Interactable } from '../../engine/engine';
 import { G, runeRows } from '../../engine/font';
 import type { FlameBatch, GlowBatch, Particles } from '../../engine/fx';
@@ -31,6 +31,7 @@ import { WORLDS, nextWorld } from '../../engine/worlds';
 import { Dock } from './dock';
 import { Edge } from './edge';
 import { Keep } from './keep';
+import { MOODS, MOOD_ORDER, type Mood } from './moods';
 import { ROAD, SEA, TOP_WAY, brinkZ, heightAt } from './terrain';
 import { Warp } from './warp';
 import { layPatch, layWay } from './ways';
@@ -45,8 +46,14 @@ export const CABIN = {
   door: [-0.3, 1.0] as [number, number],
   /** the window in the south wall: from x to x, and from y to y */
   win: { x: [-0.25, 0.95] as [number, number], y: [1.55, 2.5] as [number, number] },
+  /** The wide window in the north wall, the same way. It looks down the bay: from back in the room the
+   *  gate and the foot of the tower are in it (the eaves hide the rest); from up at its sill, the whole of
+   *  the tower, with the pier and its lamps off to the right. */
+  view: { x: [-1.85, 0.65] as [number, number], y: [1.7, 3.0] as [number, number] },
   /** half the width of the roof at its eaves, and how high it rises */
   eave: 5.6 * Math.SQRT1_2, rise: 2.6,
+  /** where the stove's flue goes up: through the ceiling inside, and out of the roof as the stovepipe (x, z) */
+  flue: [-2.55, -1.85] as [number, number],
 };
 export const cabinY = () => heightAt(CABIN.x, CABIN.z) - 0.3;
 /** A point given in the cabin's own frame, in the world. */
@@ -55,21 +62,42 @@ export function cabinPoint(lx: number, ly: number, lz: number) {
   const sn = Math.sin(CABIN.yaw);
   return new Vector3(CABIN.x + lx * cs + lz * sn, cabinY() + ly, CABIN.z - lx * sn + lz * cs);
 }
+/** The candle end on the sill of the cabin's south window, in the cabin's own frame: where it stands,
+ *  and the middle of its flame, which is where the valley hangs the glow that the camp sees. */
+const CANDLE = { x: (CABIN.win.x[0] + CABIN.win.x[1]) / 2 + 0.3, z: CABIN.d / 2 - CABIN.wall + 0.09, flame: 0.14 };
+export const candleAt = () => cabinPoint(CANDLE.x, CABIN.win.y[0] + CANDLE.flame, CANDLE.z);
+/** The daylight in the cabin (Explore.relight). How bright the sun or the moon lies on what it reaches
+ *  through the north window (the moon as bright as the sun: a patch of moonlight is the thing to see), and
+ *  how strong the sky's light is on what faces the window; how far into the room the sky's light carries,
+ *  in metres; how much of the open air's own light the roof keeps off; and how soft the edge of a patch
+ *  of sun is, in metres. */
+const BEAM = 2;
+const SKY = 3.5;
+const SKY_REACH = 9;
+const SHADE = 0.3;
+const SOFT = 0.12;
 
 /** The cabin from outside: four walls with a doorway in the east one (the side
- *  turned away from the camp, toward the trail) and a window in the south one,
- *  corner posts, and the eaves, soffit and stovepipe of its roof. */
+ *  turned away from the camp, toward the trail), a window in the south one and
+ *  a wide one in the north, corner posts, and the eaves, soffit and stovepipe
+ *  of its roof. */
 export function cabinShell(wood: Builder) {
-  const { x, z, yaw, w, h, d, wall: T, floor, door, win, eave: E, rise } = CABIN;
+  const { x, z, yaw, w, h, d, wall: T, floor, door, win, view, eave: E, rise } = CABIN;
   const a: RGB = [0.55, 0.5, 0.48];
   const b: RGB = [0.8, 0.75, 0.7];
   const mix = (t: number): RGB => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
   const trim: RGB = [0.42, 0.38, 0.37];
   const trimHi: RGB = [0.6, 0.55, 0.52];
   const at = () => wood.reset().translate(x, cabinY(), z).rotateY(yaw);
-  // north and west walls
-  at().translate(0, 0, -d / 2 + T / 2).box(w, h, T, a, b, 0.3);
+  // the west wall; and the north wall, round its window
   at().translate(-w / 2 + T / 2, 0, 0).box(T, h, d - 2 * T, a, b, 0.3);
+  const nz = -d / 2 + T / 2;
+  const [vx0, vx1] = view.x;
+  const [vy0, vy1] = view.y;
+  at().translate((-w / 2 + vx0) / 2, 0, nz).box(vx0 + w / 2, h, T, a, b, 0.3);
+  at().translate((vx1 + w / 2) / 2, 0, nz).box(w / 2 - vx1, h, T, a, b, 0.3);
+  at().translate((vx0 + vx1) / 2, 0, nz).box(vx1 - vx0, vy0, T, a, mix(vy0 / h), 0.3);
+  at().translate((vx0 + vx1) / 2, vy1, nz).box(vx1 - vx0, h - vy1, T, mix(vy1 / h), b, 0.3);
   // the south wall, round its window
   const sz = d / 2 - T / 2;
   const [wx0, wx1] = win.x;
@@ -99,6 +127,14 @@ export function cabinShell(wood: Builder) {
   at().translate(wm, wy0, out - T / 2).box(0.04, wh, 0.04, trim, trimHi, 1);
   at().translate(wm, wy0 + wh / 2 - 0.02, out - T / 2).box(ww, 0.04, 0.04, trim, trimHi, 1);
   for (const side of [-1, 1]) at().translate(wm + side * (ww / 2 + 0.42), wy0 - 0.02, out + 0.02).box(0.56, wh + 0.06, 0.035, [0.4, 0.44, 0.46], [0.56, 0.62, 0.64], 0.9);
+  // the north window: a frame and a sill, and one post up the middle of it (no bars: it is there to be looked out of)
+  const vm = (vx0 + vx1) / 2;
+  const vw = vx1 - vx0;
+  const vh = vy1 - vy0;
+  at().translate(vm, vy0 - 0.09, -out - 0.01).box(vw + 0.3, 0.09, 0.16, trim, trimHi, 1);
+  at().translate(vm, vy1, -out).box(vw + 0.2, 0.09, 0.06, trim, trimHi, 1);
+  for (const side of [-1, 1]) at().translate(vm + side * (vw / 2 + 0.045), vy0, -out).box(0.09, vh, 0.06, trim, trimHi, 1);
+  at().translate(vm, vy0, -out + T / 2).box(0.06, vh, 0.06, trim, trimHi, 1);
   // boards round the doorway
   const dm = (door[0] + door[1]) / 2;
   for (const dz of door) at().translate(w / 2 + 0.01, floor, dz + (dz < dm ? -0.05 : 0.05)).box(0.05, 2.3, 0.1, trim, trimHi, 1);
@@ -113,8 +149,7 @@ export function cabinShell(wood: Builder) {
   }
   // the stovepipe comes out through the roof, with a hat on it
   const iron: RGB = [0.32, 0.32, 0.36];
-  const px = -2.55;
-  const pz = -1.85;
+  const [px, pz] = CABIN.flue;
   const through = h + rise * (1 - Math.max(Math.abs(px), Math.abs(pz)) / E);
   at().translate(px, through - 0.25, pz).prism(0.11, 0.11, 1.3, 6, { color: iron, colorTop: [0.22, 0.22, 0.26] });
   at().translate(px, through + 1.1, pz).prism(0.22, 0.03, 0.16, 6, { color: iron, colorTop: iron, capBottom: true });
@@ -201,9 +236,16 @@ export interface Ctx {
   /** is it up at the moment */
   surfaced(): boolean;
   rand(): number;
+  /** the hour as its light stands this frame (part-way between two, while one is turning into the next) */
+  light(): Mood;
+  /** which hour it is, by name */
+  hour(): string;
+  /** go straight to another hour: somebody has slept through to it */
+  wakeAt(name: string): void;
 }
 
 interface Lamp {
+  /** its glow in the batch (-1: it has none, and is only light on things) */
   glow: number;
   pos: Vector3;
   color: RGB;
@@ -272,6 +314,8 @@ export class Explore {
     return [1, 1, 1, row && row[x % 8] === '#' ? 1 : 0];
   }, false);
   private tmp = new Vector3();
+  private tmp2 = new Vector3();
+  private tmp3 = new Vector3();
   private last = new Vector3();
   private stroke = 0;
   private wake = 0;
@@ -284,6 +328,24 @@ export class Explore {
   private owlNear = false;
   private stoveFlame = 0;
   private stoveHeat = 0;
+  /** the mouth of the stove; whether it has warmed anybody's hands yet this visit; and how many seconds the frame goes on saying so */
+  private stoveAt = new Vector3();
+  private warmed = false;
+  private warmth = 0;
+  private candleFlame = 0;
+  /** the bunk: where whoever sleeps in it lies, and the way their feet point */
+  private bunk = { at: new Vector3(), yaw: 0 };
+  /** somebody asleep in it: the hour they wake at, how far through it they are, and seconds into that */
+  private nap: { to: string; stage: 'down' | 'out' | 'dark'; t: number } | null = null;
+  /** The room: every mesh in the cabin that has its light worked into its corners, with the lamplight
+   *  alone as it was built (see relight for the daylight that is added to it). */
+  private room: { mesh: Mesh; lamps: Float32Array; twoSided: boolean }[] = [];
+  /** the hour the room's daylight was last worked out for */
+  private litFor: Mood | null = null;
+  /** The north window, in the world: the middle of its opening on the inside face of the wall, the way
+   *  along it, the way in through it, half its width and height, how thick the wall is, and the edge of
+   *  the eaves over it (how high, and how far out from the wall). */
+  private pane = { at: new Vector3(), along: new Vector3(), into: new Vector3(), hw: 0, hh: 0, wall: 0, eaveY: 0, eaveOut: 0 };
   private cairnFlame = 0;
   // the swing
   private swing!: Mesh;
@@ -334,7 +396,9 @@ export class Explore {
     const cloth = new Builder();
     const metal = new Builder();
     const inside = new Builder();        // the cabin's furniture, with the stove's light worked into it
-    const tent = new Builder();          // what is in the tent: the one thing here that the camp's own view could see, so it is only there on foot
+    const soft = new Builder();          // its blankets, its rug and its papers, lit the same way
+    const iron = new Builder();          // and its stove
+    const tent = new Builder();        // what is in the tent: the one thing here that the camp's own view could see, so it is only there on foot
     const runes = new Builder();
     const ground = (x: number, z: number) => c.solid.floor(x, z, 1e9);
 
@@ -344,7 +408,7 @@ export class Explore {
     this.buildStair(wood, walk, rails);
     this.buildTent(tent);
     this.buildSeat(tent);
-    this.buildCabin(wood, walk, inside, cloth, ground);
+    this.buildCabin(wood, walk, inside, soft, iron, ground);
     this.buildSwing(wood, ground);
     this.buildShore(wood, stone, metal, runes, ground, trodden);
     this.buildHeadland(wood, stone, metal, ground);
@@ -399,7 +463,16 @@ export class Explore {
     const doorFrom = metal.triangles * 3;
     this.keep.slab(metal);
     this.keep.attach(add(metal, psxMaterial(shared, { map: c.tex.metal, vertexColors: true, texFade: [200, 600], fogScale: 0.6 })) as Mesh, doorFrom);
-    add(inside, psxMaterial(shared, { map: c.tex.wood, vertexColors: true, baked: true }), true);
+    // The cabin's room. Its lamplight was worked into every corner as it was built; what the hour puts on
+    // top of that is worked in while somebody is walking about (relight), so each mesh keeps the lamplight
+    // by itself to go back to. (Cloth gets in nobody's way: the rest is solid.)
+    const room = (b: Builder, map: Texture, twoSided: boolean, solid: boolean) => {
+      const mesh = add(b, psxMaterial(shared, { map, vertexColors: true, baked: true, twoSided }), solid);
+      if (mesh) this.room.push({ mesh, lamps: Float32Array.from((mesh.geometry.attributes.light as BufferAttribute).array), twoSided });
+    };
+    room(inside, c.tex.wood, false, true);
+    room(soft, c.tex.canvas, true, false);
+    room(iron, c.tex.metal, false, true);
     this.tentMesh = add(tent, psxMaterial(shared, { map: c.tex.canvas, vertexColors: true, twoSided: true })) as Mesh;
     this.tentMesh.visible = false;
     this.runeMat = psxMaterial(shared, { map: this.runeTex, lit: false, cut: true, twoSided: true, vertexColors: true, fogScale: 0.3, tint: [0, 0, 0] });
@@ -665,33 +738,53 @@ export class Explore {
     }, 3.4).hidden = () => e.down;
   }
 
-  /** The cabin: a floor, a ceiling, a stove, a bunk, a table with a map and
-   *  the log, and a step up to the door. */
-  private buildCabin(wood: Builder, walk: Builder, inside: Builder, cloth: Builder, ground: (x: number, z: number) => number) {
-    const { x, z, yaw, w, h, d, wall: T, floor, door, win } = CABIN;
+  /** The cabin: a floor, a ceiling, an iron stove, a bunk to sleep in, a table with a map and the log, a
+   *  wide window on the bay, and a step up to the door. */
+  private buildCabin(wood: Builder, walk: Builder, inside: Builder, soft: Builder, iron: Builder, ground: (x: number, z: number) => number) {
+    const { x, z, yaw, w, h, d, wall: T, floor, door, win, view } = CABIN;
     const hy = cabinY();
     const cab = cabinPoint;
     const at = (b: Builder) => b.reset().translate(x, hy, z).rotateY(yaw);
     const plank: RGB = [0.5, 0.44, 0.4];
     const plankB: RGB = [0.66, 0.58, 0.52];
+    /** A flat sheet cut into squares no bigger than `cell`: from `o`, along `u` and along `v` (it faces
+     *  u × v), wherever `b` has been put. Light in this room is worked out at corners, the lamps' and the
+     *  window's alike, so a floor or a wall needs corners where the light falls for any of it to show.
+     *  `tex` is how many times the texture repeats in a metre; `colour` the colour at a point. */
+    const sheet = (b: Builder, o: V3, u: V3, v: V3, cell: number, tex: number, colour: (p: V3) => RGB, u0 = 0, v0 = 0) => {
+      const lu = Math.hypot(u[0], u[1], u[2]);
+      const lv = Math.hypot(v[0], v[1], v[2]);
+      const nu = Math.max(1, Math.ceil(lu / cell - 1e-6));
+      const nv = Math.max(1, Math.ceil(lv / cell - 1e-6));
+      const pt = (i: number, j: number): V3 => [o[0] + (u[0] * i) / nu + (v[0] * j) / nv, o[1] + (u[1] * i) / nu + (v[1] * j) / nv, o[2] + (u[2] * i) / nu + (v[2] * j) / nv];
+      for (let i = 0; i < nu; i++) {
+        for (let j = 0; j < nv; j++) {
+          const [p0, p1, p2, p3] = [pt(i, j), pt(i + 1, j), pt(i + 1, j + 1), pt(i, j + 1)];
+          b.quad(p0, p1, p2, p3, [u0 + (lu * tex * i) / nu, v0 + (lv * tex * j) / nv, u0 + (lu * tex * (i + 1)) / nu, v0 + (lv * tex * (j + 1)) / nv], colour(p0), colour(p1), colour(p2), colour(p3));
+        }
+      }
+    };
     // floor and ceiling, and three beams across under the ceiling
-    at(inside).translate(0, floor - 0.12, 0).box(w - 2 * T, 0.12, d - 2 * T, plank, plankB, 0.6);
-    at(inside).translate(0, h - 0.14, 0).box(w - 2 * T, 0.1, d - 2 * T, [0.5, 0.45, 0.42], [0.5, 0.45, 0.42], 0.6);
+    const [fx, fz] = [w / 2 - T, d / 2 - T];
+    sheet(at(inside), [-fx, floor, fz], [2 * fx, 0, 0], [0, 0, -2 * fz], 0.3, 0.6, () => plankB);
+    sheet(at(inside), [-fx, h - 0.14, -fz], [2 * fx, 0, 0], [0, 0, 2 * fz], 0.6, 0.6, () => [0.5, 0.45, 0.42]);
     for (const bx of [-2.1, 0, 2.1]) at(inside).translate(bx, h - 0.34, 0).box(0.16, 0.2, d - 2 * T, DARK, [0.5, 0.45, 0.42], 0.8);
-    // The walls from inside. The shell's own inner faces are there, but these take the lamplight that is worked
-    // into the room, so that the place is warm to walk into and glows through its window and its door.
+    // The walls from inside. The shell's own inner faces are there, but these take the light that is worked
+    // into the room, so that the place is warm to walk into and glows through its windows and its door.
     const X = w / 2 - T - 0.012;
     const Z = d / 2 - T - 0.012;
     const lo: RGB = [0.56, 0.5, 0.46];
     const hi: RGB = [0.76, 0.69, 0.63];
     const tone = (ly: number): RGB => [lerp(lo[0], hi[0], (ly - floor) / (h - floor)), lerp(lo[1], hi[1], (ly - floor) / (h - floor)), lerp(lo[2], hi[2], (ly - floor) / (h - floor))];
     // one piece of wall seen from inside: from its bottom-left corner to its bottom-right, between two heights
-    const lining = (ax: number, az: number, bx: number, bz: number, y0 = floor, y1 = h - 0.14) => {
-      const len = Math.hypot(bx - ax, bz - az);
-      const u0 = (Math.abs(ax) + Math.abs(az)) * 0.5;
-      at(inside).quad([ax, y0, az], [bx, y0, bz], [bx, y1, bz], [ax, y1, az], [u0, y0 * 0.5, u0 + len * 0.5, y1 * 0.5], tone(y0), tone(y0), tone(y1), tone(y1));
-    };
-    lining(-X, -Z, X, -Z);                                   // north
+    const lining = (ax: number, az: number, bx: number, bz: number, y0 = floor, y1 = h - 0.14) =>
+      sheet(at(inside), [ax, y0, az], [bx - ax, 0, bz - az], [0, y1 - y0, 0], 0.42, 0.5, (p) => tone(p[1]), (Math.abs(ax) + Math.abs(az)) * 0.5, y0 * 0.5);
+    const [vx0, vx1] = view.x;
+    const [vy0, vy1] = view.y;
+    lining(-X, -Z, vx0, -Z);                                 // north, either side of the wide window, under it and over it
+    lining(vx1, -Z, X, -Z);
+    lining(vx0, -Z, vx1, -Z, floor, vy0);
+    lining(vx0, -Z, vx1, -Z, vy1);
     lining(-X, Z, -X, -Z);                                   // west
     lining(X, Z, win.x[1], Z);                               // south, either side of the window, under it and over it
     lining(win.x[0], Z, -X, Z);
@@ -700,52 +793,142 @@ export class Explore {
     lining(X, -Z, X, door[0]);                               // east, either side of the door and over it
     lining(X, door[1], X, Z);
     lining(X, door[0], X, door[1], floor + 2.25);
+    // The north window from inside: boards round the opening, and a sill deep enough to lean on.
+    const vm = (vx0 + vx1) / 2;
+    const vw = vx1 - vx0;
+    at(inside).translate(vm, vy0 - 0.045, -Z + 0.06).box(vw + 0.26, 0.05, 0.2, plankB, WOOD_B, 1.2);
+    at(inside).translate(vm, vy1, -Z + 0.015).box(vw + 0.26, 0.1, 0.03, plank, plankB, 1.2);
+    for (const side of [-1, 1]) at(inside).translate(vm + side * (vw / 2 + 0.05), vy0, -Z + 0.015).box(0.1, vy1 - vy0, 0.03, plank, plankB, 1.2);
+    // (what relight needs to know of it: where the opening is, which way is in, and where the eaves' edge hangs over it)
+    this.pane.at.copy(cab(vm, (vy0 + vy1) / 2, -(d / 2 - T)));
+    this.pane.along.set(Math.cos(yaw), 0, -Math.sin(yaw));
+    this.pane.into.set(Math.sin(yaw), 0, Math.cos(yaw));
+    Object.assign(this.pane, { hw: vw / 2, hh: (vy1 - vy0) / 2, wall: T, eaveY: hy + h - 0.15, eaveOut: CABIN.eave - d / 2 });
     // a lantern hung from the middle beam
     const iron0: RGB = [0.34, 0.34, 0.38];
     at(inside).translate(0, h - 0.74, -0.2).box(0.02, 0.4, 0.02, iron0);
     at(inside).translate(0, h - 0.96, -0.2).prism(0.07, 0.09, 0.22, 5, { color: [1.6, 1.1, 0.5], colorTop: [1.9, 1.4, 0.7], capTop: true, capBottom: true });
     at(inside).translate(0, h - 0.76, -0.2).prism(0.11, 0.02, 0.06, 5, { color: iron0, capBottom: true });
     const hung = cab(0, h - 0.85, -0.2);
-    // the stove in the far corner, with its pipe
-    const iron: RGB = [0.3, 0.3, 0.34];
-    at(inside).translate(-2.55, floor, -1.75).box(0.85, 0.85, 0.7, iron, [0.42, 0.42, 0.47], 2);
-    at(inside).translate(-2.55, floor + 0.85, -1.85).prism(0.1, 0.1, h - floor - 1, 6, { color: iron, colorTop: [0.2, 0.2, 0.24] });
-    const stove = cab(-2.55, floor + 0.2, -1.36);
-    this.stoveFlame = this.c.flames.add(stove.x, stove.y, stove.z, 0.42, 0.5, 0);
-    // a bunk along the near wall
+    // The stove in the far corner: a small iron box on four legs, on a sheet of tin that keeps the sparks
+    // off the floor. Its door hangs open and the fire is inside it, seen through the doorway; there is a
+    // plate on top to boil a kettle on; and its flue goes up from the back of it and out through the
+    // ceiling, under the stovepipe on the roof (cabinShell).
+    const IRON: RGB = [0.62, 0.62, 0.7];
+    const IRON_HI: RGB = [0.9, 0.9, 1.0];
+    const SOOT: RGB = [0.4, 0.38, 0.38];
+    const BRASS: RGB = [1.9, 1.75, 1.4];
+    /** small parts take one corner of the plating, not a whole sheet of it shrunk to nothing */
+    const plain = { uRepeat: 0.2, vRepeat: 0.2 };
+    const [sx, sz] = [-2.55, -1.72];
+    /** the box: how wide, how deep and how high it is; its underside; and its front */
+    const [SW, SD, SH] = [0.7, 0.56, 0.5];
+    const under = floor + 0.185;
+    const front = sz + SD / 2;
+    /** the doorway in its front: how wide, how high, and how far up from the underside */
+    const [mw, mh, lip] = [0.3, 0.22, 0.09];
+    at(iron).translate(sx, floor, sz + 0.12).box(1.1, 0.02, 1.05, [0.45, 0.45, 0.5], [0.6, 0.6, 0.66], 1);
+    for (const lx of [-1, 1]) for (const lz of [-1, 1]) at(iron).translate(sx + lx * (SW / 2 - 0.07), floor + 0.02, sz + lz * (SD / 2 - 0.07)).prism(0.03, 0.045, 0.165, 4, { color: SOOT, colorTop: IRON, ...plain });
+    // (its back, its two sides and its floor; then its front, in four pieces round the doorway)
+    at(iron).translate(sx, under, sz - SD / 2 + 0.015).box(SW, SH, 0.03, IRON, IRON_HI, 1);
+    for (const side of [-1, 1]) at(iron).translate(sx + side * (SW / 2 - 0.015), under, sz).box(0.03, SH, SD - 0.06, IRON, IRON_HI, 1);
+    at(iron).translate(sx, under, sz).box(SW - 0.06, 0.03, SD - 0.06, SOOT, SOOT, 1);
+    for (const side of [-1, 1]) at(iron).translate(sx + side * (mw / 2 + (SW - mw) / 4), under, front - 0.015).box((SW - mw) / 2, SH, 0.03, IRON, IRON_HI, 1);
+    at(iron).translate(sx, under, front - 0.015).box(mw, lip, 0.03, IRON, IRON, 1);
+    at(iron).translate(sx, under + lip + mh, front - 0.015).box(mw, SH - lip - mh, 0.03, IRON, IRON_HI, 1);
+    // the plate on top; and the door, swung right back on its hinges, with a brass latch on its edge
+    const plate = under + SH;
+    at(iron).translate(sx, plate, sz).box(SW + 0.08, 0.035, SD + 0.08, IRON_HI, [1.15, 1.15, 1.27], 1);
+    const hinge = () => at(iron).translate(sx - mw / 2 - 0.014, under + lip - 0.012, front + 0.016).rotateY(-1.95);
+    hinge().translate(mw / 2 + 0.012, 0, 0).box(mw + 0.024, mh + 0.024, 0.022, IRON, IRON_HI, 1);
+    hinge().translate(mw + 0.012, mh / 2 - 0.005, 0).box(0.03, 0.035, 0.05, BRASS);
+    // What is burning in it: a bed of embers up to the lip of the doorway and a log across them (far brighter
+    // than the iron: the fire is an inch off), and the flame standing on those, no wider than the doorway
+    // nor much taller, so that it is a fire in a box that is seen and not a square of yellow.
+    at(iron).translate(sx, under + 0.03, sz).box(SW - 0.14, lip - 0.015, SD - 0.14, [3.4, 2.4, 1.6], [4.2, 3, 2], 1);
+    at(iron).translate(sx - 0.17, under + lip + 0.05, sz - 0.04).rotateZ(-Math.PI / 2).prism(0.045, 0.04, 0.34, 5, { color: [1.6, 1.2, 1.0], colorTop: [2.4, 1.8, 1.3], capTop: true, capBottom: true });
+    const hearth = cab(sx, under + lip + 0.015, sz + 0.03);
+    this.stoveFlame = this.c.flames.add(hearth.x, hearth.y, hearth.z, 0.25, 0.27, 0);
+    // the flue: a collar on the plate, the pipe up to the ceiling and through it, and a damper with its handle
+    const [px, pz] = CABIN.flue;
+    at(iron).translate(px, plate + 0.035, pz).prism(0.135, 0.105, 0.07, 8, { color: IRON, colorTop: IRON_HI, ...plain });
+    at(iron).translate(px, plate + 0.105, pz).prism(0.1, 0.1, h - 0.04 - plate - 0.105, 8, { color: IRON_HI, colorTop: SOOT, uRepeat: 1, vRepeat: 2 });
+    at(iron).translate(px, plate + 0.7, pz).prism(0.112, 0.112, 0.05, 8, { color: IRON, colorTop: IRON_HI, ...plain });
+    at(iron).translate(px, plate + 0.725, pz + 0.1).rotateX(Math.PI / 2).prism(0.014, 0.014, 0.08, 4, { color: BRASS, ...plain });
+    // on the plate a kettle, with its spout and its handle
+    const TIN: RGB = [1.5, 1.5, 1.75];
+    at(iron).translate(sx + 0.17, plate + 0.035, sz + 0.12).prism(0.12, 0.09, 0.15, 6, { color: TIN, colorTop: [2.3, 2.3, 2.6], capTop: true, ...plain });
+    at(iron).translate(sx + 0.28, plate + 0.105, sz + 0.12).rotateZ(-0.9).prism(0.022, 0.015, 0.15, 4, { color: TIN, ...plain });
+    at(iron).translate(sx + 0.17, plate + 0.2, sz + 0.12).box(0.15, 0.012, 0.02, SOOT);
+    // by the stove a stack of split wood against the wall, and a log dropped beside the hearth
+    const split = { color: [0.6, 0.5, 0.42] as RGB, colorTop: [0.9, 0.78, 0.62] as RGB, capTop: true, capBottom: true };
+    for (let i = 0; i < 6; i++) at(inside).translate(-1.55 - (i % 3) * 0.2, floor + 0.09 + Math.floor(i / 3) * 0.17, -2.38).rotateX(Math.PI / 2).rotateY(i * 1.3).prism(0.09, 0.085, 0.42, 5, split);
+    at(inside).translate(-1.92, floor + 0.085, -1.5).rotateY(0.9).rotateX(Math.PI / 2).rotateY(0.6).prism(0.085, 0.08, 0.4, 5, split);
+    // a bunk along the near wall, made up to be slept in
+    const wool: RGB = [0.5, 0.3, 0.26];
+    const woolB: RGB = [0.66, 0.4, 0.33];
     at(inside).translate(-1.7, floor, 1.95).box(2.1, 0.45, 0.95, plank, plankB, 1);
-    at(cloth).translate(-1.7, floor + 0.45, 1.95).box(2.05, 0.12, 0.9, [0.5, 0.3, 0.26], [0.66, 0.4, 0.33], 1.2);
-    at(cloth).translate(-2.45, floor + 0.57, 1.95).box(0.5, 0.1, 0.6, [0.72, 0.7, 0.66], [0.84, 0.82, 0.78], 1.2);
+    at(soft).translate(-1.7, floor + 0.45, 1.95).box(2.05, 0.118, 0.9, wool, woolB, 1.2);
+    sheet(at(soft), [-1.7 - 1.025, floor + 0.57, 1.95 + 0.45], [2.05, 0, 0], [0, 0, -0.9], 0.3, 1.2, () => woolB);
+    at(soft).translate(-2.45, floor + 0.57, 1.95).box(0.5, 0.1, 0.6, [0.72, 0.7, 0.66], [0.84, 0.82, 0.78], 1.2);
+    // (Whoever lies in it has their head on the pillow at its west end and their feet toward the door. They
+    // lie on the room's side of it: flat on their back the lens is wide, and with their head any nearer the
+    // wall the edge of the picture would cut into it.)
+    this.bunk.at.copy(cab(-1.75, floor + 0.57, 1.72));
+    this.bunk.yaw = (Math.atan2(Math.cos(yaw), Math.sin(yaw)) * 180) / Math.PI;
     // a table and a stool
     at(inside).translate(1.15, floor + 0.72, -1.7).box(1.6, 0.07, 0.85, plankB, WOOD_B, 1.2);
     for (const [lx, lz] of [[0.45, -2.05], [1.85, -2.05], [0.45, -1.35], [1.85, -1.35]]) at(inside).translate(lx, floor, lz).box(0.08, 0.72, 0.08, plank, plankB, 1);
     at(inside).translate(1.2, floor, -0.85).box(0.4, 0.42, 0.4, plank, plankB, 1);
     // on the table: a map pinned flat, and the log
-    at(cloth).translate(0.85, floor + 0.795, -1.7).rotateY(0.12).box(0.74, 0.012, 0.56, [0.86, 0.8, 0.66], [0.95, 0.9, 0.76], 2.5);
+    at(soft).translate(0.85, floor + 0.795, -1.7).rotateY(0.12).box(0.74, 0.012, 0.56, [0.86, 0.8, 0.66], [0.95, 0.9, 0.76], 2.5);
     at(inside).translate(1.62, floor + 0.79, -1.62).rotateY(-0.25).box(0.26, 0.05, 0.34, [0.5, 0.22, 0.18], [0.66, 0.3, 0.24], 3);
-    // a shelf over the table with jars and a few books, and a rug
-    at(inside).translate(1.15, floor + 1.55, -2.34).box(1.7, 0.05, 0.28, plankB, WOOD_B, 1.2);
-    for (const lx of [0.45, 0.72, 1.0]) at(inside).translate(lx, floor + 1.6, -2.34).prism(0.07, 0.06, 0.2, 5, { color: [0.5, 0.56, 0.6], colorTop: [0.8, 0.86, 0.9], capTop: true });
-    [[1.3, 0.3, [0.6, 0.26, 0.22]], [1.38, 0.26, [0.3, 0.42, 0.5]], [1.46, 0.32, [0.62, 0.52, 0.3]], [1.56, 0.28, [0.36, 0.5, 0.36]], [1.72, 0.22, [0.5, 0.3, 0.44]]].forEach(([lx, bh, col]) =>
+    // a shelf on the wall beside the window, over the end of the table, with jars and a few books; and a rug
+    at(inside).translate(1.85, floor + 1.55, -2.34).box(1.6, 0.05, 0.28, plankB, WOOD_B, 1.2);
+    for (const lx of [1.15, 1.42, 1.7]) at(inside).translate(lx, floor + 1.6, -2.34).prism(0.07, 0.06, 0.2, 5, { color: [0.5, 0.56, 0.6], colorTop: [0.8, 0.86, 0.9], capTop: true });
+    [[2.0, 0.3, [0.6, 0.26, 0.22]], [2.08, 0.26, [0.3, 0.42, 0.5]], [2.16, 0.32, [0.62, 0.52, 0.3]], [2.26, 0.28, [0.36, 0.5, 0.36]], [2.42, 0.22, [0.5, 0.3, 0.44]]].forEach(([lx, bh, col]) =>
       at(inside).translate(lx as number, floor + 1.6, -2.34).box(0.07, bh as number, 0.2, col as RGB, col as RGB, 2));
-    at(cloth).translate(0.2, floor + 0.005, 0.35).rotateY(0.1).box(2.1, 0.012, 1.3, [0.42, 0.3, 0.32], [0.55, 0.38, 0.38], 1.6);
-    // on the stove a kettle, by it a stack of split wood, and by the door a coat on a peg and a pair of boots
-    at(inside).translate(-2.45, floor + 0.85, -1.62).prism(0.13, 0.1, 0.16, 6, { color: [0.5, 0.5, 0.58], colorTop: [0.8, 0.8, 0.9], capTop: true });
-    at(inside).translate(-2.33, floor + 0.93, -1.62).rotateZ(-0.9).prism(0.022, 0.015, 0.16, 4, { color: [0.5, 0.5, 0.58] });
-    for (let i = 0; i < 6; i++) {
-      at(inside).translate(-1.65 - (i % 3) * 0.2, floor + 0.09 + Math.floor(i / 3) * 0.17, -2.38).rotateX(Math.PI / 2).rotateY(i * 1.3).prism(0.09, 0.085, 0.42, 5, { color: [0.6, 0.5, 0.42], colorTop: [0.9, 0.78, 0.62], capTop: true, capBottom: true });
-    }
+    const rug: RGB = [0.55, 0.38, 0.38];
+    sheet(at(soft).translate(0.2, floor + 0.012, 0.35).rotateY(0.1), [-1.05, 0, 0.65], [2.1, 0, 0], [0, 0, -1.3], 0.3, 1.6, () => rug);
+    // by the door a coat on a peg and a pair of boots
     at(inside).translate(X - 0.05, floor + 1.72, -1.2).box(0.1, 0.04, 0.04, iron0);
-    at(cloth).translate(X - 0.08, floor + 0.78, -1.2).box(0.12, 0.96, 0.46, [0.3, 0.36, 0.42], [0.42, 0.5, 0.56], 1.4);
+    at(soft).translate(X - 0.08, floor + 0.78, -1.2).box(0.12, 0.96, 0.46, [0.3, 0.36, 0.42], [0.42, 0.5, 0.56], 1.4);
     for (const bz of [-1.75, -1.55]) at(inside).translate(X - 0.2, floor, bz).box(0.26, 0.2, 0.11, [0.26, 0.2, 0.18], [0.36, 0.28, 0.24], 2);
-    // a chart pinned to the wall by the bunk, and a candle end on the window sill
-    at(cloth).translate(-X + 0.02, floor + 1.25, 0.2).rotateY(Math.PI / 2).box(0.9, 0.62, 0.012, [0.8, 0.74, 0.6], [0.92, 0.86, 0.72], 2.2);
-    at(inside).translate((win.x[0] + win.x[1]) / 2 + 0.3, win.y[0], Z + 0.1).prism(0.03, 0.03, 0.09, 5, { color: [1.5, 1.4, 1.1], colorTop: [1.9, 1.7, 1.2], capTop: true });
-    // the stove's glow and the lantern's light on everything in the room
-    const fireAt = cab(-2.55, floor + 0.7, -1.2);
-    inside.bake([{ pos: [fireAt.x, fireAt.y, fireAt.z], color: [1.5, 0.74, 0.3], range: 7.5 }, { pos: [hung.x, hung.y - 0.2, hung.z], color: [1.0, 0.7, 0.4], range: 6.5 }]);
-    this.lamp(fireAt, [1.25, 0.62, 0.26], 0.8, 40, 7.5, () => 0.75 + this.stoveHeat * 0.6, 1.9);
-    this.lamp(hung, [1.3, 0.85, 0.42], 0.5, 60, 6.5, () => 1, 1.3);
+    // a chart pinned to the wall by the bunk
+    at(soft).translate(-X + 0.02, floor + 1.25, 0.2).rotateY(Math.PI / 2).box(0.9, 0.62, 0.012, [0.8, 0.74, 0.6], [0.92, 0.86, 0.72], 2.2);
+    // On the sill of the south window, the light that is left on: a candle end in a tin dish, with its flame.
+    // (The glow the camp sees it by is one of the valley's lamps: see index.ts. The sill has a board of its
+    // own here, cut small, for the candle's light to lie on.)
+    sheet(at(inside), [win.x[0] + 0.005, win.y[0] + 0.004, d / 2 - 0.005], [win.x[1] - win.x[0] - 0.01, 0, 0], [0, 0, -(T - 0.01)], 0.14, 1.2, () => [0.5, 0.46, 0.44]);
+    at(inside).translate(CANDLE.x, win.y[0] + 0.004, CANDLE.z).prism(0.06, 0.07, 0.014, 6, { color: iron0, colorTop: [0.5, 0.5, 0.56], capTop: true });
+    at(inside).translate(CANDLE.x, win.y[0] + 0.018, CANDLE.z).prism(0.027, 0.022, 0.066, 5, { color: [1.3, 1.2, 0.95], colorTop: [1.9, 1.7, 1.2], capTop: true });
+    at(inside).translate(CANDLE.x, win.y[0] + 0.084, CANDLE.z).box(0.006, 0.012, 0.006, [0.1, 0.08, 0.06]);
+    const wick = cab(CANDLE.x, win.y[0] + 0.09, CANDLE.z);
+    this.candleFlame = this.c.flames.add(wick.x, wick.y, wick.z, 0.055, 2 * (CANDLE.flame - 0.09), 0);
+    // The light worked into the room: the stove's, from its doorway; the lantern's; the fire's on the
+    // inside of its own box; and the candle's, on the sill and the wall beside it.
+    const mouth = cab(sx, under + lip + mh / 2, front + 0.16);
+    const fire = cab(sx, under + lip + 0.1, sz + 0.03);
+    const flame = candleAt();
+    // (The candle stands in the thickness of the wall, and a flat wall gets nothing from a light that is
+    // behind its face: so what it puts on the wall round the window is worked out from a hand's breadth
+    // into the room, and what it puts on the sill from where it burns.)
+    const spill = cab(CANDLE.x, win.y[0] + CANDLE.flame, Z - 0.12);
+    const lit: BakedLight[] = [
+      { pos: [mouth.x, mouth.y, mouth.z], color: [1.1, 0.54, 0.22], range: 6.5 },
+      { pos: [hung.x, hung.y - 0.2, hung.z], color: [0.8, 0.56, 0.32], range: 6.5 },
+      { pos: [fire.x, fire.y, fire.z], color: [2.6, 1.1, 0.34], range: 0.6 },
+      { pos: [flame.x, flame.y, flame.z], color: [1.3, 0.8, 0.34], range: 1 },
+      { pos: [spill.x, spill.y, spill.z], color: [1.1, 0.68, 0.3], range: 2.4 },
+    ];
+    for (const b of [inside, soft, iron]) b.bake(lit);
+    // (The fire's glow is kept inside the box, where only the doorway shows it: out in front it would be cut
+    // off by the iron it passed into. Its light on the room is a lamp with no glow, just outside the doorway.)
+    const burn = () => 0.75 + this.stoveHeat * 0.6;
+    this.stoveAt.copy(mouth);
+    this.lamp(cab(sx, under + 0.2, sz + 0.12), [1.25, 0.62, 0.26], 0.3, 40, undefined, burn);
+    this.lamp(mouth, [1.25, 0.62, 0.26], 0, 40, 6.5, burn, 1.4);
+    this.lamp(hung, [1.3, 0.85, 0.42], 0.5, 60, 6.5, () => 1, 1.0);
 
     // the door stands ajar, and there are steps up to it
     const mid = (door[0] + door[1]) / 2;
@@ -773,13 +956,44 @@ export class Explore {
       ], table),
       3.2,
     );
-    this.thing('stove', 'Warm your hands', cab(-2.55, floor + 0.5, -1.4), 0.45, () => {
-      this.stoveHeat = 1;
-      const a = this.c.engine.audio;
-      a.noise({ dur: 0.5, gain: 0.13, type: 'lowpass', f: [700, 240], attack: 0.05, send: 0.2 });
-      a.tone({ f: [210, 150], dur: 0.09, type: 'triangle', gain: 0.09, lp: 700 });
-      for (let i = 0; i < 5; i++) a.noise({ dur: 0.02, gain: 0.17, f: 1600 + Math.random() * 2600, q: 3, at: 0.08 + Math.random() * 0.4 });
-    }, 3.2);
+    // (The stove asks for nothing: whoever walks up to it warms their hands, and is told so. See tick.)
+    const e = this.c.engine;
+    this.thing('bunk', 'Sleep', cab(-1.7, floor + 0.62, 1.95), 0.6, () => this.bed(), 3.2).hidden = () => e.down || !!this.nap;
+  }
+
+  /** The bunk: ask how long to sleep for, and lie down. Every hour but this one is on offer, in the
+   *  order they come round. */
+  private bed() {
+    const c = this.c;
+    const now = Math.max(0, MOOD_ORDER.indexOf(c.hour()));
+    c.engine.hud.open({
+      title: 'Sleep until',
+      items: MOOD_ORDER.slice(1).map((_, i) => {
+        const to = MOOD_ORDER[(now + i + 1) % MOOD_ORDER.length];
+        return { label: MOODS[to].label, pick: () => this.sleep(to) };
+      }),
+    });
+  }
+
+  /** Lie down in the bunk, to wake at another hour (tick sees to the sleeping). */
+  private sleep(to: string) {
+    const e = this.c.engine;
+    const b = this.bunk;
+    e.rest([b.at.x, b.at.y, b.at.z], b.yaw);
+    if (!e.resting) return;
+    this.nap = { to, stage: 'down', t: 0 };
+    // the blanket, and the boards of the bunk taking the weight
+    e.audio.noise({ dur: 0.34, gain: 0.08, type: 'lowpass', f: [800, 260], attack: 0.06 });
+    e.audio.tone({ f: [150, 110], dur: 0.22, type: 'sawtooth', gain: 0.045, lp: 700, attack: 0.03, at: 0.3 });
+  }
+
+  /** The stove flares up for whoever holds their hands out to it. */
+  private warm() {
+    this.stoveHeat = 1;
+    const a = this.c.engine.audio;
+    a.noise({ dur: 0.5, gain: 0.13, type: 'lowpass', f: [700, 240], attack: 0.05, send: 0.2 });
+    a.tone({ f: [210, 150], dur: 0.09, type: 'triangle', gain: 0.09, lp: 700 });
+    for (let i = 0; i < 5; i++) a.noise({ dur: 0.02, gain: 0.17, f: 1600 + Math.random() * 2600, q: 3, at: 0.08 + Math.random() * 0.4 });
   }
 
   /** A swing on a frame behind the cabin, facing the bay. */
@@ -1165,8 +1379,77 @@ export class Explore {
     return it;
   }
 
+  /** A lamp: a glow `size` across at a place, and (given `light`) its light on what is round it. A size
+   *  of nothing is a lamp with no glow to it, only the light. */
   private lamp(pos: Vector3, color: RGB, size: number, near: number, light?: number, on: () => number = () => 1, gain = 1) {
-    this.lamps.push({ glow: this.c.glows.add(pos.x, pos.y, pos.z, size, [0, 0, 0]), pos, color, size, near, light, gain, on });
+    this.lamps.push({ glow: size > 0 ? this.c.glows.add(pos.x, pos.y, pos.z, size, [0, 0, 0]) : -1, pos, color, size, near, light, gain, on });
+  }
+
+  /** Work the hour's light into the cabin's room. Everything in the world is lit by the sun or the moon
+   *  as if nothing stood between it and the sky; in here a roof does. So what the sky would have put on
+   *  each corner is taken off again (all of the sun, and some of the sky's own light), and what comes in
+   *  at the north window is put on in its place: the sun or the moon itself wherever it shines in through
+   *  the opening (a patch across the floor by night, on the far walls when the sun is low; by day the
+   *  eaves keep it out), and the light of the sky on whatever faces the window. It is not much. */
+  private relight(m: Mood) {
+    const w = this.pane;
+    const sun = dirFrom(m.sunAz, m.sunEl, this.tmp2);
+    const fill = dirFrom(m.sunAz - 162, 50, this.tmp3);
+    // how squarely the sun shines in at the window (nothing at all from behind the wall), and how far it
+    // slants along the wall and upward for each metre it comes in
+    const square = -sun.dot(w.into);
+    const slant = square > 0.05 ? sun.dot(w.along) / square : 0;
+    const climb = square > 0.05 ? sun.y / square : 0;
+    const sky: RGB = [0.4 * m.mid[0] + 0.3 * (m.horCool[0] + m.horWarm[0]), 0.4 * m.mid[1] + 0.3 * (m.horCool[1] + m.horWarm[1]), 0.4 * m.mid[2] + 0.3 * (m.horCool[2] + m.horWarm[2])];
+    // (the patch it throws is the sun's colour at one brightness, whatever the hour: the moon's would be lost under the lamps)
+    const peak = Math.max(m.sunCol[0], m.sunCol[1], m.sunCol[2], 1e-3);
+    const ray: RGB = [(m.sunCol[0] / peak) * BEAM, (m.sunCol[1] / peak) * BEAM, (m.sunCol[2] / peak) * BEAM];
+    /** how nearly inside the opening a point on the plane of the wall is: `a` along it and `b` up it, from its middle */
+    const through = (a: number, b: number) => (1 - smooth(w.hw - SOFT, w.hw + SOFT, Math.abs(a))) * (1 - smooth(w.hh - SOFT, w.hh + SOFT, Math.abs(b)));
+    for (const r of this.room) {
+      const g = r.mesh.geometry;
+      const pos = g.attributes.position.array;
+      const nor = g.attributes.normal.array;
+      const out = g.attributes.light as BufferAttribute;
+      const lit = out.array as Float32Array;
+      const facing = (d: number) => (r.twoSided ? Math.max(d, 0) + 0.22 * Math.max(-d, 0) : Math.max(d, 0));
+      for (let i = 0; i < lit.length; i += 3) {
+        const [px, py, pz] = [pos[i], pos[i + 1], pos[i + 2]];
+        const [nx, ny, nz] = [nor[i], nor[i + 1], nor[i + 2]];
+        const ns = nx * sun.x + ny * sun.y + nz * sun.z;
+        // how far into the room this corner is, and where along and up the wall it stands
+        const deep = (px - w.at.x) * w.into.x + (pz - w.at.z) * w.into.z;
+        const a = (px - w.at.x) * w.along.x + (pz - w.at.z) * w.along.z;
+        const b = py - w.at.y;
+        // The sun itself: follow its light back from this corner to the wall. It has to have come through
+        // the opening on the inside face and on the outside one, and under the edge of the eaves before that.
+        let beam = 0;
+        if (square > 0.05 && ns > 0 && deep > 0.02) {
+          const outer = deep + w.wall;
+          const eave = py + climb * (outer + w.eaveOut);
+          beam = through(a + slant * deep, b + climb * deep) * through(a + slant * outer, b + climb * outer) * (1 - smooth(w.eaveY - SOFT, w.eaveY + SOFT, eave)) * (0.6 + 0.4 * ns);
+        }
+        // The sky: the window as two lamps side by side, shining inward, on whatever is turned toward them.
+        let glow = 0;
+        if (deep > 0.02) {
+          for (const side of [-0.5, 0.5]) {
+            const dx = w.at.x + w.along.x * w.hw * side - px;
+            const dy = -b;
+            const dz = w.at.z + w.along.z * w.hw * side - pz;
+            const far = Math.hypot(dx, dy, dz);
+            if (far >= SKY_REACH) continue;
+            glow += 0.5 * (1 - far / SKY_REACH) ** 2 * (deep / far) * (0.25 + 0.75 * Math.max((nx * dx + ny * dy + nz * dz) / far, 0));
+          }
+        }
+        const given = facing(ns);
+        const filled = facing(nx * fill.x + ny * fill.y + nz * fill.z);
+        const up = ny * 0.5 + 0.5;
+        for (let k = 0; k < 3; k++) {
+          lit[i + k] = r.lamps[i + k] + ray[k] * beam - m.sunCol[k] * given - m.fillCol[k] * filled - SHADE * (m.ambient[k] + m.hemi[k] * up) + sky[k] * glow * SKY;
+        }
+      }
+      out.needsUpdate = true;
+    }
   }
 
   /** Open something to read, or turn its page; reading the last page puts it down. */
@@ -1245,6 +1528,16 @@ export class Explore {
     const walking = c.engine.exploring;
     this.stoveHeat = Math.max(0, this.stoveHeat - dt * 0.4);
     c.flames.setPower(this.stoveFlame, walking ? 0.85 + this.stoveHeat * 0.5 : 0.85);
+    c.flames.setPower(this.candleFlame, walking ? 0.9 : 0);
+    // The hour's light in the cabin is worked in afresh whenever the hour has changed (it is a new record
+    // every frame that it is changing), for as long as somebody is on foot and anywhere near.
+    if (walking && this.pane.at.distanceToSquared(c.engine.camera.position) < 90 * 90) {
+      const m = c.light();
+      if (m !== this.litFor) {
+        this.litFor = m;
+        this.relight(m);
+      }
+    }
     c.flames.setPower(this.cairnFlame, walking ? 0.8 : 0);
     for (const f of this.lampFlames) c.flames.setPower(f, walking ? 0.75 : 0);
     // the swing: a pendulum that comes slowly to rest
@@ -1301,7 +1594,7 @@ export class Explore {
     for (const l of this.lamps) {
       const d = l.pos.distanceTo(eye);
       const k = (1 - smooth(l.near * 0.6, l.near, d)) * l.on();
-      c.glows.setColor(l.glow, l.color[0] * k, l.color[1] * k, l.color[2] * k);
+      if (l.glow >= 0) c.glows.setColor(l.glow, l.color[0] * k, l.color[1] * k, l.color[2] * k);
       if (l.light && k > 0.02 && d < l.near) {
         if (d < bd[0]) {
           best = [l, best[0]];
@@ -1319,6 +1612,40 @@ export class Explore {
         pointLight(u, 2 + i, l.pos.x, l.pos.y, l.pos.z, l.light as number, l.color[0] * k, l.color[1] * k, l.color[2] * k);
       }
     });
+    // The stove warms the hands of whoever walks up to it, and the frame says so in its loud type: once a
+    // visit, and with nothing to press.
+    this.warmth = Math.max(0, this.warmth - dt);
+    if (!this.warmed && !vehicle && Math.hypot(p.x - this.stoveAt.x, p.z - this.stoveAt.z) < 1.7 && Math.abs(p.y + 0.4 - this.stoveAt.y) < 0.8) {
+      this.warmed = true;
+      this.warmth = 3.4;
+      this.warm();
+    }
+    // Asleep in the bunk. Once they are lying down the picture goes dark; behind the dark it becomes the
+    // hour they asked for; and then it comes back, and they are told what hour it is. (Getting up before
+    // the dark has begun calls it off. After that they sleep, whether or not they lie still for it.)
+    const nap = this.nap;
+    if (nap) {
+      nap.t += dt;
+      if (nap.stage === 'down') {
+        if (!e.resting) this.nap = null;
+        else if (nap.t > 1.9) {
+          nap.stage = 'out';
+          nap.t = 0;
+          void e.fadeTo(1, 1.6);
+        }
+      } else if (nap.stage === 'out') {
+        if (nap.t > 1.7) {
+          nap.stage = 'dark';
+          nap.t = 0;
+          c.wakeAt(nap.to);
+        }
+      } else if (nap.t > 1.1) {
+        this.nap = null;
+        void e.fadeTo(0, 2.2);
+        e.hud.toast(MOODS[nap.to].label, 3.2);
+        [0, 7, 12].forEach((s, i) => a.chime(s, { at: 0.5 + i * 0.22, gain: 0.07 }));
+      }
+    }
     // the carved signs show as you come near them
     const near = Math.min(...this.stones.map((s) => s.pos.distanceTo(eye)), this.doorPos.distanceTo(eye) * 0.12);
     const rk = 1 - smooth(14, 60, near) + this.warp.burn;
@@ -1506,6 +1833,7 @@ export class Explore {
   hud(hud: Hud) {
     this.edge.hud(hud);
     this.warp.hud(hud);
+    if (this.warmth > 0 && this.c.engine.exploring && !this.c.engine.inScope) hud.shout('You warm your hands.');
     const n = this.note;
     if (!n || !this.c.engine.exploring || this.c.engine.inScope) return;
     const u = hud.unit;
@@ -1552,6 +1880,18 @@ export class Explore {
     this.inGate = false;
     this.owlNear = false;
     this.deep = 25;
+    this.warmed = false;
+    this.warmth = 0;
+    this.nap = null;
+    // (the room's daylight is for whoever is in it: the camp sees it by its lamps alone, as it was built)
+    this.litFor = null;
+    if (!on) {
+      for (const r of this.room) {
+        const light = r.mesh.geometry.attributes.light as BufferAttribute;
+        (light.array as Float32Array).set(r.lamps);
+        light.needsUpdate = true;
+      }
+    }
     const p = c.engine.player;
     this.last.set(p.x, p.y, p.z);
     this.tentMesh.visible = on;
@@ -1565,7 +1905,7 @@ export class Explore {
     this.lantern = 1;
     this.swingA = this.swingV = 0;
     this.swing.rotation.x = 0;
-    for (const l of this.lamps) c.glows.setColor(l.glow, 0, 0, 0);
+    for (const l of this.lamps) if (l.glow >= 0) c.glows.setColor(l.glow, 0, 0, 0);
     for (const f of this.flies) c.glows.setColor(f.glow, 0, 0, 0);
     (this.runeMat.uniforms.uTint.value as Vector3).set(0, 0, 0);
     pointLight(c.engine.shared, 2, 0, -1e5, 0, 1, 0, 0, 0);

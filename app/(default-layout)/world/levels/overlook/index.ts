@@ -46,7 +46,7 @@ import { type Textures, createTextures } from '../../engine/textures';
 import { Timeline, easeOut } from '../../engine/timeline';
 import { WORLDS } from '../../engine/worlds';
 import { Afield } from './afield';
-import { CABIN, Explore, FELLED, buildTelescope, cabinPoint, cabinShell } from './explore';
+import { Explore, FELLED, buildTelescope, cabinShell, candleAt } from './explore';
 import { EASE, HASTE, HOURS, Heavens, MOON_SIZE, onward } from './heavens';
 import { TOWER, TOWER_BASE, TOWER_H, buildCollar, buildShaft, keepLevels, shaftHoles } from './keep';
 import { MOODS, MOOD_ORDER, type Mood } from './moods';
@@ -58,6 +58,8 @@ import { layWay, offWay } from './ways';
 // The fire stands a good two metres back from the edge of the cliff (it used to sit right on the lip).
 const FIRE: [number, number] = [4.25, -8.95];
 const LANTERN: [number, number] = [-6.3, -8.5];
+/** how big the glow of the candle in the cabin's window is drawn from far off: its radius, in metres */
+const CANDLE_FAR = 1.4;
 // on the log by the fire
 const RADIO: [number, number] = [FIRE[0] + 1.3, FIRE[1] - 1.15];
 /** The log by the fire. It is thick enough to sit against as well as on: its left-hand end (as the
@@ -214,6 +216,8 @@ export default class Overlook implements Level {
   private fireGlow = 0;
   private flameIds: number[] = [];
   private lamps: { id: number; color: RGB; order: number }[] = [];
+  /** the candle in the cabin's window: its glow (one of the lamps), and where it burns */
+  private candle = { glow: 0, at: new Vector3() };
   private lanternGlow = 0;
   private beaconGlow = 0;
   private keeperGlow = 0;
@@ -363,6 +367,13 @@ export default class Overlook implements Level {
         this.acknowledge();
       },
       rand: this.r,
+      light: () => this.now,
+      hour: () => this.mood,
+      // (somebody has slept through to another hour: it is that hour at once, and any day being let go by is over)
+      wakeAt: (name) => {
+        this.lap.length = 0;
+        this.setMood(name, 0);
+      },
     });
     const lanternAt = new Vector3(LANTERN[0] + 0.4, heightAt(LANTERN[0], LANTERN[1]) + 1.8, LANTERN[1] + 0.25);
     this.interactables.push(...this.extra.interactables, {
@@ -1021,9 +1032,10 @@ export default class Overlook implements Level {
     const hy = heightAt(hx, hz) - 0.3;
     cabinShell(wood);                              // four walls and a doorway: it can be gone into
     wood.reset().translate(hx, hy + 3.4, hz).rotateY(0.25 + Math.PI / 4).prism(5.6, 0, 2.6, 4, { color: [0.5, 0.45, 0.45], colorTop: [0.7, 0.65, 0.65], uRepeat: 4, vRepeat: 1 });
-    // (the light left on is a candle end on the sill of its window)
-    const pane = cabinPoint((CABIN.win.x[0] + CABIN.win.x[1]) / 2 + 0.3, CABIN.win.y[0] + 0.17, CABIN.d / 2 - CABIN.wall + 0.09);
-    addLamp(pane.x, pane.y, pane.z, 1.4, scaleRGB(hex('#ffc070'), 1.1));
+    // (the light left on is a candle end on the sill of its window: see update for how big its glow is drawn)
+    const pane = candleAt();
+    addLamp(pane.x, pane.y, pane.z, CANDLE_FAR, scaleRGB(hex('#ffc070'), 1.1));
+    this.candle = { glow: this.lamps[this.lamps.length - 1].id, at: pane };
     // the pier, running out into the bay
     const [px, pz] = PATH[PATH.length - 1];
     const heading = Math.atan2(0.6, -0.8);
@@ -1818,6 +1830,10 @@ export default class Overlook implements Level {
       const k = lampK(l.order);
       this.glows.setColor(l.id, l.color[0] * k, l.color[1] * k, l.color[2] * k);
     }
+    // The candle in the cabin's window is a glow to be seen from across the valley, and from the camp it is
+    // drawn as big as it ever was. From beside it that would be a ball of light bigger than the window, cut
+    // off where it passes into the wall: so it shrinks as it is come up to, down to the size of a candle's.
+    this.glows.setSize(this.candle.glow, clamp(this.candle.at.distanceTo(this.engine.camera.position) * 0.035, 0.14, CANDLE_FAR));
     const lf = (0.9 + 0.1 * noise2(time * 4, 9.1, 3)) * lampK(0) * this.extra.lantern;
     pointLight(u, 1, LANTERN[0] + 0.4, heightAt(LANTERN[0], LANTERN[1]) + 1.8, LANTERN[1] + 0.25, 8, 1.0 * lf, 0.62 * lf, 0.3 * lf);
     this.glows.setColor(this.lanternGlow, 0.9 * lf, 0.64 * lf, 0.36 * lf);

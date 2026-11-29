@@ -1085,6 +1085,11 @@ export class Engine {
     return this.lying.on;
   }
 
+  /** Down beside somebody: E has something to do there (see rest). A bunk has nobody to talk to. */
+  get downUse() {
+    return this.lying.on && !!this.lying.use;
+  }
+
   /** Lying down, or on the way down or up. True while the walker is not to be moved by the keys. */
   private lieAbout(dt: number, c: Controls): boolean {
     const L = this.lying;
