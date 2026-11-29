@@ -19,8 +19,15 @@ export const PATH: [number, number][] = [
 /** The road down the valley as it is trodden (ways.ts lays it): from the foot of the stair, between the
  *  pines, onto the line of the trail, and down that to the pier. */
 export const ROAD: [number, number][] = [[-15.3, -31], [-14.5, -33.8], [-15.3, -38.4], [-18.4, -44.8], [-20.7, -52], ...PATH.slice(1)];
-/** A way along the foot of the cliff, from the foot of the stair to the rope that goes back up. */
-export const ROPE_WAY: [number, number][] = [[-14.2, -32.6], [-11.2, -29.6], [-7.6, -26.2], [-4.4, -22.8], [-2.5, -20.2]];
+/** A way along the foot of the cliff, from the foot of the stair to the rope that goes back up. It keeps
+ *  out on the valley floor, a few strides clear of where the rock begins to climb, and turns in only at
+ *  its end: it stops where the rope's end lies (the rope hangs at x = -1.5 and comes to the ground 14.7 m
+ *  out from the lip: edge.ts). */
+export const ROPE_WAY: [number, number][] = [[-14.2, -32.6], [-11.4, -30.9], [-8.4, -29.4], [-5.6, -27], [-3.4, -23.6], [-2.1, brinkZ(-1.5) - 17.7], [-1.5, brinkZ(-1.5) - 15.5]];
+/** The same way as it was first trodden, half way up the foot of the cliff in its middle. What was
+ *  scattered by rule with that line to keep clear of still keeps clear of it, so that redrawing the way
+ *  has moved none of it. */
+export const ROPE_WAY0: [number, number][] = [[-14.2, -32.6], [-11.2, -29.6], [-7.6, -26.2], [-4.4, -22.8], [-2.5, -20.2]];
 /** A few yards of path at the head of the stair, toward the lantern, before it is only the field. */
 export const TOP_WAY: [number, number][] = [[-13.15, -13.1], [-12.75, -11.9], [-12.0, -10.6], [-11.1, -9.3], [-10.3, -8.0], [-9.7, -6.4]];
 
@@ -161,6 +168,71 @@ export function biome(x: number, z: number, y: number, slope: number, r: number,
   c = mixRGB(c, C.dirt, (1 - smooth(1.2, 3.4, fire)) * 0.9);
   if (r > 20 && r < 260) c = mixRGB(c, C.dirt, (1 - smooth(0.8, 2.6, distToPath(x, z))) * 0.85);
   return c;
+}
+
+/** The land's sheet (buildTerrain, below): how many spokes it has, and how far out each of its rings is. */
+const LAND_SPOKES = 192;
+const LAND_RINGS: number[] = [];
+for (let r = 1; r < 5800; r *= 1.085) LAND_RINGS.push(r);
+/** the corners of the sheet that have been asked about: where each is, and the colour it is drawn with */
+const landCorners = new Map<number, [number, number, number, number, number]>();
+
+/** One corner of the land's sheet, as buildTerrain makes it: [x, z, r, g, b]. */
+function landCorner(i: number, a: number, campFire: [number, number]) {
+  const key = i * LAND_SPOKES + a;
+  let c = landCorners.get(key);
+  if (!c) {
+    const ang = ((a + (hash2(i, a, 3) - 0.5) * 0.6) / LAND_SPOKES) * TAU;
+    const r = LAND_RINGS[i] * (1 + (hash2(i, a, 4) - 0.5) * 0.05);
+    const x = Math.sin(ang) * r;
+    const z = -Math.cos(ang) * r;
+    const d = Math.max(0.4, LAND_RINGS[i] * 0.04);
+    const sx = (heightAt(x + d, z) - heightAt(x - d, z)) / (2 * d);
+    const sz = (heightAt(x, z + d) - heightAt(x, z - d)) / (2 * d);
+    const col = biome(x, z, heightAt(x, z), 1 - 1 / Math.sqrt(1 + sx * sx + sz * sz), LAND_RINGS[i], campFire);
+    const j = 1.22 * (0.88 + 0.24 * hash2(i, a, 5));
+    c = [x, z, col[0] * j, col[1] * j, col[2] * j];
+    landCorners.set(key, c);
+  }
+  return c;
+}
+
+/** The colour of the land as it is drawn at a spot (before its texture): what the three corners of
+ *  whichever triangle of the sheet the spot is on were given, shared out between them. Out on the
+ *  beaches those corners are metres apart, some of them under water, and this is nothing like the
+ *  colour biome() works out for the spot itself. Whatever is laid on the land and has to fade into it
+ *  at its edges goes by this, and so has no edge. */
+export function landColour(x: number, z: number, campFire: [number, number]): RGB {
+  const r = Math.hypot(x, z);
+  let ang = Math.atan2(x, -z);
+  if (ang < 0) ang += TAU;
+  const i0 = Math.floor(Math.log(Math.max(r, 1)) / Math.log(1.085));
+  const a0 = Math.floor((ang / TAU) * LAND_SPOKES);
+  // (the corners are not quite on their rings and spokes: the spot may be in a piece next to the one it would be in if they were)
+  for (const di of [0, -1, 1]) {
+    const i = i0 + di;
+    if (i < 0 || i > LAND_RINGS.length - 2) continue;
+    for (const da of [0, -1, 1]) {
+      const a = (a0 + da + LAND_SPOKES) % LAND_SPOKES;
+      const b = (a + 1) % LAND_SPOKES;
+      const [v00, v01, v10, v11] = [landCorner(i, a, campFire), landCorner(i, b, campFire), landCorner(i + 1, a, campFire), landCorner(i + 1, b, campFire)];
+      for (const [p, q, s] of (i + a) & 1 ? [[v00, v01, v11], [v00, v11, v10]] : [[v00, v01, v10], [v01, v11, v10]]) {
+        const d = (q[1] - s[1]) * (p[0] - s[0]) + (s[0] - q[0]) * (p[1] - s[1]);
+        if (d === 0) continue;
+        const u = ((q[1] - s[1]) * (x - s[0]) + (s[0] - q[0]) * (z - s[1])) / d;
+        const v = ((s[1] - p[1]) * (x - s[0]) + (p[0] - s[0]) * (z - s[1])) / d;
+        const w = 1 - u - v;
+        if (u < -1e-4 || v < -1e-4 || w < -1e-4) continue;
+        return [u * p[2] + v * q[2] + w * s[2], u * p[3] + v * q[3] + w * s[3], u * p[4] + v * q[4] + w * s[4]];
+      }
+    }
+  }
+  // (at the very middle of the sheet, where it is a fan: the colour of the spot itself)
+  const d = Math.max(0.4, r * 0.04);
+  const sx = (heightAt(x + d, z) - heightAt(x - d, z)) / (2 * d);
+  const sz = (heightAt(x, z + d) - heightAt(x, z - d)) / (2 * d);
+  const c = biome(x, z, heightAt(x, z), 1 - 1 / Math.sqrt(1 + sx * sx + sz * sz), r, campFire);
+  return [c[0] * 1.22, c[1] * 1.22, c[2] * 1.22];
 }
 
 /** The terrain mesh: rings of vertices spreading from the viewpoint, so there
@@ -399,5 +471,5 @@ export function plantPines(): Tree[] {
   // out afterwards, so that every other tree is the one it was. None of them is one of the first few,
   // placed by hand, which the camp's view is framed by.)
   const byHand = framing.filter((f) => f[2]).length;
-  return out.filter((t, i) => i < byHand || Math.min(distTo(ROAD, t.x, t.z), distTo(ROPE_WAY, t.x, t.z)) > 2.4);
+  return out.filter((t, i) => i < byHand || Math.min(distTo(ROAD, t.x, t.z), distTo(ROPE_WAY, t.x, t.z), distTo(ROPE_WAY0, t.x, t.z)) > 2.4);
 }

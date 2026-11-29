@@ -764,11 +764,12 @@ export class Keep {
     for (const dz of [-0.82, 0.82]) at(plate, w0 + 0.2, top - 0.2, LIFT.z + dz).rotateZ(-Math.atan2(6, gIn - w0 - 0.2)).box(0.05, Math.hypot(6, gIn - w0 - 0.2), 0.05, [0.5, 0.5, 0.58], [0.2, 0.2, 0.24]);
     at(plate, LIFT.x + 1.75, top, LIFT.z + 0.62).box(0.08, 1.2, 0.08, IRON, [0.5, 0.5, 0.58]);
     at(bright, LIFT.x + 1.75, top + 1.2, LIFT.z + 0.62).box(0.12, 0.1, 0.12, [1.6, 1.0, 0.4]);
-    // (the rails are something to walk into, whatever their bars look like)
+    // (the rails are something to walk into, whatever their bars look like: to the top of the top bar and
+    // no higher, so that they are also something to jump over)
     for (const dz of [-0.84, 0.84]) {
       const [a, c] = [H(w0, top, LIFT.z + dz), H(gIn + 0.2, top, LIFT.z + dz)];
-      k.solid.triangle(a.x, top - 0.2, a.z, c.x, top - 0.2, c.z, c.x, top + 1.6, c.z, false);
-      k.solid.triangle(a.x, top - 0.2, a.z, c.x, top + 1.6, c.z, a.x, top + 1.6, a.z, false);
+      k.solid.triangle(a.x, top - 0.2, a.z, c.x, top - 0.2, c.z, c.x, top + 1.06, c.z, false);
+      k.solid.triangle(a.x, top - 0.2, a.z, c.x, top + 1.06, c.z, a.x, top + 1.06, a.z, false);
     }
     // the floor through the wall at the top, a finger's breadth proud of the gallery it comes out onto
     frame(plate);

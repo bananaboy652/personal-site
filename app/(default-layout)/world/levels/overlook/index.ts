@@ -37,7 +37,7 @@ import type { Hud } from '../../engine/hud';
 import { EMBER as HUD_EMBER, MUTED } from '../../engine/hud';
 import { Gate, Radio } from '../../engine/kit';
 import { Vehicle } from '../../engine/player';
-import { type RGB, TAU, clamp, hex, lerp, noise2, rad, rng, scaleRGB, smooth } from '../../engine/math';
+import { type RGB, TAU, clamp, hex, lerp, mixRGB, noise2, rad, rng, scaleRGB, smooth } from '../../engine/math';
 import { psxMaterial, ripple, starMaterial, swellAt, waterMaterial } from '../../engine/shaders';
 import { Solid } from '../../engine/solid';
 import type { Surface } from '../../engine/surface';
@@ -52,8 +52,8 @@ import { TOWER, TOWER_BASE, TOWER_H, buildCollar, buildShaft, keepLevels, shaftH
 import { MOODS, MOOD_ORDER, type Mood } from './moods';
 import { Pickup } from './pickup';
 import { TIERS, boughTexture, buildPine } from './pines';
-import { PATH, ROAD, ROPE_WAY, SEA, TOP_WAY, type Tree, brinkZ, brinkZ0, buildSea, buildTerrain, groundAt, heightAt, plantPines, seaCorners } from './terrain';
-import { layWay, offWay } from './ways';
+import { PATH, ROAD, ROPE_WAY, ROPE_WAY0, SEA, TOP_WAY, type Tree, brinkZ, brinkZ0, buildSea, buildTerrain, groundAt, heightAt, plantPines, seaCorners } from './terrain';
+import { clearWays, laid, layWay, offWay } from './ways';
 
 // The fire stands a good two metres back from the edge of the cliff (it used to sit right on the lip).
 const FIRE: [number, number] = [4.25, -8.95];
@@ -96,6 +96,21 @@ const PICKUP: [number, number, number] = [15.5, -7.0, 148];
 const FRAMING = 13;
 const PINE_CELL = 32;
 const pineCell = (x: number, z: number) => (Math.floor(x / PINE_CELL) + 512) * 1024 + Math.floor(z / PINE_CELL) + 512;
+
+/** The whale: how long it is (metres), how long it is at the surface (seconds), and how far it swims in that time. */
+const WHALE = { len: 30, time: 12, run: 30 };
+/** Its body, from the tip of its jaw to the root of its fluke: [how far along, half its width, half its
+ *  height], in lengths. A humpback's proportions, more or less: deep in the chest, and tapering a long
+ *  way to a narrow stock. */
+const WHALE_BODY: [number, number, number][] = [[0, 0.008, 0.01], [0.035, 0.045, 0.04], [0.11, 0.078, 0.07], [0.24, 0.098, 0.09], [0.4, 0.096, 0.093], [0.55, 0.08, 0.082], [0.7, 0.054, 0.062], [0.82, 0.031, 0.043], [0.92, 0.017, 0.03], [0.975, 0.011, 0.02]];
+/** How high its back stands above its middle line, `z` metres forward of its middle. */
+function whaleBack(z: number) {
+  const t = 0.5 - z / WHALE.len;
+  let i = 1;
+  while (i < WHALE_BODY.length - 1 && WHALE_BODY[i][0] < t) i++;
+  const [a, b] = [WHALE_BODY[i - 1], WHALE_BODY[i]];
+  return lerp(a[2], b[2], clamp((t - a[0]) / (b[0] - a[0]))) * WHALE.len * (t < 0.3 ? 0.86 : 1);
+}
 
 export default class Overlook implements Level {
   readonly id = 'overlook';
@@ -191,9 +206,6 @@ export default class Overlook implements Level {
   private mend = 0;
   /** seconds it has left to stay whole */
   private held = 0;
-  /** how many times the ring has gone round since it was last closed, and the count at which the tower closes it next */
-  private ringTurns = 0;
-  private closeAt = 4;
   private runesT = 0;
   private topPos = new Vector3();
   private boat!: Object3D;
@@ -271,6 +283,9 @@ export default class Overlook implements Level {
   private whalePos = new Vector3();
   private whaleNext: Vector3 | null = null;
   private whaleYaw = 0;
+  /** whether it has blown, and whether its fluke has been heard going under, this time up */
+  private whaleBlown = false;
+  private whaleSlapped = false;
   // what is only found on foot (see explore.ts)
   private extra!: Explore;
   private pierEnd = { x: 0, z: 0, dx: 0, dz: 1 };
@@ -423,6 +438,8 @@ export default class Overlook implements Level {
     // standing well clear of the land, on something that is not boards: a boulder, a sea stack, an island, the arch
     if (y > g + 0.35) return 'rock';
     if (y < SEA - 0.25) return 'water';
+    // (the path along the shore is cobbled)
+    if (this.extra.dock.cobbled(x, z)) return 'rock';
     return groundAt(x, z, FIRE);
   }
 
@@ -449,8 +466,7 @@ export default class Overlook implements Level {
 
   /** The tower closes its ring. The missing pieces come back as light, the ring levels out and runs
    *  true, the beam whitens, and the signs of the three places stand over it; it holds, and lets go.
-   *  It does this by itself, every so many turns of the ring (see update), and at once for anybody who
-   *  answers its light with the fire. */
+   *  It does this for somebody who has called on it (see acknowledge), and never by itself. */
   closeRing() {
     if (this.whole) return;
     const audio = this.engine.audio;
@@ -459,8 +475,6 @@ export default class Overlook implements Level {
     this.held = RING_HOLDS;
     this.pulse = 1;
     this.runesT = RUNES_STAND;
-    this.ringTurns = 0;
-    this.closeAt = 8;
     audio.tone({ f: [audio.hz(-24), audio.hz(-12)], dur: 3, type: 'sine', gain: 0.14, attack: 1.2, send: 1 });
     [0, 7, 12, 14, 19, 24, 26].forEach((n, i) => audio.chime(n, { at: 1.3 + i * 0.2, gain: 0.11, decay: 5 }));
   }
@@ -777,7 +791,7 @@ export default class Overlook implements Level {
       const turn = r() * TAU;
       const seed = Math.floor(r() * 1e6);
       // (none lies in the road or in a path: its dice are thrown all the same, so the rest are where they were)
-      if (Math.min(offWay(ROAD, x, z), offWay(ROPE_WAY, x, z)) < size * 1.25 + 1.3 || offWay(TOP_WAY, x, z) < size * 1.25 + 0.7) return;
+      if (Math.min(offWay(ROAD, x, z), offWay(ROPE_WAY, x, z), offWay(ROPE_WAY0, x, z)) < size * 1.25 + 1.3 || offWay(TOP_WAY, x, z) < size * 1.25 + 0.7) return;
       this.boulders.push([x, z, size]);
       rock.reset().translate(x, heightAt(x, z) - size * sink, z).rotateY(turn);
       rock.blob(size, { seed, jitter: 0.28, detail: size > 2 ? 1 : 0, squash, color: stoneA, colorTop: stoneB, uvScale: 0.4 });
@@ -1010,17 +1024,24 @@ export default class Overlook implements Level {
     // the pier, and a way along the foot of the cliff to the rope. And at the head of the stair, a few
     // yards of path toward the lantern.
     {
+      clearWays();
       const ways = new Builder();
+      const over = new Builder();
       const ground = (x: number, z: number) => {
         const g = this.solid.floor(x, z, heightAt(x, z) + 1.5);
         return g > -1e8 ? g : heightAt(x, z);
       };
       layWay(ways, ROAD, { half: 1.15, ground, fire: FIRE, seed: 1, fadeOut: 4 });
-      layWay(ways, ROPE_WAY, { half: 0.62, ground, fire: FIRE, seed: 2, fadeIn: 1.5, fadeOut: 1 });
       layWay(ways, TOP_WAY, { half: 0.55, ground, fire: FIRE, seed: 3, fadeOut: 3 });
-      const mesh = new Mesh(ways.build(), psxMaterial(shared, { map: this.tex.ground, vertexColors: true, twoSided: true, texFade: [70, 300] }));
-      mesh.frustumCulled = false;
-      this.root.add(mesh);
+      // (The way to the rope leaves the road, and for its first few strides lies on it. It is laid over
+      // the road and fades into it: two sheets in the one plane, as they were, flickered where they met.)
+      layWay(over, ROPE_WAY, { half: 0.62, ground, fire: FIRE, seed: 2, fadeOut: 1 });
+      // (drawn a hair nearer than they lie, and what lies on another a hair nearer again: see ways.ts)
+      for (const [b, by] of [[ways, 1.5], [over, 2.5]] as const) {
+        const mesh = new Mesh(b.build(), laid(psxMaterial(shared, { map: this.tex.ground, vertexColors: true, twoSided: true, texFade: [70, 300] }), by));
+        mesh.frustumCulled = false;
+        this.root.add(mesh);
+      }
     }
     // The road is lit from the foot of the stair: a lamp where the ways part, and on down it. (They come
     // on in the order they are made, so the first to light are these, nearest the cliff.)
@@ -1046,8 +1067,8 @@ export default class Overlook implements Level {
       addLamp(x, SEA + 4.5, z, size, lamp);
     };
     pierLamp(0.75, 2.3);
-    // and the way to the rope by two low lanterns on stakes: one half way along it, one at the rope's foot
-    for (const [x, z] of [[-8.4, -25.2], [-3.5, -19.6]] as const) {
+    // and the way to the rope by two low lanterns on stakes, each at the side of it: one half way along, one where the rope's end lies
+    for (const [x, z] of [[-8.9, -28.1], [-2.9, brinkZ(-1.5) - 16.1]] as const) {
       const y = heightAt(x, z);
       wood.reset().translate(x, y - 0.15, z).box(0.11, 1.2, 0.11, [0.6, 0.55, 0.5]);
       lantern(x, y + 1.19, z, 0.62);
@@ -1235,7 +1256,10 @@ export default class Overlook implements Level {
     const CRATE: [number, number, number, number, number, number] = [-0.42, 0.32, 0.5, 0.3, 0.4, 0.1];
     boards.reset().translate(CRATE[0], SOLE, CRATE[1]).rotateY(CRATE[5]).box(CRATE[2], CRATE[3], CRATE[4], [0.74, 0.66, 0.54], [1.0, 0.92, 0.78], 1.6);
     boards.reset().translate(CRATE[0], SOLE + CRATE[3], CRATE[1]).rotateY(CRATE[5]).box(CRATE[2] + 0.03, 0.025, CRATE[4] + 0.03, [0.6, 0.53, 0.44], [0.8, 0.72, 0.6], 1.6);
-    boards.reset().translate(0.1, SOLE, 0.62).prism(0.11, 0.14, 0.24, 7, { color: [0.6, 0.64, 0.72], colorTop: [0.85, 0.9, 1.0], capBottom: true });
+    // (The pail's bottom is a finger's breadth up inside it, as a pail's is. It was in the plane of the
+    // boards the pail stands on, and the two flickered through each other.)
+    boards.reset().translate(0.1, SOLE, 0.62).prism(0.11, 0.14, 0.24, 7, { color: [0.6, 0.64, 0.72], colorTop: [0.85, 0.9, 1.0] });
+    boards.reset().translate(0.1, SOLE + 0.022, 0.62).prism(0.108, 0.108, 0.006, 7, { color: [0.3, 0.33, 0.4], colorTop: [0.44, 0.48, 0.56], capTop: true });
     for (let i = 0; i < 3; i++) boards.reset().translate(0.24, SOLE + i * 0.05, 1.72).rotateY(i * 0.5).prism(0.25 - i * 0.04, 0.25 - i * 0.04, 0.05, 7, { color: ROPE, colorTop: ROPE_HI, capTop: true });
     for (const x of [0.66, 0.78]) {
       boards.reset().translate(x, 0.585, -1.0).rotateX(Math.PI / 2).prism(0.022, 0.022, 2.3, 5, { color: [0.8, 0.72, 0.6], colorTop: [1.0, 0.92, 0.78] });
@@ -1437,11 +1461,66 @@ export default class Overlook implements Level {
   }
 
   private buildDeep() {
+    // The whale. A long body of smooth panels, deep in the chest and tapering to a narrow stock, dark
+    // above and pale beneath (paler higher up on the throat); a small hooked fin well back; a long pale
+    // flipper either side; and a broad fluke with a notch in it. It lies along its own +Z, its middle at
+    // the origin. (It was a lump of rock eighty metres long with two triangles for a tail.)
     const b = new Builder();
-    b.blob(13, { seed: 12, jitter: 0.08, detail: 1, squash: [1, 0.5, 3.0], color: [0.5, 0.52, 0.6], colorTop: [0.95, 0.98, 1.1], uvScale: 0.05 });
-    // flukes
-    b.push().translate(0, 1, -39).tri([0, 0, 6], [-13, 1, -7], [0, 0, -1], [0, 0], [1, 0], [0.5, 1], [0.6, 0.62, 0.7]).tri([0, 0, 6], [0, 0, -1], [13, 1, -7], [0, 0], [0.5, 1], [1, 0], [0.6, 0.62, 0.7]).pop();
-    this.whale = new Mesh(b.build(), psxMaterial(this.engine.shared, { map: this.tex.rock, vertexColors: true, twoSided: true, tint: [0.34, 0.38, 0.5], texFade: [200, 600], fogScale: 0.7 }));
+    const L = WHALE.len;
+    const N = 12;
+    const dark: RGB = [0.3, 0.34, 0.43];
+    const pale: RGB = [0.88, 0.9, 0.92];
+    const ring = (st: [number, number, number]) =>
+      Array.from({ length: N + 1 }, (_, j) => {
+        // (round it from the top of the back; it is a little deeper below its middle line than above, and flat on top of the head)
+        const th = (j / N) * TAU;
+        const [w, h] = [st[1] * L, st[2] * L];
+        const y = Math.cos(th) * h * (Math.cos(th) < 0 ? 1.06 : st[0] < 0.3 ? 0.86 : 1);
+        const down = 0.5 - 0.5 * Math.cos(th);
+        const belly = st[0] < 0.4 ? smooth(0.22, 0.7, down) : smooth(0.44, 0.86, down);
+        return { p: [Math.sin(th) * w, y, (0.5 - st[0]) * L] as V3, n: [Math.sin(th) / w, Math.cos(th) / h, 0] as V3, c: mixRGB(dark, pale, belly), u: j / N };
+      });
+    const rings = WHALE_BODY.map(ring);
+    for (let i = 0; i + 1 < rings.length; i++) {
+      const [a, c] = [rings[i], rings[i + 1]];
+      const [v0, v1] = [WHALE_BODY[i][0], WHALE_BODY[i + 1][0]];
+      for (let j = 0; j < N; j++) {
+        b.tri(a[j].p, c[j].p, c[j + 1].p, [a[j].u, v0], [c[j].u, v1], [c[j + 1].u, v1], a[j].c, c[j].c, c[j + 1].c, [a[j].n, c[j].n, c[j + 1].n]);
+        b.tri(a[j].p, c[j + 1].p, a[j + 1].p, [a[j].u, v0], [c[j + 1].u, v1], [a[j + 1].u, v0], a[j].c, c[j + 1].c, a[j + 1].c, [a[j].n, c[j + 1].n, a[j + 1].n]);
+      }
+    }
+    // (closed at the jaw, and where the stock runs into the fluke)
+    const [jaw, stock] = [rings[0], rings[rings.length - 1]];
+    for (let j = 0; j < N; j++) {
+      b.tri([0, -0.04, 0.505 * L], jaw[j].p, jaw[j + 1].p, [0.5, 0], [jaw[j].u, 0], [jaw[j + 1].u, 0], jaw[j].c, jaw[j].c, jaw[j + 1].c, [[0, 0, 1], jaw[j].n, jaw[j + 1].n]);
+      b.tri([0, 0, -0.5 * L], stock[j + 1].p, stock[j].p, [0.5, 1], [stock[j + 1].u, 1], [stock[j].u, 1], dark, stock[j + 1].c, stock[j].c, [[0, 0, -1], stock[j + 1].n, stock[j].n]);
+    }
+    // the fin on its back, two thirds of the way along: small, and hooked
+    const [f0, f1] = [(0.5 - 0.63) * L, (0.5 - 0.7) * L];
+    b.tri([0, whaleBack(f0) - 0.08, f0], [0, whaleBack(f1) + 0.03 * L, f1 + 0.012 * L], [0, whaleBack(f1) - 0.08, f1], [0, 0], [1, 1], [1, 0], dark);
+    for (const side of [-1, 1]) {
+      // a flipper: long (a humpback's are a third of its length), pale, held out, back and a little down
+      const root: V3 = [side * 0.088 * L, -0.045 * L, 0.2 * L];
+      const along: V3 = [side * 0.62, -0.38, -0.69];
+      const chord: V3 = [0, 0.3, 0.95];
+      const at = (far: number, c: number): V3 => [root[0] + along[0] * far + chord[0] * c, root[1] + along[1] * far + chord[1] * c, root[2] + along[2] * far + chord[2] * c];
+      const flip: RGB = [0.8, 0.83, 0.88];
+      const parts: [number, number][] = [[-0.3, 0.75], [0.15 * L, 0.62], [0.27 * L, 0.16]];
+      for (let i = 0; i + 1 < parts.length; i++) {
+        const [[d0, c0], [d1, c1]] = [parts[i], parts[i + 1]];
+        b.quad(at(d0, c0), at(d0, -c0), at(d1, -c1), at(d1, c1), [0, 0, 1, 1], i ? flip : mixRGB(dark, flip, 0.5), i ? flip : mixRGB(dark, flip, 0.5), flip, flip);
+      }
+      // half the fluke: its leading edge sweeps out and back to the tip, and its trailing edge comes in to the notch
+      const fl = (x: number, z: number, y = 0): V3 => [side * x * L, y, -z * L];
+      const [p0, p1, p2, p3, p4] = [fl(0, 0.463), fl(0.053, 0.487), fl(0.153, 0.543, -0.2), fl(0.08, 0.54, -0.08), fl(0, 0.517)];
+      const edge: RGB = [0.42, 0.46, 0.55];
+      b.tri(p0, p1, p4, [0, 0], [1, 0], [0, 1], dark, dark, edge);
+      b.tri(p1, p3, p4, [1, 0], [1, 1], [0, 1], dark, edge, edge);
+      b.tri(p1, p2, p3, [1, 0], [1, 1], [0, 1], dark, edge, edge);
+    }
+    this.whale = new Mesh(b.build(), psxMaterial(this.engine.shared, { map: this.tex.white, vertexColors: true, twoSided: true, fogScale: 0.7 }));
+    // (it turns to its heading, and then tips about its own beam)
+    this.whale.rotation.order = 'YXZ';
     this.whale.frustumCulled = false;
     this.whale.visible = false;
     this.root.add(this.whale);
@@ -1456,47 +1535,109 @@ export default class Overlook implements Level {
       this.glows.setPos(this.starGlows[i], cam.x + d.x * 6000, cam.y + d.y * 6000, cam.z + d.z * 6000);
       this.glows.setColor(this.starGlows[i], 0.6 * k * k, 0.9 * k * k, 1.1 * k * k);
     });
-    // the visitor from the deep: a back, an arch, the flukes, and gone
+    // The visitor from the deep. It comes up only in open water: deep, and with nothing standing in the sea
+    // (land, a rock, an island, the pier, the raft) within its own length of anywhere it will be while it
+    // is up. Places are tried until one is open; if none is, it does not come up this time.
+    const w = this.whale;
     if (this.whaleT < 0) {
       this.whaleIn -= dt;
       if (this.whaleIn <= 0 && !this.timeline) {
         this.whaleIn = 80 + this.r() * 90;
-        this.whaleT = 0;
-        const az = this.focusAz - 22 + this.r() * 34;
-        const dist = 300 + this.r() * 260;
         const beside = this.whaleNext;                                  // somebody is out on the water: come up beside them
-        if (beside) this.whalePos.copy(beside);
-        else dirFrom(az, 0, this.whalePos).multiplyScalar(dist).setY(SEA);
         this.whaleNext = null;
-        const turn = rad(az) + (this.r() < 0.5 ? 1.2 : -1.2);
-        this.whale.rotation.y = beside ? this.whaleYaw : turn;
-        this.whale.visible = true;
+        let open = false;
+        for (let tries = 0; tries < (beside ? 4 : 14) && !open; tries++) {
+          let turn = this.whaleYaw;
+          // (beside them, or failing that further on the way they are going)
+          if (beside) this.whalePos.set(beside.x + Math.sin(turn) * tries * 25, SEA, beside.z + Math.cos(turn) * tries * 25);
+          else {
+            const az = this.focusAz - 22 + this.r() * 34;
+            dirFrom(az, 0, this.whalePos).multiplyScalar(300 + this.r() * 260).setY(SEA);
+            turn = rad(az) + (this.r() < 0.5 ? 1.2 : -1.2);
+          }
+          open = [0, 0.34, 0.67, 1].every((far) => this.openSea(this.whalePos.x + Math.sin(turn) * far * WHALE.run, this.whalePos.z + Math.cos(turn) * far * WHALE.run, WHALE.len));
+          w.rotation.y = turn;
+        }
+        if (!open) {
+          this.whaleIn = 15;
+          return;
+        }
+        this.whaleT = 0;
+        this.whaleBlown = this.whaleSlapped = false;
+        w.visible = true;
         const audio = this.engine.audio;
         audio.tone({ f: [audio.hz(-17), audio.hz(-22)], dur: 3.2, type: 'sine', gain: 0.1, attack: 0.9, vib: [3.5, 18], send: 1 });
         audio.tone({ f: [audio.hz(-10), audio.hz(-5)], dur: 2.2, type: 'sine', gain: 0.05, at: 2.6, attack: 0.7, vib: [4, 14], send: 1 });
       }
       return;
     }
-    const T = 9;
-    const k = (this.whaleT += dt) / T;
+    const k = (this.whaleT += dt) / WHALE.time;
     if (k >= 1) {
       this.whaleT = -1;
-      this.whale.visible = false;
+      w.visible = false;
       return;
     }
-    const rise = Math.sin(Math.min(k * 1.25, 1) * Math.PI);
-    const w = this.whale;
+    // It rolls, as a whale does: the top of its head breaks the surface and it blows; its back comes over,
+    // a long low arch that goes by from head to tail with the little fin on it; then its nose goes down,
+    // the stock comes up and the fluke stands out of the water; and it slides under. The body is one stiff
+    // piece: what is seen is the part of its back that is highest (`at`, which goes from head to tail),
+    // held so far out of the water (`up`), while the whole of it tips forward (`pitch`).
+    const L = WHALE.len;
+    const pitch = -0.04 + 0.26 * smooth(0.2, 0.6, k) + 0.75 * smooth(0.55, 0.85, k);
+    const at = lerp(0.17 * L, -0.49 * L, smooth(0.25, 0.62, k));
+    const up = k < 0.6 ? lerp(-1.6, 0.9, smooth(0, 0.1, k)) : k < 0.8 ? lerp(0.9, 3.6, (k - 0.6) / 0.2) : lerp(3.6, -7, smooth(0.8, 1, k));
     const fwd = this.tmp.set(Math.sin(w.rotation.y), 0, Math.cos(w.rotation.y));
-    w.position.copy(this.whalePos).addScaledVector(fwd, (k - 0.5) * 60);
-    w.position.y = SEA - 8.5 + rise * 12;
-    w.rotation.x = lerp(-0.5, 0.75, k);
-    // white water where it breaks the surface and where it goes back under
-    if (dt > 0 && (k < 0.28 || k > 0.72) && this.r() < dt * 26) {
+    w.position.copy(this.whalePos).addScaledVector(fwd, k * WHALE.run);
+    w.position.y = SEA + up - whaleBack(at) * Math.cos(pitch) + at * Math.sin(pitch);
+    w.rotation.x = pitch;
+    if (dt <= 0) return;
+    /** a place on its back, `z` metres forward of its middle, in the world */
+    const onBack = (z: number, out: Vector3) => {
+      const [y, f] = [whaleBack(z) * Math.cos(pitch) - z * Math.sin(pitch), whaleBack(z) * Math.sin(pitch) + z * Math.cos(pitch)];
+      return out.set(w.position.x + fwd.x * f, w.position.y + y, w.position.z + fwd.z * f);
+    };
+    const mist: RGB = [0.75 * (0.4 + dark * 0.6), 0.85 * (0.4 + dark * 0.6), 0.95];
+    const far = clamp(1.5 - w.position.distanceTo(this.engine.camera.position) / 380, 0.12, 1);
+    // the blow: a bushy plume from the top of its head, and the sound of it
+    if (k > 0.1 && k < 0.17) {
+      const hole = onBack(0.33 * L, this.tmp2);
+      if (!this.whaleBlown) {
+        this.whaleBlown = true;
+        this.engine.audio.noise({ dur: 1.3, gain: 0.2 * far, type: 'bandpass', f: [1500, 520], q: 0.7, attack: 0.07, send: 0.5 });
+      }
+      for (let i = 0; i < 3; i++) {
+        if (this.r() > dt * 22) continue;
+        const a = this.r() * TAU;
+        const out = this.r() * 1.6;
+        this.streaks.spawn({ x: hole.x, y: hole.y + 0.3, z: hole.z, vx: Math.cos(a) * out, vy: 7 + this.r() * 5, vz: Math.sin(a) * out, life: 1.4 + this.r() * 0.9, size: 1.5 + this.r() * 0.9, color: mist, fade: [0.2, 0.3, 0.4], gravity: 5 });
+      }
+    }
+    // white water where its back parts the surface, and where the fluke goes under
+    if ((k < 0.6 || k > 0.84) && this.r() < dt * 16) {
+      const break_ = onBack(k > 0.84 ? -0.5 * L : at, this.tmp2);
       const a = this.r() * TAU;
-      const rr = 8 + this.r() * 16;
-      this.streaks.spawn({ x: w.position.x + Math.cos(a) * rr, y: SEA + 0.5, z: w.position.z + Math.sin(a) * rr, vx: Math.cos(a) * 3, vy: 5 + this.r() * 6, vz: Math.sin(a) * 3, life: 1.3 + this.r(), size: 1.6, color: [0.75 * (0.4 + dark * 0.6), 0.85 * (0.4 + dark * 0.6), 0.95], fade: [0.2, 0.3, 0.4], gravity: 7 });
+      const rr = 1.5 + this.r() * 4;
+      this.streaks.spawn({ x: break_.x + Math.cos(a) * rr, y: SEA + 0.3, z: break_.z + Math.sin(a) * rr, vx: Math.cos(a) * 1.5, vy: 2 + this.r() * 3, vz: Math.sin(a) * 1.5, life: 1 + this.r() * 0.8, size: 1.1, color: mist, fade: [0.2, 0.3, 0.4], gravity: 7 });
+    }
+    // (the fluke going under: one soft slap of water)
+    if (k > 0.86 && !this.whaleSlapped) {
+      this.whaleSlapped = true;
+      this.engine.audio.noise({ dur: 0.7, gain: 0.14 * far, type: 'lowpass', f: [1100, 320], attack: 0.03, send: 0.4 });
     }
     void time;
+  }
+
+  /** Whether the sea is open round a spot: deep there, and nothing standing in it or over it (land, rock,
+   *  an island, the pier, the raft, the boardwalk) for `clear` metres in any direction. */
+  private openSea(x: number, z: number, clear: number): boolean {
+    for (let r = 0; r <= clear; r += 6) {
+      const n = r ? Math.ceil((TAU * r) / 6) : 1;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * TAU;
+        if (this.solid.surface(x + Math.sin(a) * r, z + Math.cos(a) * r, 1e9) > SEA - 5.5) return false;
+      }
+    }
+    return true;
   }
 
   private buildBirds() {
@@ -1885,12 +2026,9 @@ export default class Overlook implements Level {
     (this.beamMat.uniforms.uTint.value as Vector3).set(lerp(3.2, 3.5, this.mend), lerp(2.2, 3.1, this.mend), lerp(1.5, 2.6, this.mend));
     const spin = dt * (0.06 + a * 0.2 + beat * 0.5 + this.mend * 0.12);
     this.ring.rotation.y += spin;
-    // The tower keeps its own count. Awake, at night, every so many turns of the broken ring it closes it
-    // (the first time after a few turns, so that somebody who stays a couple of minutes sees it done).
-    if (this.awake && !this.whole && !this.timeline && dark > 0.5) {
-      this.ringTurns += spin / TAU;
-      if (this.ringTurns >= this.closeAt) this.closeRing();
-    }
+    // (The ring is closed only for somebody who has called on the tower. It used to keep a count of its
+    // own turns as well, and close it by itself every so many of them: to anybody in the valley it had
+    // gone off, with its notes and its signs, for no reason at all.)
     this.ring.updateWorldMatrix(true, false);
     for (const g of this.ringGlows) {
       const p = this.tmp.copy(g.local).applyMatrix4(this.ring.matrixWorld);

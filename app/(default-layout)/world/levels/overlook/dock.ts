@@ -3,16 +3,16 @@
 // the camp's own view cannot see (the spur the camp stands on is in the way,
 // on every shape of window), there is a raft moored off the shore with a small
 // floatplane tied alongside, its nose to the open bay. The way to it is along
-// the shore from the pier: a trodden line in the sand that leaves the road at
-// the pier's steps, with stakes with lanterns on them and a cairn here and
-// there to say it is a way; then, where the beach gives out at the point, a
-// boardwalk on piles round the foot of the cliff; then a gangway out to the
-// raft.
+// the shore from the pier: a made path that leaves the road at the pier's
+// steps, cobbled, and level across wherever the shore tips, with lanterns on
+// stakes down its seaward side and a cairn here and there; then, where the
+// beach gives out at the point, a boardwalk on piles round the foot of the
+// cliff; then a gangway out to the raft. Nothing says where it goes.
 //
 // The aeroplane itself is the engine's (engine/plane.ts): this is where it is
-// kept. Nothing here is drawn except while somebody is in the world.
+// kept.
 import { Mesh, type Object3D, type ShaderMaterial, Vector3 } from 'three';
-import { Builder } from '../../engine/builder';
+import { Builder, type V3 } from '../../engine/builder';
 import type { Engine, Interactable } from '../../engine/engine';
 import { type RGB, TAU, rng } from '../../engine/math';
 import { Plane } from '../../engine/plane';
@@ -21,7 +21,7 @@ import { psxMaterial } from '../../engine/shaders';
 import type { Solid } from '../../engine/solid';
 import type { Textures } from '../../engine/textures';
 import { SEA, brinkZ, heightAt } from './terrain';
-import { layWay, setStone } from './ways';
+import { laid, layWay, offWay, rounded, setStone } from './ways';
 
 /** What the dock needs of the level round it (explore.ts gives it its own helpers). */
 export interface DockKit {
@@ -67,12 +67,38 @@ const RAFT = SEA + 0.62;
  *  (Any further to the left and the pier's end is in the way at two hundred metres.) */
 const HEADING = -9;
 
+/** A lantern on the head of a post: an iron foot, four bars, a cap with a knob on it, and between them
+ *  the glass, which is its own light (it goes in a mesh that the hour does not light, so it is as bright
+ *  seen from behind as from in front, and its glow sits in the middle of it). `put` stands a builder on
+ *  the middle of the head of the post; `k` is its size (1 is a hand and a half across). The middle of
+ *  the glass, where its glow and its light belong, is LANTERN_MID * k above that. */
+export function lanternHead(put: (b: Builder) => Builder, iron: Builder, glass: Builder, k = 1) {
+  const bar: RGB = [0.3, 0.28, 0.3];
+  const plate: RGB = [0.34, 0.32, 0.34];
+  put(iron).box(0.24 * k, 0.03 * k, 0.24 * k, plate);
+  for (const [cx, cz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) put(iron).translate(cx * 0.085 * k, 0.03 * k, cz * 0.085 * k).box(0.026 * k, 0.25 * k, 0.026 * k, bar);
+  put(glass).translate(0, 0.03 * k, 0).rotateY(Math.PI / 4).prism(0.105 * k, 0.105 * k, 0.25 * k, 4, { color: [1.25, 0.76, 0.34], colorTop: [1.7, 1.25, 0.68] });
+  put(iron).translate(0, 0.28 * k, 0).rotateY(Math.PI / 4).prism(0.21 * k, 0.04 * k, 0.11 * k, 4, { color: plate, colorTop: [0.5, 0.47, 0.48], capBottom: true, capTop: true });
+  put(iron).translate(0, 0.39 * k, 0).box(0.036 * k, 0.045 * k, 0.036 * k, bar);
+}
+export const LANTERN_MID = 0.155;
+
+/** A flat four-cornered face, turned to face the way `out` points whichever way round its corners are given. */
+function face(b: Builder, p: [V3, V3, V3, V3], out: V3, uv: [number, number, number, number], c0: RGB, c1: RGB = c0) {
+  const [a, q, c] = p;
+  const [ux, uy, uz, vx, vy, vz] = [c[0] - q[0], c[1] - q[1], c[2] - q[2], a[0] - q[0], a[1] - q[1], a[2] - q[2]];
+  if ((uy * vz - uz * vy) * out[0] + (uz * vx - ux * vz) * out[1] + (ux * vy - uy * vx) * out[2] >= 0) b.quad(p[0], p[1], p[2], p[3], uv, c0, c0, c1, c1);
+  else b.quad(p[1], p[0], p[3], p[2], uv, c0, c0, c1, c1);
+}
+
 export class Dock {
   readonly plane: Plane;
   /** where the raft is: its middle, and half its width and length */
   readonly raft: { x: number; z: number; hw: number; hl: number };
   /** the way to it on foot, from where the path leaves the road at the pier's steps to the middle of the raft: [x, z] points (handy for checking it can be walked) */
   readonly route: [number, number][] = [];
+  /** the path along the shore, as it was drawn before it was rounded off: [x, z] points */
+  private shore: [number, number][] = [];
   private shown: Object3D[] = [];
   private sock: Mesh;
   private lines: Mesh;
@@ -85,9 +111,9 @@ export class Dock {
     const walk = new Builder();          // what can be stood on, or gets in the way (never drawn)
     const fence = new Builder();         // what gets in the way but is not stood on (never drawn)
     const metal = new Builder();
+    const glass = new Builder();         // the lit part of each lantern: drawn as bright as it is, whatever the hour
     const cloth = new Builder();
     const rock = new Builder();
-    const worn = new Builder();
     const shore = waterline(X0);
     // The land as it is drawn. Its triangles are several metres across out here, so the beach that is
     // seen is not quite the one heightAt describes: at the point the two are eight metres apart. Whatever
@@ -100,10 +126,10 @@ export class Dock {
     const sea = (x: number, z: number) => Math.min(land(x, z), SEA) - 0.6;
     /** a post that cannot be walked through */
     const post = (x: number, z: number, from: number, to: number, r = 0.09) => k.solid.circle(x, z, r, from, to);
-    /** a lantern on the head of a post: a lit body under a cap */
-    const lantern = (x: number, y: number, z: number) => {
-      metal.reset().translate(x, y, z).prism(0.1, 0.12, 0.22, 5, { color: [1.2, 0.8, 0.4], colorTop: [1.5, 1.05, 0.55], capTop: true, capBottom: true });
-      metal.reset().translate(x, y + 0.22, z).prism(0.16, 0.02, 0.09, 5, { color: IRON, capBottom: true });
+    /** a lantern on the head of a post that stands upright, and its light: `y` is the top of the post */
+    const lantern = (x: number, y: number, z: number, size: number, glow: number, near: number, light: number, gain?: number) => {
+      lanternHead((b) => b.reset().translate(x, y, z), metal, glass, size);
+      k.lamp(new Vector3(x, y + LANTERN_MID * size, z), LAMP, glow, near, light, undefined, gain);
     };
 
     /* ---- the boardwalk round the foot of the cliff, from the point to the raft ---- */
@@ -114,13 +140,25 @@ export class Dock {
     const CLEAR = 0.75;
     const HALF = 0.625;
     const guide: [number, number][] = [[66.6, -54.4], [67.6, -52], [67.2, -49.6], [68.2, -47.5], [70.4, -46], [73.2, -46.4], [76, -45], [78.8, -44.6], [81.6, -44.3], [84.2, -44.1]];
-    const out = guide.map(([gx, gz], i): { at: [number, number]; n: [number, number] } => {
+    const outward = guide.map(([gx, gz], i) => {
       const [ax, az] = guide[Math.max(0, i - 1)];
       const [bx, bz] = guide[Math.min(guide.length - 1, i + 1)];
       const l = Math.hypot(bx - ax, bz - az);
       const n: [number, number] = [(bz - az) / l, -(bx - ax) / l];
       let t = -2.5;
       while (t < 6 && land(gx + n[0] * t, gz + n[1] * t) > SEA + 0.1) t += 0.1;
+      return { n, t };
+    });
+    // (Each point goes its own distance out, and a line of points that do is a zig-zag: so none of them
+    // is left standing much nearer in than the two either side of it.)
+    for (let pass = 0; pass < 2; pass++) {
+      const was = outward.map((o) => o.t);
+      outward.forEach((o, i) => {
+        if (i && i < outward.length - 1) o.t = Math.max(was[i], (was[i - 1] + 2 * was[i] + was[i + 1]) / 4);
+      });
+    }
+    const out = guide.map(([gx, gz], i): { at: [number, number]; n: [number, number] } => {
+      const { n, t } = outward[i];
       return { at: [gx + n[0] * (t + CLEAR), gz + n[1] * (t + CLEAR)], n };
     });
     // Its head: back up the beach from the first of those, to where the sand is at the height of the
@@ -132,27 +170,75 @@ export class Dock {
       while (t < 8 && sand(t + 0.2) < WALK - 0.14) t += 0.05;
       return [at[0] - n[0] * t, at[1] - n[1] * t];
     })();
-    // (and where it comes to the square of deck that the gangway leaves from: straight in at its side)
+    // (and where it comes to the square of deck that the gangway leaves from: in at its side, and no further)
     const way: [number, number][] = [head, ...out.map((o) => o.at)];
     const squareZ = Math.max(shore - 2.95 + HALF + 0.05, Math.min(way[way.length - 1][1], shore - 1.0));
-    way.push([X0 - 1.6, squareZ]);
-    for (let i = 0; i < way.length - 1; i++) {
-      const [ax, az] = way[i];
-      const [bx, bz] = way[i + 1];
-      const len = Math.hypot(bx - ax, bz - az);
-      const yaw = Math.atan2(bx - ax, bz - az);
-      const [mx, mz] = [(ax + bx) / 2, (az + bz) / 2];
-      wood.reset().translate(mx, WALK - 0.1, mz).rotateY(yaw).box(HALF * 2, 0.1, len + 0.35, WOOD_A, WOOD_B, 0.5);
-      walk.reset().translate(mx, WALK - 0.1, mz).rotateY(yaw).box(HALF * 2, 0.1, len + 0.35);
-      k.boards.push([mx, mz, yaw, 0.75, len / 2 + 0.3, WALK - 0.6, WALK + 0.7]);
-      // a pair of piles under each joint, and a bearer across them
-      for (const side of [-0.52, 0.52]) {
-        const px = bx + Math.cos(yaw) * side;
-        const pz = bz - Math.sin(yaw) * side;
-        const foot = sea(px, pz);
-        wood.reset().translate(px, foot, pz).box(0.16, WALK - 0.1 - foot, 0.16, DARK, WOOD_A, 0.6);
+    way.push([X0 - 1.8, squareZ]);
+    // The boards are one run. It is rounded off through those points in short straight lengths, and where
+    // two lengths meet they are cut to each other on the line that halves the turn; its last cut lies
+    // along the side of the square. (It was a box to each length: at every bend the ends of two of them
+    // lay over one another in the same plane, with their corners standing out either side.)
+    const run = rounded(way, 1.7);
+    const m = run.length - 1;
+    const dir = (i: number): [number, number] => {
+      const from = Math.min(Math.max(i, 0), m - 1);
+      const [[ax, az], [bx, bz]] = [run[from], run[from + 1]];
+      const l = Math.hypot(bx - ax, bz - az) || 1;
+      return [(bx - ax) / l, (bz - az) / l];
+    };
+    /** each joint: where it is, which way is across it (toward the sea), and its two corners, seaward and landward */
+    const joints = run.map(([x, z], i): { at: [number, number]; n: [number, number]; e: [[number, number], [number, number]] } => {
+      const [ax, az] = dir(i - 1);
+      const [bx, bz] = dir(i);
+      let nx = az + bz;
+      let nz = -(ax + bx);
+      const nl = Math.hypot(nx, nz) || 1;
+      nx /= nl;
+      nz /= nl;
+      // (the sharper the turn, the longer the cut)
+      let w = HALF / Math.max(0.5, nx * bz - nz * bx);
+      let [px, pz] = [x, z];
+      if (i === 0) [px, pz] = [x - bx * 0.17, z - bz * 0.17];
+      if (i === m) {
+        w = Math.min(HALF * 2, HALF / Math.max(0.5, Math.abs(bx)));
+        [nx, nz] = [0, bx < 0 ? 1 : -1];
       }
-      wood.reset().translate(bx, WALK - 0.22, bz).rotateY(yaw).box(1.4, 0.12, 0.14, DARK, WOOD_A, 0.6);
+      return { at: [px, pz], n: [nx, nz], e: [[px + nx * w, pz + nz * w], [px - nx * w, pz - nz * w]] };
+    });
+    const at3 = (q: [number, number], y: number): V3 => [q[0], y, q[1]];
+    let far = 0;
+    for (let i = 0; i < m; i++) {
+      const [a, b] = [joints[i], joints[i + 1]];
+      const len = Math.hypot(b.at[0] - a.at[0], b.at[1] - a.at[1]);
+      const [v0, v1] = [far * 0.5, (far + len) * 0.5];
+      far += len;
+      wood.reset();
+      face(wood, [at3(a.e[1], WALK), at3(a.e[0], WALK), at3(b.e[0], WALK), at3(b.e[1], WALK)], [0, 1, 0], [0, v0, HALF, v1], WOOD_B);
+      face(wood, [at3(a.e[1], WALK - 0.1), at3(a.e[0], WALK - 0.1), at3(b.e[0], WALK - 0.1), at3(b.e[1], WALK - 0.1)], [0, -1, 0], [0, v0, HALF, v1], WOOD_A);
+      for (const side of [0, 1] as const) {
+        const outward3: V3 = side ? [-a.n[0], 0, -a.n[1]] : [a.n[0], 0, a.n[1]];
+        face(wood, [at3(a.e[side], WALK - 0.1), at3(b.e[side], WALK - 0.1), at3(b.e[side], WALK), at3(a.e[side], WALK)], outward3, [v0, 0, v1, 0.05], WOOD_A, WOOD_B);
+      }
+      // (what is stood on is its top, one length joined to the next along the cut they share)
+      walk.reset().quad(at3(a.e[1], WALK), at3(a.e[0], WALK), at3(b.e[0], WALK), at3(b.e[1], WALK));
+      k.boards.push([(a.at[0] + b.at[0]) / 2, (a.at[1] + b.at[1]) / 2, Math.atan2(b.at[0] - a.at[0], b.at[1] - a.at[1]), 0.8, len / 2 + 0.3, WALK - 0.6, WALK + 0.7]);
+      // a pair of piles under every other joint, and a bearer across them on the line of the cut
+      if (i % 2 === 0 && i + 1 < m) {
+        const j = joints[i + 1];
+        for (const side of [-0.52, 0.52]) {
+          const px = j.at[0] + j.n[0] * side;
+          const pz = j.at[1] + j.n[1] * side;
+          const foot = sea(px, pz);
+          wood.reset().translate(px, foot, pz).box(0.16, WALK - 0.1 - foot, 0.16, DARK, WOOD_A, 0.6);
+        }
+        wood.reset().translate(j.at[0], WALK - 0.22, j.at[1]).rotateY(Math.atan2(-j.n[1], j.n[0])).box(1.4, 0.12, 0.14, DARK, WOOD_A, 0.6);
+      }
+    }
+    // (the end of it that shows: the one on the beach)
+    {
+      const [dx, dz] = dir(0);
+      const e = joints[0].e;
+      face(wood.reset(), [at3(e[0], WALK - 0.1), at3(e[1], WALK - 0.1), at3(e[1], WALK), at3(e[0], WALK)], [-dx, 0, -dz], [0, 0, HALF, 0.05], WOOD_A, WOOD_B);
     }
     {
       // the sill under its head, bedded in the sand, and a lantern on a post beside it, to walk toward
@@ -163,8 +249,7 @@ export class Dock {
       const [lx, lz] = [hx - nx * 0.25 - nz * 1.0, hz - nz * 0.25 + nx * 1.0];
       const ly = land(lx, lz);
       wood.reset().translate(lx, ly - 0.3, lz).box(0.1, 2.2, 0.1, DARK, WOOD_A, 0.8);
-      lantern(lx, ly + 1.9, lz);
-      k.lamp(new Vector3(lx, ly + 2.0, lz), LAMP, 0.5, 90, 8);
+      lantern(lx, ly + 1.9, lz, 1.15, 0.5, 90, 8);
       post(lx, lz, ly - 0.3, ly + 2.2);
     }
 
@@ -196,14 +281,31 @@ export class Dock {
       const [[ax, az], [bx, bz]] = [path[i - 1], path[i]];
       return ax + (bx - ax) * Math.min(1, Math.max(0, (z - az) / (bz - az || 1)));
     };
-    // A foot's width of it is worn, no more, and not all the way: it is a way that a few people know, not a
-    // road. It gives out at each cairn, where there are stones underfoot instead, and takes up again beyond.
+    // The path is made, not only worn. Its bed is level across: where the shore tips it is built up on the
+    // low side, with a bank down to the beach; and it is cobbled the whole way, in the same stone as the
+    // path at the cabin's door. It is one piece, and it can be stood on. (It was a foot's width of worn
+    // sand that tipped with the shore, and gave out at each cairn for a few flat stones.)
     const CAIRNS = [-189, -161, -126, -94, -66];
-    [path[0][1], ...CAIRNS].forEach((from, i) => {
-      const to = i < CAIRNS.length ? CAIRNS[i] : path[path.length - 1][1];
-      const [z0, z1] = [i ? from + 1.3 : from, i < CAIRNS.length ? to - 1.3 : to];
-      const piece: [number, number][] = [[pathX(z0), z0], ...path.filter((p) => p[1] > z0 + 0.5 && p[1] < z1 - 0.5), [pathX(z1), z1]];
-      layWay(worn, piece, { half: 0.3, margin: 0.22, wear: 0.5, ground: land, fire: k.fire, seed: 7 + i, fadeIn: i ? 1.2 : 2.5, fadeOut: 1.2 });
+    const made = new Builder();
+    const bed = layWay(made, path, { half: 0.42, level: 0.62, wear: 0.85, ground: land, fire: k.fire, seed: 7, fadeIn: 2.5, fadeOut: 1.2 });
+    const bedMesh = new Mesh(made.build(), laid(psxMaterial(k.engine.shared, { map: k.tex.ground, vertexColors: true, twoSided: true, texFade: [70, 300] })));
+    this.shown.push(bedMesh);
+    // (from here on `land` is the path wherever the path is: what stands beside it stands on its banks)
+    k.solid.add(bedMesh);
+    this.shore = path;
+    const cr = rng(2203);
+    const rows = rounded(path, 0.4);
+    rows.forEach(([x, z], i) => {
+      if (i === rows.length - 1) return;
+      const [ax, az] = rows[Math.max(0, i - 1)];
+      const [bx, bz] = rows[Math.min(rows.length - 1, i + 1)];
+      const l = Math.hypot(bx - ax, bz - az) || 1;
+      // (two to a row, and each row set a little to one side of the last, so that no joint runs on)
+      for (const across of [-0.2, 0.2]) {
+        const off = across + (i % 2 ? 0.09 : -0.09) + (cr() - 0.5) * 0.07;
+        const along = (cr() - 0.5) * 0.07;
+        setStone(rock, x - ((bz - az) / l) * off + ((bx - ax) / l) * along, z + ((bx - ax) / l) * off + ((bz - az) / l) * along, 0.165 + cr() * 0.045, bed, cr);
+      }
     });
     /** A place beside the path at a given z, so far off it: on its seaward side, unless that is wet there. */
     const beside = (z: number, off: number) => (land(pathX(z) + off, z) > SEA + 0.3 ? pathX(z) + off : pathX(z) - off);
@@ -213,14 +315,17 @@ export class Dock {
       // (where they always were, but for those the path would otherwise brush past)
       const x = sx > pathX(z) + 1 && land(sx, z) > SEA + 0.3 ? sx : beside(z, 1);
       const y = land(x, z);
-      wood.reset().translate(x, y - 0.3, z).rotateZ((sx % 3 - 1) * 0.04).box(0.09, 1.75, 0.09, DARK, WOOD_A, 0.8);
-      metal.reset().translate(x, y + 1.42, z).prism(0.09, 0.11, 0.2, 5, { color: [1.2, 0.8, 0.4], colorTop: [1.5, 1.05, 0.55], capTop: true, capBottom: true });
-      metal.reset().translate(x, y + 1.62, z).prism(0.14, 0.02, 0.08, 5, { color: IRON, capBottom: true });
-      k.lamp(new Vector3(x, y + 1.5, z), LAMP, 0.42, 75, 6);
+      // (each stake leans a little, as it was driven; its lantern stands square on the head of it all the same)
+      const lean = ((sx % 3) - 1) * 0.04;
+      const stake = (b: Builder) => b.reset().translate(x, y - 0.3, z).rotateZ(lean);
+      stake(wood).box(0.09, 1.75, 0.09, DARK, WOOD_A, 0.8);
+      lanternHead((b) => stake(b).translate(0, 1.75, 0), metal, glass, 0.9);
+      const mid = 1.75 + LANTERN_MID * 0.9;
+      k.lamp(new Vector3(x - Math.sin(lean) * mid, y - 0.3 + Math.cos(lean) * mid, z), LAMP, 0.42, 75, 6);
       post(x, z, y - 0.3, y + 1.45, 0.07);
     }
-    // Between the lanterns, a cairn at the path's side every so often, and by each cairn a few flat
-    // stones trodden into the path itself: enough to say that somebody keeps this way, and comes by it.
+    // Between the lanterns, a cairn at the path's side every so often: enough to say that somebody keeps
+    // this way, and comes by it.
     const r = rng(1877);
     const stoneA: RGB = [0.74, 0.72, 0.76];
     const stoneB: RGB = [1.02, 1.0, 1.0];
@@ -235,25 +340,15 @@ export class Dock {
         up += size * 0.95;
       }
       post(cx, cz, cy, cy + 0.6, 0.2);
-      for (let i = -2; i <= 2; i++) {
-        const sz = z + i * 0.62 + (r() - 0.5) * 0.1;
-        setStone(rock, pathX(sz) + (r() - 0.5) * 0.16, sz, 0.2 + r() * 0.06, land, r);
+      // (Five flat stones lay in the path by each cairn, before it was cobbled. The dice they were thrown
+      // with are thrown still, so that every cairn after the first is the pile it was.)
+      for (let i = 0; i < 5; i++) {
+        r();
+        r();
+        r();
+        const sides = 5 + Math.floor(r() * 3);
+        for (let j = 0; j < sides + 2; j++) r();
       }
-    }
-    // a signpost where the path leaves the road
-    {
-      const sx = k.pierFoot.x + 4.2;
-      const sz = k.pierFoot.z + 2.6;
-      const sy = land(sx, sz);
-      wood.reset().translate(sx, sy - 0.2, sz).box(0.12, 2.1, 0.12, DARK, WOOD_A, 0.7);
-      wood.reset().translate(sx, sy + 1.45, sz).rotateY(1.25).translate(0.42, 0, 0).box(0.95, 0.24, 0.05, WOOD_A, WOOD_B, 1.5);
-      // (a little aeroplane cut out of tin, nailed to the board)
-      metal.reset().translate(sx, sy + 1.78, sz).rotateY(1.25).translate(0.42, 0, 0).box(0.34, 0.035, 0.03, [1.3, 1.25, 1.1]);
-      metal.reset().translate(sx, sy + 1.76, sz).rotateY(1.25).translate(0.46, 0, 0).box(0.06, 0.075, 0.26, [1.3, 1.25, 1.1]);
-      k.thing('plane-sign', 'Read the sign', new Vector3(sx, sy + 1.5, sz), 0.55, () =>
-        k.read('plane-sign', [['THE PLANE IS KEPT ROUND', 'THE POINT, UNDER THE CLIFF.', 'EAST ALONG THE SHORE:', 'FOLLOW THE LAMPS.']], new Vector3(sx, sy, sz)),
-      );
-      post(sx, sz, sy - 0.2, sy + 1.9);
     }
     this.route.push(...path, ...way.slice(1));
 
@@ -280,7 +375,8 @@ export class Dock {
       // (the stanchions are fixed to the gangway's sides, to leave the whole width of it to walk on)
       for (const t of [0, 0.5, 1]) wood.reset().translate(X0 + side, GANG - 0.3, ra + (rb - ra) * t).box(0.07, 1.2, 0.07, DARK, WOOD_A, 0.8);
       cloth.reset().translate(X0 + side, GANG + 0.82, (ra + rb) / 2).box(0.035, 0.035, ra - rb, [0.86, 0.76, 0.56], [1, 0.9, 0.7], 2);
-      fence.reset().quad([X0 + side, GANG - 0.4, ra], [X0 + side, GANG - 0.4, rb], [X0 + side, GANG + 1.4, rb], [X0 + side, GANG + 1.4, ra]);
+      // (as high as the rope and no higher: it stops a walk, not a jump)
+      fence.reset().quad([X0 + side, GANG - 0.4, ra], [X0 + side, GANG - 0.4, rb], [X0 + side, GANG + 0.9, rb], [X0 + side, GANG + 0.9, ra]);
     }
 
     /* ---- the raft: a deck of planks on oil drums, moored fore and aft ---- */
@@ -354,9 +450,8 @@ export class Dock {
 
     // a lantern on a post where the gangway comes aboard
     wood.reset().translate(X0 - 0.95, RAFT, raft.z + raft.hl - 0.3).box(0.1, 2.0, 0.1, DARK, WOOD_A, 0.8);
-    lantern(X0 - 0.95, RAFT + 2.0, raft.z + raft.hl - 0.3);
+    lantern(X0 - 0.95, RAFT + 2.0, raft.z + raft.hl - 0.3, 1.2, 0.6, 130, 11, 1.3);
     post(X0 - 0.95, raft.z + raft.hl - 0.3, RAFT, RAFT + 2.2);
-    k.lamp(new Vector3(X0 - 0.95, RAFT + 2.1, raft.z + raft.hl - 0.3), LAMP, 0.6, 130, 11, undefined, 1.3);
 
     /* ---- the plane, lying against the raft's seaward side ---- */
     // (her middle is two and a half metres off the raft's edge: near enough to step out onto it)
@@ -379,10 +474,10 @@ export class Dock {
     };
     add(wood, psxMaterial(shared, { map: k.tex.wood, vertexColors: true, texFade: [120, 380] }));
     add(metal, psxMaterial(shared, { map: k.tex.metal, vertexColors: true, texFade: [120, 380] }));
+    add(glass, psxMaterial(shared, { map: k.tex.white, lit: false, vertexColors: true }));
     add(cloth, clothMat);
-    add(rock, psxMaterial(shared, { map: k.tex.rock, vertexColors: true, texFade: [120, 380] }));
-    // (the worn line of the path, laid on the land: see ways.ts)
-    add(worn, psxMaterial(shared, { map: k.tex.ground, vertexColors: true, twoSided: true, texFade: [70, 300] }));
+    // (the cairns, and the cobbles: set in the path's bed, which is drawn a hair nearer than it lies, and these a hair nearer than that)
+    add(rock, laid(psxMaterial(shared, { map: k.tex.rock, vertexColors: true, texFade: [120, 380] }), 2.5));
     this.shown.push(this.sock, this.lines);
     for (const m of this.shown) {
       (m as Mesh).frustumCulled = false;
@@ -400,6 +495,11 @@ export class Dock {
   /** Somebody stepped into the world, or back out of it. (Everything here is there either way: nothing
    *  is put in or taken out of the picture as somebody steps into it.) */
   explore(_on: boolean) {}
+
+  /** Whether a spot is on the cobbles of the path along the shore. */
+  cobbled(x: number, z: number) {
+    return offWay(this.shore, x, z) < 0.75;
+  }
 
   /** While somebody is walking about (or flying). */
   tick(dt: number, p: Player) {

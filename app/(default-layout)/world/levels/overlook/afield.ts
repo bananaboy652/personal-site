@@ -13,9 +13,10 @@ import { type RGB, TAU, rng } from '../../engine/math';
 import { psxMaterial } from '../../engine/shaders';
 import type { Solid } from '../../engine/solid';
 import type { Textures } from '../../engine/textures';
+import { lanternHead } from './dock';
 import { CABIN, TRACK_TOP, TRACK_VALLEY, TRESTLE, cabinPoint } from './explore';
-import { PATH, ROAD, ROPE_WAY, SEA, TOP_WAY, groundAt, heightAt } from './terrain';
-import { layWay, rounded, setStone } from './ways';
+import { PATH, ROAD, ROPE_WAY, ROPE_WAY0, SEA, TOP_WAY, groundAt, heightAt } from './terrain';
+import { laid, layWay, rounded, setStone } from './ways';
 
 export interface AfieldCtx {
   engine: Engine;
@@ -95,8 +96,11 @@ export class Afield {
       cloth: psxMaterial(shared, { map: c.tex.canvas, vertexColors: true, twoSided: true }),
       stone: psxMaterial(shared, { map: c.tex.stone, vertexColors: true }),
       metal: psxMaterial(shared, { map: c.tex.metal, vertexColors: true }),
-      // (worn ground, laid on the land: see ways.ts)
-      ground: psxMaterial(shared, { map: c.tex.ground, vertexColors: true, twoSided: true, texFade: [70, 300] }),
+      // (worn ground, laid on the land, and the cobbles set in it: drawn a hair nearer than they lie, see ways.ts)
+      ground: laid(psxMaterial(shared, { map: c.tex.ground, vertexColors: true, twoSided: true, texFade: [70, 300] })),
+      cobble: laid(psxMaterial(shared, { map: c.tex.rock, vertexColors: true }), 2.5),
+      // (the lit part of a lantern, as bright as it is whatever the hour: see dock.ts)
+      glass: psxMaterial(shared, { map: c.tex.white, lit: false, vertexColors: true }),
     };
     const pe = c.pierEnd;
     const cy = heightAt(CABIN.x, CABIN.z);
@@ -173,7 +177,7 @@ export class Afield {
         const z = o.z + Math.sin(a) * d;
         const y = this.ground(x, z, o.under);
         if (y < SEA + 0.25) continue;
-        if (off(PATH, x, z) < 1.9 || off(ROAD, x, z) < 1.9 || off(ROPE_WAY, x, z) < 1.3 || off(TOP_WAY, x, z) < 1.1 || off(TRACK_TOP, x, z) < 2.4 || off(TRACK_VALLEY, x, z) < 2.4 || off(RAMP, x, z) < TRESTLE.width / 2 + 0.7) continue;
+        if (off(PATH, x, z) < 1.9 || off(ROAD, x, z) < 1.9 || off(ROPE_WAY0, x, z) < 1.3 || off(TOP_WAY, x, z) < 1.1 || off(TRACK_TOP, x, z) < 2.4 || off(TRACK_VALLEY, x, z) < 2.4 || off(RAMP, x, z) < TRESTLE.width / 2 + 0.7) continue;
         if (Math.hypot(x - c.fire[0], z - c.fire[1]) < 3.2 || c.clear.some(([cx, cz, cr]) => Math.hypot(x - cx, z - cz) < cr)) continue;
         // (not through the cabin's floor; and nothing grows or lies about inside the tower, or in its doorway)
         if (Math.hypot(x - CABIN.x, z - CABIN.z) < 5.4) continue;
@@ -210,8 +214,8 @@ export class Afield {
       const seed = Math.floor(r() * 1e6);
       const turn = r() * TAU;
       if (!p) continue;
-      // (no loose stones among the cobbles of the cabin's path)
-      if (off(DOOR_WAY, p[0], p[2]) < 0.9 + size) continue;
+      // (no loose stones among the cobbles of the cabin's path, or in the way to the rope as it runs now)
+      if (off(DOOR_WAY, p[0], p[2]) < 0.9 + size || off(ROPE_WAY, p[0], p[2]) < 0.9 + size) continue;
       pebble.reset().translate(p[0], p[1] - size * 0.35, p[2]).rotateY(turn);
       pebble.blob(size, { seed, jitter: 0.3, detail: 0, squash: [1, 0.62, 1], color: stoneA, colorTop: stoneB, uvScale: 1.1 });
     }
@@ -223,7 +227,7 @@ export class Afield {
       if (!p) continue;
       // (a boulder is a good deal wider than the spot it was thrown at: none overhangs a road or a path,
       // and none lies across the path from the cabin's door, as one did, or across the one along the shore)
-      if (Math.min(off(ROAD, p[0], p[2]), off(ROPE_WAY, p[0], p[2])) < size * 1.25 + 1.2 || Math.min(off(DOOR_WAY, p[0], p[2]), off(c.shoreWay, p[0], p[2])) < size * 1.25 + 0.9) continue;
+      if (Math.min(off(ROAD, p[0], p[2]), off(ROPE_WAY, p[0], p[2]), off(ROPE_WAY0, p[0], p[2])) < size * 1.25 + 1.2 || Math.min(off(DOOR_WAY, p[0], p[2]), off(c.shoreWay, p[0], p[2])) < size * 1.25 + 0.9) continue;
       boulder.reset().translate(p[0], p[1] - size * 0.36, p[2]).rotateY(turn);
       boulder.blob(size, { seed, jitter: 0.28, detail: 1, squash: [1, 0.66, 1], color: stoneA, colorTop: stoneB, uvScale: 0.42 });
       rocks.push([p[0], p[2], size]);
@@ -231,7 +235,7 @@ export class Afield {
     for (const { p, s, k, turn } of grass) {
       if ([...rocks, ...c.rocks].some(([bx, bz, size]) => Math.hypot(p[0] - bx, p[2] - bz) < size * 1.25 + s * 0.6)) continue;
       // (nor up between the cobbles, or in the trodden line along the shore)
-      if (off(DOOR_WAY, p[0], p[2]) < 0.85 + s * 0.5 || off(c.shoreWay, p[0], p[2]) < 0.4 + s * 0.5) continue;
+      if (off(DOOR_WAY, p[0], p[2]) < 0.85 + s * 0.5 || off(c.shoreWay, p[0], p[2]) < 0.75 + s * 0.5 || off(ROPE_WAY, p[0], p[2]) < 0.8 + s * 0.5) continue;
       tuft.reset().translate(p[0], p[1] - 0.03, p[2]).rotateY(turn);
       for (let j = 0; j < 2; j++) {
         tuft.rotateY(Math.PI / 2);
@@ -308,7 +312,7 @@ export class Afield {
       }
     });
     void floor;
-    return [...this.add(wood, this.mats.wood), ...this.add(cloth, this.mats.cloth), ...this.add(metal, this.mats.metal), ...this.add(dirt, this.mats.ground), ...this.add(cobble, this.mats.rock)];
+    return [...this.add(wood, this.mats.wood), ...this.add(cloth, this.mats.cloth), ...this.add(metal, this.mats.metal), ...this.add(dirt, this.mats.ground), ...this.add(cobble, this.mats.cobble)];
   }
 
   /** Where the pier meets the shore: crab pots, a coil of rope, an upturned dinghy, mooring posts. */
@@ -463,7 +467,9 @@ export class Afield {
     // (old tyres along the edge a float lies against)
     for (const dz of [1.5, 4.5, 7.5]) at(metal, -6.76, SEA + 0.28, dz).rotateZ(-Math.PI / 2).prism(0.3, 0.3, 0.18, 8, { color: [0.16, 0.16, 0.18], colorTop: [0.24, 0.24, 0.27], capTop: true, capBottom: true });
     at(wood, -1.9, SEA + 0.62, 2.2).box(0.1, 1.8, 0.1, DARK, WOOD_A, 0.8);
-    at(metal, -1.9, SEA + 2.42, 2.2).prism(0.1, 0.12, 0.22, 5, { color: [1.2, 0.8, 0.4], colorTop: [1.5, 1.05, 0.55], capTop: true, capBottom: true });
-    return [...this.add(wood, this.mats.wood), ...this.add(stage, this.mats.wood, true), ...this.add(metal, this.mats.metal), ...this.add(cloth, this.mats.cloth)];
+    // (its lantern: a cage and a cap, with the lit glass in the middle of them)
+    const glass = new Builder();
+    lanternHead((b) => at(b, -1.9, SEA + 2.42, 2.2), metal, glass);
+    return [...this.add(wood, this.mats.wood), ...this.add(stage, this.mats.wood, true), ...this.add(metal, this.mats.metal), ...this.add(cloth, this.mats.cloth), ...this.add(glass, this.mats.glass)];
   }
 }

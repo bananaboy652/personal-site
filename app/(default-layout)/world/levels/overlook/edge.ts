@@ -7,19 +7,19 @@
 // rest.
 //
 // In the notch, a stake in the grass at the lip and a rope from it down the
-// face to the foot of the cliff: the way back up. From the foot of it the
-// visitor goes up hand over hand, seeing their own hands on the rope (the
-// colours of whatever they are wearing), a good deal quicker than anybody
-// could. It does not go the other way: from the top, the rope has the same to
-// say as the boards.
+// face to the foot of the cliff: a way up, and a way down. Nothing is pressed
+// to use it. Whoever walks into it where the rock is too steep to walk has
+// hold of it, and sees their own hands on it (the colours of whatever they
+// are wearing). Forward goes up it, hand over hand, a good deal quicker than
+// anybody could; back goes down; with neither they hang where they are; and
+// a jump lets go. At either end of the climb they are on their feet again.
 //
-// None of it is there in the camp's own framed view (see explore.ts): it is
-// shown when somebody steps in, and hidden again when they step back.
+// All of it is there in the camp's own framed view too.
 import { Group, Mesh, Quaternion, type ShaderMaterial, Vector3 } from 'three';
 import { Builder, type V3 } from '../../engine/builder';
 import type { Engine, Interactable } from '../../engine/engine';
 import type { Hud, RGBA } from '../../engine/hud';
-import { type RGB, clamp, hex, lerp, smooth } from '../../engine/math';
+import { type RGB, clamp, hex, lerp, rad, smooth } from '../../engine/math';
 import type { Player } from '../../engine/player';
 import { psxMaterial } from '../../engine/shaders';
 import type { Solid } from '../../engine/solid';
@@ -46,9 +46,12 @@ const HEMP_DARK: RGB = [0.74, 0.62, 0.43];
 /** The rope: where along the notch it hangs (x), how far back from the lip its stake is driven, and
  *  how far out from the lip (measured level) its end lies, at the foot of the cliff. */
 const ROPE = { x: -1.5, back: 0.8, foot: 14.7 };
-/** Going up it: metres a second (nobody climbs like this; nobody wants to watch somebody who does not),
- *  how far each hand hauls, and how far above the chest a hand takes hold. */
-const CLIMB = { speed: 4.2, haul: 1.12, reach: 1.0 };
+/** On it: metres a second up and down (nobody climbs like this; nobody wants to watch somebody who does
+ *  not), how far each hand hauls, how far above the chest a hand takes hold, and how near the rope a
+ *  body has to come for it to be taken hold of. */
+const CLIMB = { up: 4.2, down: 5.6, haul: 1.12, reach: 1.0, near: 0.6 };
+/** how steep the land has to be (see Edge.line) for the rope to be a climb there, and to be worth taking hold of */
+const STEEP = { climb: 0.25, hold: 0.6 };
 
 /** The boards: how far along the flank they are (z), how wide, how far back onto the grass they come
  *  and how far out over the drop they go. */
@@ -77,23 +80,26 @@ export class Edge {
   private told: 'no' | 'warned' | 'falling' = 'no';
   private t = 0;
   private off = 0;
-  /** said by hand (somebody tried to climb down a rope): seconds it has left */
-  private aside = 0;
-  /** things to use: the foot of the rope, and the stake at the top of it */
+  /** things to use: there are none (the rope is taken hold of by walking into it) */
   readonly interactables: Interactable[] = [];
   /** The rope's line, from its foot to the stake: points on the rock (or the turf) under it, how far
    *  along it each is, and which way is off the rock there. */
   private line: { at: Vector3; off: Vector3; s: number; steep: number }[] = [];
-  /** how far along it the lip is, and where whoever comes up it is left standing */
-  private lip = 0;
-  private landing = new Vector3();
+  /** The stretch of it that is a climb, in metres along it: from where the slope at its foot stops being
+   *  one to walk up, to where the land at the top can be walked again. */
+  private low = 0;
+  private high = 0;
   /** the climber's two arms (left, right): hung from the hand, which is where each is put */
   private arms: Group[] = [];
   private sleeve!: ShaderMaterial;
   private paw!: ShaderMaterial;
-  /** going up: how far along the rope the chest is, the stage of it, and time in that stage */
-  private climb: { s: number; stage: 'take' | 'haul' | 'over'; t: number; from: Vector3; hand: number; grabbed: number } | null = null;
-  private foot!: Interactable;
+  /** On it: how far along the rope the hands have brought them (the chest goes by this in surges), how
+   *  long they have had hold, where their eye was when they took it, which pull was last heard, and,
+   *  once they have let go, how long they have been falling (-1 until then). */
+  private climb: { u: number; t: number; from: Vector3; grabbed: number; drop: number } | null = null;
+  /** Somebody who has come off it is not taken hold of again at once: not until they have come away from
+   *  it, or have let go of the forward key ('held' until then) and, on their feet, asked to go up afresh. */
+  private shy: '' | 'held' | 'ready' = '';
   private tmp = new Vector3();
   private tmp2 = new Vector3();
   private tmp3 = new Vector3();
@@ -205,9 +211,13 @@ export class Edge {
       if (i > 0) s += at.distanceTo(raw[i - 1]);
       return { at, off: new Vector3(0, tz / tl, -ty / tl), s, steep: smooth(0.75, 1.5, Math.abs(ty) / Math.max(1e-3, Math.abs(tz))) };
     });
-    // the lip: where the turf stops and the face begins
-    this.lip = this.line.find((p) => p.at.z >= b + 0.1)?.s ?? s;
-    this.landing.set(x + 0.55, ground(b + 1.5), b + 1.5);
+    // the climb: all of it between the first and the last place where the land is too steep to walk
+    // (below the lip: the last of it, where it goes up to the head of the stake, is nobody's climb)
+    const first = this.line.findIndex((p) => p.steep >= STEEP.climb);
+    let last = this.line.length - 1;
+    while (last > 0 && (this.line[last].at.z > b || this.line[last].steep < STEEP.climb)) last--;
+    this.low = this.line[Math.max(0, first)].s;
+    this.high = this.line[last].s;
     // the rope itself, a hand's breadth clear of what it lies on, with a knot every so often and one at its end
     const pts = this.line.map((p) => p.at.clone().addScaledVector(p.off, 0.05));
     for (let i = 0; i < pts.length - 1; i++) {
@@ -222,19 +232,6 @@ export class Edge {
     }
     wood.reset();
 
-    const e = this.c.engine;
-    // the foot of it: wherever on its lowest stretch the visitor is nearest (see tick)
-    this.foot = {
-      id: 'rope', label: 'Climb the rope', center: this.line[4].at.clone().add(new Vector3(0, 0.9, 0)), radius: 0.6, reach: 3.4, walkOnly: true, marker: false,
-      hidden: () => e.carried || e.player.y > this.line[0].at.y + 9,
-      onClick: () => this.take(),
-    };
-    // the stake: it does not go down
-    this.interactables.push(this.foot, {
-      id: 'stake', label: 'Climb down the rope', center: new Vector3(x, sg + 0.35, sz - 0.15), radius: 0.5, reach: 3, walkOnly: true, marker: false,
-      hidden: () => e.carried,
-      onClick: () => this.say(),
-    });
   }
 
   /** The climber's arms: a sleeve and what comes out of the end of it. Each hangs from its hand. */
@@ -280,25 +277,59 @@ export class Edge {
     return lerp(a.steep, b.steep, k);
   }
 
-  /** Take hold of the rope and start up it. */
+  /** How far along the rope the nearest part of it is that somebody could take hold of, if any of it is
+   *  within `near` of them (from the knee to the top of the head): -1 if none is. */
+  private within(p: Player, near: number): number {
+    let best = near;
+    let at = -1;
+    for (const q of this.line) {
+      if (q.s < this.low || q.s > this.high || q.steep < STEEP.hold) continue;
+      const dy = q.at.y - clamp(q.at.y, p.y + 0.2, p.y + 1.7);
+      const d = Math.hypot(q.at.x - p.x, dy, q.at.z - p.z);
+      if (d < best) {
+        best = d;
+        at = q.s;
+      }
+    }
+    return at;
+  }
+
+  /** The rope taking a weight: a dry creak, two narrow bands of noise that slide a little. (Nothing with
+   *  a pitch to it, and nothing low.) */
+  private strain(gain = 1, pan = 0) {
+    const a = this.c.engine.audio;
+    const f = 760 + Math.random() * 260;
+    a.noise({ dur: 0.16, gain: 0.05 * gain, type: 'bandpass', f: [f, f * 1.2], q: 14, attack: 0.03, pan });
+    a.noise({ dur: 0.1, gain: 0.03 * gain, type: 'bandpass', f: [f * 2.3, f * 2.05], q: 10, attack: 0.02, pan, at: 0.05 });
+  }
+
+  /** Take hold of the rope: nobody asked to, they walked (or fell) into it. */
   private take() {
     const e = this.c.engine;
     const p = e.player;
     if (this.climb) return;
-    // start from the part of it they are standing by
-    let s = 0;
+    // they are taken hold of with their eye as nearly where it is as the rope allows
+    const from = new Vector3(p.x, p.y + p.eye, p.z);
+    let u = this.low;
     let best = 1e9;
     for (const q of this.line) {
-      const d = Math.hypot(q.at.x - p.x, q.at.y - p.y, q.at.z - p.z);
+      if (q.s < this.low || q.s > this.high) continue;
+      this.eyeAt(q.s, this.tmp);
+      const d = this.tmp.distanceTo(from);
       if (d < best) {
         best = d;
-        s = q.s;
+        u = q.s;
       }
     }
-    s = Math.min(s, this.lip - 3);
-    const from = new Vector3(p.x, p.y + p.eye, p.z);
+    // (The engine forgets the keys of whoever it takes hold of. Somebody walking up into the rope with
+    // forward held means to go on up it, and somebody backing over the edge onto it means to go on down:
+    // those are given back. Somebody who walked onto it from above, facing out over the valley, has
+    // forward held too, and does not mean up: they hang until they ask.)
+    const f = e.controls.f;
+    const facing = -Math.cos(rad(p.yaw)) > 0.3;
     if (!e.hold((dt, pl) => this.haul(dt, pl))) return;
-    this.climb = { s, stage: 'take', t: 0, from, hand: 0, grabbed: -1 };
+    if (f < 0 || (f > 0 && facing)) e.controls.f = f;
+    this.climb = { u, t: 0, from, grabbed: Math.floor(u / CLIMB.haul), drop: -1 };
     // the arms are in whatever the visitor is wearing
     const palette = new Map(e.people.you.look.palette ?? []);
     const cloth = hex(palette.get('hoodie') ?? '#d9772b');
@@ -307,7 +338,7 @@ export class Edge {
     (this.sleeve.uniforms.uTint.value as Vector3).set(cloth[0], cloth[1], cloth[2]).multiplyScalar(1.4);
     (this.paw.uniforms.uTint.value as Vector3).set(skin[0], skin[1], skin[2]).multiplyScalar(1.4);
     e.audio.noise({ dur: 0.09, gain: 0.08, type: 'bandpass', f: [1300, 700], q: 1 });
-    e.audio.tone({ f: [130, 96], dur: 0.2, type: 'sawtooth', gain: 0.045, lp: 600, vib: [9, 14] });
+    this.strain(1.2);
   }
 
   /** Where the climber's eye is with their chest `s` metres along the rope: off the rock on the face,
@@ -328,94 +359,96 @@ export class Edge {
     return (Math.atan2(out.y, out.z) * 180) / Math.PI;
   }
 
-  /** Every frame while the rope has hold of somebody. False when they are up, and it lets go. */
+  /** Let go of whoever is on it, and leave them be for a moment (see `shy`). */
+  private release() {
+    for (const arm of this.arms) arm.visible = false;
+    this.climb = null;
+    this.shy = 'held';
+  }
+
+  /** Every frame while the rope has hold of somebody: forward takes them up it, back down it, and with
+   *  neither they hang where they are. False when it lets go of them: at either end of the climb, where
+   *  they are on their feet again, or because they jumped. */
   private haul(dt: number, p: Player): boolean {
     const c = this.climb;
     const e = this.c.engine;
     const a = e.audio;
+    const keys = e.controls;
     if (!c) return false;
-    c.t += dt;
     const eye = this.tmp;
+    p.bob = 0;
+    if (c.drop >= 0) {
+      // Let go of: they fall, a little out from the rock. They are still ours for as long as the key is
+      // down (and no longer than a quarter of a second), so that letting go is not also taken for a jump.
+      c.drop += dt;
+      p.vy -= 29 * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      p.lean += (0 - p.lean) * Math.min(1, dt * 8);
+      if (keys.jump && c.drop < 0.25) return true;
+      this.release();
+      return false;
+    }
+    c.t += dt;
+    Object.assign(p, { vx: 0, vy: 0, vz: 0, onGround: false });
+    if (keys.jump) {
+      c.drop = 0;
+      p.vz = -1.3;
+      for (const arm of this.arms) arm.visible = false;
+      a.noise({ dur: 0.07, gain: 0.07, type: 'bandpass', f: [900, 1500], q: 1 });
+      return true;
+    }
     const turn = (to: number, by: number) => {
       let d = (to - p.yaw) % 360;
       if (d > 180) d -= 360;
       if (d < -180) d += 360;
       p.yaw += d * Math.min(1, by);
     };
-    p.bob = 0;
-    Object.assign(p, { vx: 0, vy: 0, vz: 0, onGround: false });
-
-    if (c.stage === 'take') {
+    // (not before they have hold of it)
+    const f = c.t > 0.2 ? clamp(keys.f, -1, 1) : 0;
+    c.u += f * (f > 0 ? CLIMB.up : CLIMB.down) * dt;
+    // Past either end of the climb the land can be walked: they are stood on it, and it lets go.
+    if ((c.u <= this.low && f < 0) || (c.u >= this.high && f > 0)) {
+      this.eyeAt(clamp(c.u, this.low, this.high), eye);
+      const g = this.c.solid.floor(eye.x, eye.z, eye.y);
+      Object.assign(p, { x: eye.x, y: g > eye.y - 2.4 ? g : eye.y - p.eye, z: eye.z, lean: 0, onGround: g > eye.y - 2.4 });
+      footfall(a, f > 0 ? 'grass' : 'rock', 1, 0.1);
+      this.release();
+      return false;
+    }
+    c.u = clamp(c.u, this.low, this.high);
+    // hand over hand: the chest goes up (or down) in surges, one to each hand, quickest in the middle of
+    // the pull and slowest as the hands change
+    const n = Math.floor(c.u / CLIMB.haul);
+    const k = c.u / CLIMB.haul - n;
+    const s = CLIMB.haul * (n + k - (0.5 * Math.sin(k * Math.PI * 2)) / (Math.PI * 2));
+    const steep = this.eyeAt(s, eye);
+    this.facing = clamp(this.upAt(s, this.up) - lerp(6, 30, steep), 6, 62);
+    if (c.t < 0.32) {
       // up to the rope, turning to face the rock and to look up the way it goes
-      const k = smooth(0, 1, c.t / 0.42);
-      const steep = this.eyeAt(c.s, eye);
-      eye.lerpVectors(c.from, eye, k);
+      eye.lerpVectors(c.from, eye, smooth(0, 1, c.t / 0.32));
       turn(180, dt * 9);
-      this.facing = clamp(this.upAt(c.s, this.up) - lerp(6, 30, steep), 6, 62);
       p.pitch += (this.facing - p.pitch) * Math.min(1, dt * 7);
-      if (c.t >= 0.42) {
-        c.stage = 'haul';
-        c.t = 0;
-      }
-    } else if (c.stage === 'haul') {
-      // hand over hand: the chest goes up in surges, one to each hand
-      const beat = CLIMB.haul / CLIMB.speed;
-      const n = Math.floor(c.t / beat);
-      const f = c.t / beat - n;
-      // (each surge is quickest in the middle of the pull and slowest as the hands change)
-      const s = c.s + CLIMB.haul * (n + f - (0.5 * Math.sin(f * Math.PI * 2)) / (Math.PI * 2));
-      const steep = this.eyeAt(s, eye);
-      // They look up the rope, a little into the rock, where their hands are: the view is brought back
-      // to that gently, so that it can be turned away from, and comes round again.
-      this.facing = clamp(this.upAt(s, this.up) - lerp(6, 30, steep), 6, 62);
-      p.pitch += (this.facing - p.pitch) * Math.min(1, dt * 2.6);
+    } else if (f) {
+      // Going up they look up the rope, a little into the rock, where their hands are; going either way
+      // they are turned back toward it. Gently: it can be turned away from, and comes round again. (Hung
+      // still, the view is their own.)
+      if (f > 0) p.pitch += (this.facing - p.pitch) * Math.min(1, dt * 2.6);
       turn(180, dt * 2);
-      // the head goes over toward the hand that is pulling, and nods at the top of each pull
-      const side = (n + c.hand) % 2 ? 1 : -1;
-      p.lean += (side * 2.4 * steep - p.lean) * Math.min(1, dt * 9);
-      eye.y -= 0.035 * steep * Math.sin(f * Math.PI) + (1 - steep) * 0.03 * Math.sin(f * Math.PI * 2);
-      this.hands(s, n + c.hand, f, steep, eye);
-      if (n !== c.grabbed) {
-        c.grabbed = n;
-        if (steep > 0.4) {
-          // a hand taking hold; and every so often the rope taking the weight
-          a.noise({ dur: 0.05, gain: 0.07, type: 'bandpass', f: 800 + Math.random() * 500, q: 1.1, pan: side * 0.3 });
-          a.tone({ f: [150, 110], dur: 0.05, gain: 0.03, pan: side * 0.3 });
-          if (n % 3 === 1) a.tone({ f: [118, 92], dur: 0.22, type: 'sawtooth', gain: 0.035, lp: 520, vib: [11, 12] });
-        } else footfall(a, 'rock', 0.8, side * 0.16);
-      }
-      if (s >= this.lip - 0.7) {
-        c.stage = 'over';
-        c.t = 0;
-        c.from.copy(eye);
-        footfall(a, 'grass', 1, -0.15);
-      }
-    } else {
-      // over the lip: both hands on the turf, a heave, and onto the feet
-      const k = c.t / 0.85;
-      const up = smooth(0, 0.7, k);
-      const on = smooth(0.35, 1, k);
-      const L = this.landing;
-      eye.set(lerp(c.from.x, L.x, on), lerp(c.from.y, L.y + p.eye, up), lerp(c.from.z, L.z, on));
-      p.lean += (0 - p.lean) * Math.min(1, dt * 8);
-      p.pitch += (-6 - p.pitch) * Math.min(1, dt * 4);
-      this.facing += (-6 - this.facing) * Math.min(1, dt * 4);
-      const lip = this.tmp2;
-      this.along(this.lip + 0.25, lip);
-      for (let i = 0; i < 2; i++) {
-        const arm = this.arms[i];
-        // (they are let go of as the knees come up onto the turf)
-        arm.visible = k < 0.38;
-        arm.position.set(lip.x + (i ? -0.26 : 0.26), lip.y + 0.07, lip.z);
-        this.hang(arm, eye, i ? 1 : -1);
-      }
-      if (k >= 0.5 && k - dt / 0.85 < 0.5) footfall(a, 'grass', 1, 0.15);
-      if (k >= 1) {
-        for (const arm of this.arms) arm.visible = false;
-        Object.assign(p, { x: L.x, y: L.y, z: L.z, lean: 0, onGround: true });
-        this.climb = null;
-        return false;
-      }
+    }
+    // the head goes over toward the hand that is pulling, and nods at the top of each pull
+    const side = n % 2 ? 1 : -1;
+    p.lean += (side * 2.4 * steep - p.lean) * Math.min(1, dt * 9);
+    eye.y -= 0.035 * steep * Math.sin(k * Math.PI) + (1 - steep) * 0.03 * Math.sin(k * Math.PI * 2);
+    this.hands(s, n, k, steep, eye);
+    if (n !== c.grabbed) {
+      c.grabbed = n;
+      if (steep > 0.4) {
+        // a hand taking hold; and every so often the rope taking the weight
+        a.noise({ dur: 0.05, gain: 0.07, type: 'bandpass', f: 800 + Math.random() * 500, q: 1.1, pan: side * 0.3 });
+        a.tone({ f: [150, 110], dur: 0.05, gain: 0.03, pan: side * 0.3 });
+        if (n % 3 === 1) this.strain(1, side * 0.2);
+      } else footfall(a, 'rock', 0.8, side * 0.16);
     }
     Object.assign(p, { x: eye.x, y: eye.y - p.eye, z: eye.z });
     return true;
@@ -469,40 +502,25 @@ export class Edge {
     return [dx * Math.cos(a.turn) - dz * Math.sin(a.turn), -(dx * Math.sin(a.turn) + dz * Math.cos(a.turn))];
   }
 
-  /** Say it by hand: the warning, and the rest after a pause, for a few seconds. */
-  say() {
-    if (this.told !== 'no') return;
-    this.aside = 3.6;
-    this.blip();
-  }
-
   /** While somebody is walking about. */
   tick(dt: number, p: Player) {
-    const audio = this.c.engine.audio;
-    // the rope can be taken hold of anywhere along its lowest stretch: the prompt is wherever on it they are nearest
-    if (!this.climb) {
-      let best = 1e9;
-      for (const q of this.line) {
-        if (q.s > 9) break;
-        const d = Math.hypot(q.at.x - p.x, q.at.y + 0.9 - (p.y + 1.2), q.at.z - p.z);
-        if (d < best) {
-          best = d;
-          (this.foot.center as Vector3).set(q.at.x, q.at.y + 0.9, q.at.z);
-        }
+    const e = this.c.engine;
+    // The rope: whoever comes within reach of it, where it is a climb, has hold of it. (On foot, or in
+    // the air: it can be caught on the way down.)
+    if (!this.climb && !e.carried) {
+      if (this.shy) {
+        if (this.within(p, 0.95) < 0) this.shy = '';
+        else if (this.shy === 'held' && e.controls.f <= 0) this.shy = 'ready';
+        else if (this.shy === 'ready' && e.controls.f > 0 && p.onGround) this.shy = '';
       }
+      if (!this.shy && !p.swimming && !p.flying && this.within(p, CLIMB.near) >= 0) this.take();
     }
     const [lx, s] = this.where(p);
     const over = Math.abs(lx) < BOARD.wide / 2 + 0.1 && s > -BOARD.back - 0.1 && s < BOARD.out + 0.1;
     const onBoards = over && p.onGround && Math.abs(p.y - this.at.y) < 0.3;
-    if (this.aside > 0) {
-      const before = this.aside;
-      this.aside -= dt;
-      if (before > 2.7 && this.aside <= 2.7) this.thud();
-    }
     if (this.told === 'no') {
       if (onBoards) {
         this.told = 'warned';
-        this.aside = 0;
         this.off = 0;
         this.blip();
       }
@@ -524,7 +542,6 @@ export class Edge {
       // the ground: it is gone at once
       if (p.onGround || p.swimming) this.told = 'no';
     }
-    void audio;
   }
 
   private blip() {
@@ -543,9 +560,8 @@ export class Edge {
   hud(hud: Hud) {
     const e = this.c.engine;
     if (!e.exploring || e.inScope) return;
-    const byHand = this.told === 'no' && this.aside > 0;
-    if (this.told === 'no' && !byHand) return;
-    const rest = byHand ? (this.aside <= 2.7 ? 2.7 - this.aside : -1) : this.told === 'falling' ? this.t - BEAT : -1;
+    if (this.told === 'no') return;
+    const rest = this.told === 'falling' ? this.t - BEAT : -1;
     // (the frame's loud type: see Hud.shout. The rest of it lands a size bigger still, and settles.)
     hud.shout(SAID, rest >= 0 ? { words: REST, color: RED, kick: rest < 0.07 } : undefined);
   }
@@ -553,7 +569,7 @@ export class Edge {
   /** Somebody stepped in, or back out. (The boards and the rope are there either way: the page's view has them too.) */
   explore(_on: boolean) {
     this.told = 'no';
-    this.aside = 0;
+    this.shy = '';
     this.climb = null;
     for (const arm of this.arms) arm.visible = false;
   }

@@ -22,19 +22,19 @@ import { G, runeRows } from '../../engine/font';
 import type { FlameBatch, GlowBatch, Particles } from '../../engine/fx';
 import { EMBER as HUD_EMBER, type Hud, INK, MUTED } from '../../engine/hud';
 import type { Gate } from '../../engine/kit';
-import { type RGB, TAU, clamp, lerp, rad, smooth } from '../../engine/math';
+import { type RGB, TAU, clamp, lerp, rad, rng, smooth } from '../../engine/math';
 import type { Player, Vehicle } from '../../engine/player';
 import { psxMaterial } from '../../engine/shaders';
 import type { Solid } from '../../engine/solid';
 import { type Textures, makeTexture } from '../../engine/textures';
 import { Warp } from '../../engine/warp';
 import { WORLDS, nextWorld } from '../../engine/worlds';
-import { Dock } from './dock';
+import { Dock, LANTERN_MID, lanternHead } from './dock';
 import { Edge } from './edge';
 import { Keep } from './keep';
 import { MOODS, MOOD_ORDER, type Mood } from './moods';
 import { ROAD, SEA, TOP_WAY, brinkZ, heightAt } from './terrain';
-import { layPatch, layWay } from './ways';
+import { laid, layPatch, layWay } from './ways';
 
 /** The cabin by the shore. Its shell is built with the valley's other
  *  woodwork (from the camp it is the dark hut with a light on that it always
@@ -297,6 +297,12 @@ const ROUND = (() => {
 /** How far round the gate's way a place is from here, in a word or two. */
 const wayRound = (id: string) => ['here', 'through the gate', 'through it twice'][Math.max(0, ROUND.findIndex((w) => w.id === id))] ?? 'further on';
 
+/** The swing: how far below its beam the seat hangs and how far below it the rider's eye is (metres); how
+ *  hard it is pulled back to rest (gravity over length: radians a second, a second); how far round it
+ *  can go (a bit over level); how far it sways with somebody sat on it doing nothing; and how many times
+ *  the speed a swing had it throws whoever lets go at the top of one. */
+const SWING = { seat: 2.66, eye: 1.86, pull: 3.7, top: 1.85, easy: 0.12, fling: 4 };
+
 export class Explore {
   readonly interactables: Interactable[] = [];
   /** 1 while the lantern at the head of the stair is lit */
@@ -324,7 +330,6 @@ export class Explore {
   private fish = 6;
   private deep = 30;
   private inGate = false;
-  private told = false;
   private owlNear = false;
   private stoveFlame = 0;
   private stoveHeat = 0;
@@ -354,6 +359,10 @@ export class Explore {
   private swingA = 0;
   private swingV = 0;
   private seated = false;
+  /** its angle a frame ago, how long somebody has been sat on it, and whether they have been told the keys */
+  private swingWas = 0;
+  private sat = 0;
+  private swung = false;
   private swingDir = 0;
   private creak = 2;
   private lapping = 3;
@@ -397,19 +406,25 @@ export class Explore {
     const iron = new Builder();          // and its stove
     const tent = new Builder();        // what is in the tent: the one thing here that the camp's own view could see, so it is only there on foot
     const runes = new Builder();
+    const glass = new Builder();         // the lit part of a lantern: drawn as bright as it is, whatever the hour (dock.ts)
+    const tuft = new Builder();          // grass, where a little more of it is wanted
+    const loose = new Builder();         // small things that lie on worn ground: flat stones, stones kicked to its edge, flowers
+    const planks = new Builder();        // boards that lie in a path
     const ground = (x: number, z: number) => c.solid.floor(x, z, 1e9);
 
     const rails = new Builder();         // what keeps somebody on the stair: collided with, never drawn, and never stood on
     this.warp = new Warp({ engine: c.engine, glows: c.glows, spray: c.spray, gate: c.gate, arch: c.arch, hail: () => c.hail(), rand: c.rand });
     const trodden = new Builder();       // bare ground, where feet have worn it: laid on the land and textured as it is (ways.ts)
-    this.buildStair(wood, walk, rails);
+    const over = new Builder();          // the same, where it is laid over other worn ground
+    this.buildStair(wood, walk, rails, planks);
     this.buildTent(tent);
     this.buildSeat(tent);
     this.buildCabin(wood, walk, inside, soft, iron, ground);
     this.buildSwing(wood, ground);
-    this.buildShore(wood, walk, rails, stone, metal, runes, ground, trodden);
+    this.buildShore(wood, walk, rails, stone, metal, runes, ground, trodden, over, tuft, loose);
     this.buildHeadland(wood, stone, metal, ground);
-    this.buildTowerFoot(wood, walk, metal, cloth, runes);
+    this.buildTowerFoot(wood, walk, metal, cloth, runes, glass);
+    this.buildFlies();
     this.dock = new Dock({
       engine: c.engine,
       root: c.root,
@@ -450,7 +465,13 @@ export class Explore {
       return mesh;
     };
     add(wood, psxMaterial(shared, { map: c.tex.wood, vertexColors: true }));
-    add(trodden, psxMaterial(shared, { map: c.tex.ground, vertexColors: true, twoSided: true, texFade: [70, 300] }));
+    // (what lies on the land is drawn a hair nearer than it lies, and what lies on that a hair nearer again: ways.ts)
+    add(trodden, laid(psxMaterial(shared, { map: c.tex.ground, vertexColors: true, twoSided: true, texFade: [70, 300] })));
+    add(over, laid(psxMaterial(shared, { map: c.tex.ground, vertexColors: true, twoSided: true, texFade: [70, 300] }), 2.5));
+    add(planks, laid(psxMaterial(shared, { map: c.tex.wood, vertexColors: true }), 2.5));
+    add(loose, laid(psxMaterial(shared, { map: c.tex.stone, vertexColors: true, texFade: [120, 400] }), 3.5));
+    add(tuft, psxMaterial(shared, { map: c.tex.tuft, vertexColors: true, cut: true, twoSided: true, wind: [0.07, 2.2, 1], windUv: true }));
+    add(glass, psxMaterial(shared, { map: c.tex.white, lit: false, vertexColors: true }));
     add(stone, psxMaterial(shared, { map: c.tex.stone, vertexColors: true, texFade: [120, 400] }), true);
     add(cloth, psxMaterial(shared, { map: c.tex.canvas, vertexColors: true, twoSided: true }));
     // (What is solid of the metalwork is all of it but the tower's door, which opens. The door is added
@@ -487,10 +508,12 @@ export class Explore {
   /* ---- building ---- */
 
   /** A wooden stair down the cliff face to the valley floor, from the shoulder
-   *  a few steps west of the lantern post. It hangs just off the rock; fireflies
-   *  show the way to it. There is a rail down both sides of every flight and
-   *  round every landing, and nobody goes over one by walking or by jumping. */
-  private buildStair(wood: Builder, walk: Builder, rails: Builder) {
+   *  a few steps west of the lantern post. It hangs just off the rock. There is
+   *  a rail down both sides of every flight and round every landing: nobody
+   *  walks off it by accident, and anybody who wants to jumps over. What is
+   *  walked on is a ramp to each flight, never drawn (the treads are only
+   *  drawn): a head goes down it level, and not like a hammer. */
+  private buildStair(wood: Builder, walk: Builder, rails: Builder, planks: Builder) {
     const RISE = 0.24;
     const RUN = 0.32;
     const N = 15;
@@ -511,11 +534,11 @@ export class Explore {
       }
       return (lo + hi) / 2;
     };
-    /** Boards to stand on: one rectangle, from x to x and from z to z, with its top at y. */
-    const slab = (xa: number, xb: number, za: number, zb: number, y: number, h = 0.09) => {
+    /** Boards: one rectangle, from x to x and from z to z, with its top at y. A landing is stood on; a tread is only seen. */
+    const slab = (xa: number, xb: number, za: number, zb: number, y: number, h = 0.09, stood = true) => {
       const [cx, cz, w, d] = [(xa + xb) / 2, (za + zb) / 2, Math.abs(xb - xa), Math.abs(zb - za)];
       wood.reset().translate(cx, y - h, cz).box(w, h, d, WOOD_A, WOOD_B, 0.7);
-      walk.reset().translate(cx, y - h, cz).box(w, h, d);
+      if (stood) walk.reset().translate(cx, y - h, cz).box(w, h, d);
       this.boards.push([cx, cz, 0, w / 2 + 0.1, d / 2 + 0.1, y - 0.5, y + 0.6]);
     };
     const post = (x: number, y: number, z: number) => {
@@ -523,8 +546,8 @@ export class Explore {
       if (y - g > 0.2) wood.reset().translate(x, g, z).box(0.13, y - g, 0.13, DARK, WOOD_A, 0.7);
     };
     /** A rail from one place on the boards to another: a bar at the hand and one at the knee, an upright
-     *  every stride or so, and (never drawn) something solid that stands a good deal taller than the rail
-     *  looks, so that a jump does not clear it. */
+     *  every stride or so, and (never drawn) something solid from under the boards to the top of the top
+     *  bar and no higher: it is walked into, and it is jumped over. */
     const rail = (ax: number, ay: number, az: number, bx: number, by: number, bz: number) => {
       const flat = Math.hypot(bx - ax, bz - az);
       if (flat < 0.15) return;
@@ -535,7 +558,7 @@ export class Explore {
         const u = k / ups;
         wood.reset().translate(lerp(ax, bx, u), lerp(ay, by, u) - 0.1, lerp(az, bz, u)).box(0.07, 1.08, 0.07, WOOD_A, WOOD_B, 0.7);
       }
-      rails.reset().quad([ax, ay - 0.3, az], [bx, by - 0.3, bz], [bx, by + 2.2, bz], [ax, ay + 2.2, az]);
+      rails.reset().quad([ax, ay - 0.3, az], [bx, by - 0.3, bz], [bx, by + 1.0, bz], [ax, ay + 1.0, az]);
     };
     /** A lantern standing on the corner of a landing, at the height of the rail: a short post, a cage, a
      *  cap, and a small flame in it. Lit only while somebody is walking about. */
@@ -589,13 +612,6 @@ export class Explore {
     rail(hx0, y0, hz0, hx1, y0, hz0);
     rail(hx0, y0, first.z + HALF, hx0, y0, hz1);
     lantern(hx1 - Math.sign(hx1 - hx0) * 0.12, y0, hz0 + 0.12, 70);
-    // fireflies keep to the way from the lantern to the boards (only for somebody on foot)
-    const mid = (hx0 + hx1) / 2;
-    const way: [number, number][] = [[-8, -8.2], [-9.6, -8.3], [-11.1, -9.1], [-12.2, -10.2], [-12.9, -11.6], [mid, hz1 + 0.8], [mid, hz1 - 0.9]];
-    way.forEach(([fx, fz], i) => {
-      const at = new Vector3(fx, Math.max(heightAt(fx, fz), y0) + 0.75 + (i % 3) * 0.22, fz);
-      this.flies.push({ glow: this.c.glows.add(fx, -1e4, fz, 0.24, [0, 0, 0]), at, ph: i * 1.9 });
-    });
     // and from the boards up onto the field, a few planks set in the slope as steps, each on the ground where it is
     TOP_WAY.slice(0, 3).forEach(([ax, az], i, all) => {
       const [bx, bz] = all[Math.min(i + 1, all.length - 1)];
@@ -603,7 +619,7 @@ export class Explore {
       for (const [px, pz] of i ? [[qx, qz], [ax, az]] : [[ax, az]]) {
         const turn = Math.atan2(bx - ax, bz - az) + ((i * 7) % 3 - 1) * 0.07;
         const g = this.c.solid.floor(px, pz, heightAt(px, pz) + 0.8);
-        wood.reset().translate(px, g - 0.03, pz).rotateY(turn).box(1.05, 0.08, 0.3, WOOD_A, WOOD_B, 1.2);
+        planks.reset().translate(px, g - 0.03, pz).rotateY(turn).box(1.05, 0.08, 0.3, WOOD_A, WOOD_B, 1.2);
         this.boards.push([px, pz, turn, 0.6, 0.22, g - 0.4, g + 0.5]);
       }
     });
@@ -613,8 +629,13 @@ export class Explore {
       const { x, y, dir, z, n, x1, y1 } = f;
       for (let i = 1; i <= n; i++) {
         const tx = x + dir * (i - 0.5) * RUN;
-        slab(tx - (RUN + 0.05) / 2, tx + (RUN + 0.05) / 2, z - HALF, z + HALF, y - i * RISE, 0.07);
+        slab(tx - (RUN + 0.05) / 2, tx + (RUN + 0.05) / 2, z - HALF, z + HALF, y - i * RISE, 0.07, false);
       }
+      // What is walked on: one flat ramp over the noses of the treads, from the edge of the landing above
+      // to the landing below. (The last flight's runs on down into the ground, so that there is no step
+      // at the foot of the stair either.)
+      const on = flights[k + 1] ? 0 : 3;
+      if (n > 0) walk.reset().quad([x, y, z - HALF], [x, y, z + HALF], [x1 + dir * on * RUN, y1 - on * RISE, z + HALF], [x1 + dir * on * RUN, y1 - on * RISE, z - HALF]);
       this.stairPath.push(new Vector3(x - dir * 0.4, y, z), new Vector3(x1 + dir * 0.5, y1, z));
       // two beams under the treads, and a rail down each side
       const len = Math.hypot(x1 - x, y1 - y);
@@ -649,6 +670,30 @@ export class Explore {
     this.thing('sign', 'Read the sign', new Vector3(sx, sy + 1.4, sz), 0.5, () =>
       this.read('sign', [['UP: THE CAMP.', 'ALONG THE CLIFF: A ROPE,', 'FOR THOSE IN A HURRY.'], ['ON: THE CABIN, THE PIER,', 'AND WHATEVER IS OUT THERE.']], new Vector3(sx, sy, sz)),
     );
+  }
+
+  /** Fireflies, where fireflies would be: over the long grass between the pines at the top, in the
+   *  meadow under the cliff either side of the road, about the cabin, and along the water's edge. They
+   *  lead nowhere, and nothing is said about them. */
+  private buildFlies() {
+    const spots: [number, number, number][] = [
+      // the top: the grass between the pines, west of the lantern
+      [-9.4, -4.9, 0.9], [-12.6, -6.4, 0.6], [-15.9, -8.4, 1.1], [-18.7, -4.6, 0.8], [-14.8, -2.2, 1.3], [-22.4, -8.2, 0.7], [-11.2, -8.1, 0.5],
+      // the meadow at the foot of the cliff
+      [-21.5, -40.5, 0.7], [-9.5, -41.8, 1.0], [-25.4, -57.5, 0.6], [-13.2, -68.4, 0.9], [-24, -79, 1.2], [-9.6, -96.2, 0.7], [1.8, -122, 0.8], [8.8, -146.5, 0.6],
+      // about the cabin: by the net, the wood pile, the swing
+      [-9.3, -179.6, 0.8], [-1.2, -187.4, 0.6], [-10.4, -187.9, 1.0], [0.6, -177.6, 1.2],
+    ];
+    // the water's edge: a couple of strides up the beach from wherever the sea begins
+    for (const [x, up] of [[-38, 0.5], [-24, 0.8], [-13, 0.6], [1, 0.9], [20, 0.5], [29, 0.7]]) {
+      let z = -186;
+      while (heightAt(x, z) > SEA + 0.4 && z > -240) z -= 0.5;
+      spots.push([x + 0.4, z + 1.6, up]);
+    }
+    spots.forEach(([x, z, up], i) => {
+      const at = new Vector3(x, heightAt(x, z) + up, z);
+      this.flies.push({ glow: this.c.glows.add(x, -1e4, z, 0.24, [0, 0, 0]), at, ph: i * 1.9 });
+    });
   }
 
   /** Inside the tent: a bedroll, a mug, and the notebook. (The camp's own
@@ -932,12 +977,23 @@ export class Explore {
     at(wood).translate(w / 2 + 0.02, floor, door[0]).rotateY(1.25).translate(0, 0, 0.6).box(0.07, 2.2, 1.2, WOOD_A, WOOD_B, 0.9);
     const out = cab(w / 2 + 0.7, 0, mid);
     const g = ground(out.x, out.z) - hy;
+    // (What is walked on is a ramp, never drawn: from the sill, over the nose of each step, and on down
+    // into the ground. The steps are only drawn.)
+    const noses: [number, number][] = [[w / 2 - 0.3, floor], [w / 2 + 0.025, floor]];
     for (let i = 0; i < 2; i++) {
       const top = floor - 0.28 * (i + 1);
       if (top < g + 0.08) break;
       const base = Math.min(g - 0.5, top - 0.2);
       at(wood).translate(w / 2 + 0.3 + i * 0.5, base, mid).box(0.55, top - base, 1.5, DARK, WOOD_A, 0.9);
-      at(walk).translate(w / 2 + 0.3 + i * 0.5, base, mid).box(0.55, top - base, 1.5);
+      noses.push([w / 2 + 0.575 + i * 0.5, top]);
+    }
+    if (noses.length > 2) {
+      const [lx, ly] = noses[noses.length - 1];
+      noses.push([lx + 1.0, ly - 0.56]);
+      for (let i = 0; i + 1 < noses.length; i++) {
+        const [[ax, ay], [bx, by]] = [noses[i], noses[i + 1]];
+        at(walk).quad([ax, ay, mid - 0.75], [ax, ay, mid + 0.75], [bx, by, mid + 0.75], [bx, by, mid - 0.75]);
+      }
     }
     this.boards.push([x, z, yaw, w / 2, d / 2, hy + floor - 0.3, hy + floor + 1]);
     const stepsAt = cab(w / 2 + 0.65, 0, mid);
@@ -1029,7 +1085,7 @@ export class Explore {
 
   /** The shore: steps up onto the pier and what is left at the end of it, a bottle, a wrecked rowboat,
    *  and three standing stones, one for each of the three places the gate goes round. */
-  private buildShore(wood: Builder, walk: Builder, rails: Builder, stone: Builder, metal: Builder, runes: Builder, ground: (x: number, z: number) => number, trodden: Builder) {
+  private buildShore(wood: Builder, walk: Builder, rails: Builder, stone: Builder, metal: Builder, runes: Builder, ground: (x: number, z: number) => number, trodden: Builder, over: Builder, tuft: Builder, loose: Builder) {
     const c = this.c;
     const pe = c.pierEnd;
     const head = Math.atan2(pe.dx, pe.dz);
@@ -1063,13 +1119,22 @@ export class Explore {
     while (treads < 8 && clears(treads + 1)) treads++;
     for (let i = 1; i <= treads; i++) {
       at(wood, -(i - 0.5) * RUN, 0, DECK - i * RISE - 0.07).box(HALF * 2, 0.07, RUN + 0.05, WOOD_A, WOOD_B, 0.7);
-      at(walk, -(i - 0.5) * RUN, 0, DECK - i * RISE - 0.07).box(HALF * 2, 0.07, RUN + 0.05);
     }
     // the stone: its top a step below the last tread, or just proud of the sand at its highest corner if that is higher
     const foot = -treads * RUN;
     const DEEP = 0.75;
     const slab = Math.max(DECK - (treads + 1) * RISE, ...[-1.7, 1.7].flatMap((east) => [foot, foot - DEEP].map((along) => sand(along, east) + 0.03)));
     at(stone, foot - DEEP / 2 + 0.03, 0, slab - 0.6).box(3.5, 0.6, DEEP + 0.06, [0.52, 0.5, 0.52], [0.8, 0.78, 0.78], 0.45);
+    // What is walked on is a ramp, never drawn: from the pier's own edge, over the noses of the treads,
+    // down to the top of the stone. (The treads are only drawn: stood on one by one, they shook the head.)
+    {
+      const reach = foot - ((DECK - treads * RISE - slab) * RUN) / RISE;
+      const corner = (along: number, east: number, y: number): V3 => {
+        const [x, z] = on(along, east);
+        return [x, y, z];
+      };
+      walk.reset().quad(corner(0.02, -HALF, DECK), corner(0.02, HALF, DECK), corner(reach, HALF, slab), corner(reach, -HALF, slab));
+    }
     this.boards.push([...on(foot / 2, 0), head, HALF + 0.1, -foot / 2 + 0.1, slab - 0.2, DECK + 0.6]);
     for (const east of [-1, 1]) {
       // a string under the ends of the treads, from the pier's own edge down onto the stone
@@ -1083,8 +1148,9 @@ export class Explore {
       at(wood, foot - 0.34, east * 1.6, slab - 0.02).box(0.11, 1.0, 0.11, DARK, WOOD_A, 0.7);
       strut(wood, [nx, slab + 0.93, nz], [qx, DECK + 0.62, qz], 0.07, 0.07, WOOD_A, WOOD_B);
       strut(wood, [nx, slab + 0.5, nz], [qx, DECK + 0.2, qz], 0.05, 0.05, DARK, WOOD_A);
-      // (and nobody walks in under the rail, or through the side of the flight: solid from the sand up, though not drawn)
-      rails.reset().quad([nx, slab - 0.8, nz], [qx, slab - 0.8, qz], [qx, DECK + 1.5, qz], [nx, slab + 1.5, nz]);
+      // (and nobody walks in under the rail, or through the side of the flight: solid from the sand up to
+      // the top of the rail, though not drawn. It can be jumped over.)
+      rails.reset().quad([nx, slab - 0.8, nz], [qx, slab - 0.8, qz], [qx, DECK + 0.68, qz], [nx, slab + 0.99, nz]);
       // Nor in under the boards beside it, where the beach is still near enough to them that whoever
       // did would be standing up through them. (Further out the pier's own edge is in the way.)
       const [ux, uz] = on(-0.2, east * 1.8);
@@ -1112,7 +1178,10 @@ export class Explore {
       for (const b of [wood, walk]) at(b, LEN - 1.75, 1.36, DECK).rotateY(0.12).box(0.34, 0.27, 0.56, [0.42, 0.5, 0.46], [0.6, 0.7, 0.64], 1.6);
       at(wood, LEN - 1.75, 1.36, DECK + 0.27).rotateY(0.12).box(0.37, 0.03, 0.59, [0.36, 0.42, 0.4], [0.5, 0.58, 0.54], 1.6);
       at(metal, LEN - 0.5, 0.82, DECK).prism(0.13, 0.17, 0.3, 7, { color: [0.6, 0.62, 0.7], colorTop: [0.95, 0.97, 1.05], uRepeat: 2 });
-      at(metal, LEN - 0.5, 0.82, DECK + 0.02).prism(0.125, 0.125, 0.01, 7, { color: [0.2, 0.22, 0.26], capTop: true });
+      // (A bucket has an inside: the same tin seen from within, from its rim down to a floor with a little
+      // water standing on it. It is the outside turned about, so its corners are the outside's corners.)
+      at(metal, LEN - 0.5, 0.82, DECK + 0.03).scale(1, 1, -1).prism(0.124, 0.17, 0.27, 7, { color: [0.36, 0.38, 0.44], colorTop: [0.82, 0.84, 0.92], uRepeat: 2 });
+      at(metal, LEN - 0.5, 0.82, DECK + 0.02).prism(0.126, 0.126, 0.01, 7, { color: [0.2, 0.25, 0.32], capTop: true });
     }
 
     // a bottle at the waterline
@@ -1163,16 +1232,65 @@ export class Explore {
       this.thing(`stone${i}`, () => this.warp.label(w), pos, 0.75, use, 4.2).hidden = () => c.engine.carried;
     });
     // The ground the stones stand round is trodden bare, with a few flat stones set in it; and from it a
-    // faint way, grown over for whole stretches, goes off past the hut to the road.
-    layPatch(trodden, sx, sz - 0.5, 2.5, { ground, fire: [c.fire.x, c.fire.z], seed: 5 });
+    // faint way, grown over for whole stretches, goes off past the hut to the road. All of it lies on the
+    // land itself. (It was laid on whatever was highest at each place, and where the way passes under the
+    // cabin's eaves that was the roof: a sheet of ground stood up the wall, from the path to the eaves.)
+    const land = (x: number, z: number) => {
+      const g = c.solid.floor(x, z, heightAt(x, z) + 1.5);
+      return g > -1e8 ? g : heightAt(x, z);
+    };
+    const fire: [number, number] = [c.fire.x, c.fire.z];
+    const [mx, mz] = [sx, sz - 0.5];
+    layPatch(trodden, mx, mz, 2.5, { ground: land, fire, seed: 5 });
     for (let k = 0; k < 6; k++) {
       const a = k * 1.05 + 0.4;
       const r = 1.15 + 0.5 * ((k * 3) % 2);
-      const [fx, fz] = [sx + Math.sin(a) * r, sz - 0.5 - Math.cos(a) * r];
-      stone.reset().translate(fx, ground(fx, fz) - 0.06, fz).rotateY(k * 1.7).scale(1, 0.24, 0.8).prism(0.42, 0.36, 0.5, 5 + (k % 2), { color: [0.56, 0.54, 0.6], colorTop: [0.86, 0.84, 0.9], capTop: true, uRepeat: 1 });
+      const [fx, fz] = [mx + Math.sin(a) * r, mz - Math.cos(a) * r];
+      loose.reset().translate(fx, land(fx, fz) - 0.04, fz).rotateY(k * 1.7).scale(1, 0.24, 0.8).prism(0.42, 0.36, 0.5, 5 + (k % 2), { color: [0.56, 0.54, 0.6], colorTop: [0.86, 0.84, 0.9], capTop: true, uRepeat: 1 });
     }
+    // (The way is laid over the road at one end and over the worn ground at the other, and ends in each:
+    // its edges fade into whatever it lies on, so there is no line where one becomes the other.)
     const road = ROAD[ROAD.length - 2];
-    layWay(trodden, [[road[0] - 1.2, road[1] + 8.5], [3.2, -178.4], [-8.5, -178.6], [-19.5, -181.2], [sx + 1.4, sz + 2.2]], { half: 0.45, ground, fire: [c.fire.x, c.fire.z], seed: 6, fadeIn: 3, fadeOut: 1.2, wear: 0.62, patchy: true });
+    layWay(over, [[road[0] - 1.2, road[1] + 8.5], [3.2, -178.4], [-8.5, -178.6], [-19.5, -181.2], [mx + 0.9, mz + 1.5]], { half: 0.45, ground: land, fire, seed: 6, fadeIn: 1.2, wear: 0.62, patchy: true });
+    // A little more to look at where the stones stand. Before the middle one, where feet stop and turn,
+    // the ground is worn again. Small stones lie kicked out to the rim of the bare ground, and three
+    // larger ones have always been there. Tufts of grass come in over its edge, a few of them in flower.
+    const dr = rng(4143);
+    const clear = (x: number, z: number, by: number) => this.stones.every((st) => Math.hypot(x - st.pos.x, z - st.pos.z) > by);
+    layPatch(over, mx - 0.25, mz - 1.75, 0.8, { ground: land, fire, seed: 12 });
+    for (let i = 0; i < 12; i++) {
+      const a = dr() * TAU;
+      const r = 2.5 * (0.95 + dr() * 0.35);
+      const size = i < 3 ? 0.2 + dr() * 0.1 : 0.07 + dr() * 0.08;
+      const [turn, seed] = [dr() * TAU, Math.floor(dr() * 1e6)];
+      const [px, pz] = [mx + Math.sin(a) * r, mz - Math.cos(a) * r];
+      if (!clear(px, pz, 0.95)) continue;
+      loose.reset().translate(px, land(px, pz) + size * 0.12, pz).rotateY(turn);
+      loose.blob(size, { seed, jitter: 0.25, detail: 0, squash: [1, 0.6, 1], color: [0.62, 0.6, 0.66], colorTop: [0.95, 0.93, 1], uvScale: 1.1 });
+    }
+    const PETALS: RGB[] = [[1.5, 0.85, 1.15], [1.5, 1.5, 1.4], [1.6, 1.35, 0.5]];
+    for (let i = 0; i < 16; i++) {
+      const a = dr() * TAU;
+      const r = 2.5 * (i < 6 ? 0.78 + dr() * 0.2 : 1.0 + dr() * 0.5);
+      const size = 0.2 + dr() * 0.2;
+      const k = 0.5 + dr() * 0.35;
+      const turn = dr() * TAU;
+      const petal = dr() < 0.34 ? PETALS[i % 3] : null;
+      const [px, pz] = [mx + Math.sin(a) * r, mz - Math.cos(a) * r];
+      if (!clear(px, pz, 0.85)) continue;
+      tuft.reset().translate(px, land(px, pz) - 0.03, pz).rotateY(turn);
+      for (let j = 0; j < 2; j++) {
+        tuft.rotateY(Math.PI / 2);
+        tuft.quad([-size, 0, 0], [size, 0, 0], [size, size * 1.3, 0], [-size, size * 1.3, 0], [0, 0, 1, 1], [k, k, k * 0.9]);
+      }
+      if (!petal) continue;
+      // (in flower: three heads standing up out of it, each on its stalk)
+      for (let f = 0; f < 3; f++) {
+        const [fx, fz, tall] = [px + (dr() - 0.5) * size, pz + (dr() - 0.5) * size, size * (0.95 + dr() * 0.5)];
+        loose.reset().translate(fx, land(fx, fz), fz).box(0.014, tall, 0.014, [0.3, 0.42, 0.26]);
+        loose.reset().translate(fx, land(fx, fz) + tall, fz).rotateY(dr() * TAU).prism(0.012, 0.03, 0.03, 5, { color: [petal[0] * 0.7, petal[1] * 0.7, petal[2] * 0.7], colorTop: petal, capTop: true });
+      }
+    }
   }
 
   /** The far headland: a cairn somebody built, their lantern, and a telescope
@@ -1214,7 +1332,7 @@ export class Explore {
 
   /** At the tower's foot: a jetty with somebody else's boat tied to it, and the
    *  door (which is keep.ts's business). */
-  private buildTowerFoot(wood: Builder, walk: Builder, metal: Builder, cloth: Builder, runes: Builder) {
+  private buildTowerFoot(wood: Builder, walk: Builder, metal: Builder, cloth: Builder, runes: Builder, glass: Builder) {
     const c = this.c;
     const [tx, tz] = [c.tower.x, c.tower.z];
     // the face of the shaft that looks most nearly toward the camp
@@ -1245,7 +1363,7 @@ export class Explore {
     const jz = tz + nz * (r + 6);
     this.quay = { x: jx, z: jz };
     // (a lantern on the stage beside it, where a floatplane can come alongside: the stage itself is afield.ts's)
-    this.lamp(new Vector3(jx + nx * 2.2 - nz * 1.9, SEA + 2.55, jz + nz * 2.2 + nx * 1.9), [1.2, 0.72, 0.34], 0.6, 300, 9);
+    this.lamp(new Vector3(jx + nx * 2.2 - nz * 1.9, SEA + 2.42 + LANTERN_MID, jz + nz * 2.2 + nx * 1.9), [1.2, 0.72, 0.34], 0.6, 300, 9);
     wood.reset().translate(jx, SEA + 0.9, jz).rotateY(yaw).box(2.4, 0.25, 16, WOOD_A, WOOD_B, 0.4);
     walk.reset().translate(jx, SEA + 0.9, jz).rotateY(yaw).box(2.4, 0.25, 16);
     this.boards.push([jx, jz, yaw, 1.3, 8.1, SEA + 0.6, SEA + 2.5]);
@@ -1256,7 +1374,9 @@ export class Explore {
     const ex = jx + nx * 7.6;
     const ez = jz + nz * 7.6;
     wood.reset().translate(ex - nz * 0.9, SEA + 1.1, ez + nx * 0.9).box(0.16, 2.6, 0.16, DARK, WOOD_A, 0.5);
-    this.lamp(new Vector3(ex - nz * 0.9, SEA + 3.8, ez + nx * 0.9), [1.2, 0.72, 0.34], 1.2, 420, 12);
+    // (the lamp itself, on the head of the post: there was a glow here and nothing for it to be the glow of)
+    lanternHead((b) => b.reset().translate(ex - nz * 0.9, SEA + 3.7, ez + nx * 0.9).rotateY(yaw), metal, glass, 1.4);
+    this.lamp(new Vector3(ex - nz * 0.9, SEA + 3.7 + LANTERN_MID * 1.4, ez + nx * 0.9), [1.2, 0.72, 0.34], 1.2, 420, 12);
     const kx = jx + nx * 3 + nz * 2.6;
     const kz = jz + nz * 3 - nx * 2.6;
     wood.reset().translate(kx, SEA - 0.2, kz).rotateY(yaw + 0.15).scale(1, 1, 2.5).prism(0.6, 0.95, 0.65, 6, { color: [0.5, 0.42, 0.4], colorTop: [0.8, 0.7, 0.62], uRepeat: 3, capTop: true, capBottom: true });
@@ -1312,13 +1432,13 @@ export class Explore {
       const corner = (at: number, side: number, lift = 0): V3 => [tx + dx * at + dz * side, deckY(at) + lift, tz + dz * at - dx * side];
       walk.reset().quad(corner(s0, -W / 2), corner(s0, W / 2), corner(s1, W / 2), corner(s1, -W / 2));
       for (const side of [-1.5, 1.5]) mid(wood, -0.62).translate(side, 0, 0).box(0.28, 0.34, slope + 0.06, DARK, WOOD_A, 0.5);
-      // a rail either side: two bars on posts (and something solid, taller than it looks, to keep a truck on)
+      // a rail either side: two bars on posts (and something solid, as tall as the rail, to keep a truck on)
       for (const side of [-1, 1]) {
         const rx = side * (W / 2 - 0.12);
         for (const h of [0.5, 0.98]) mid(wood, h).translate(rx, 0, 0).box(0.09, 0.1, slope + 0.06, WOOD_A, WOOD_B, 0.6);
         at(wood, s0, -0.05).translate(rx, 0, 0).box(0.14, 1.17, 0.14, DARK, WOOD_A, 0.6);
         // (the same goes for what keeps a truck on: one upright sheet along each side, with no ends to it)
-        walk.reset().quad(corner(s0, rx, 0.05), corner(s1, rx, 0.05), corner(s1, rx, 1.5), corner(s0, rx, 1.5));
+        walk.reset().quad(corner(s0, rx, 0.05), corner(s1, rx, 0.05), corner(s1, rx, 1.12), corner(s0, rx, 1.12));
       }
     }
     // the trestles that carry it: a pair of legs under each joint, a beam across their heads, and braces
@@ -1359,7 +1479,10 @@ export class Explore {
     wood.reset().translate(sign.x, sign.y - 0.2, sign.z).box(0.12, 1.9, 0.12, DARK, WOOD_A, 0.7);
     wood.reset().translate(sign.x, sign.y + 1.1, sign.z).rotateY(head + 0.2).box(1.3, 0.5, 0.05, WOOD_A, WOOD_B, 1.2);
 
-    // wheel tracks, worn into the grass: two ruts along a line, laid on whatever the ground is there
+    // Wheel tracks, worn into the grass: two ruts along a line, laid on whatever the ground is there. (For
+    // much of their length that is the road, itself laid a hand's breadth over the land: so they lie a
+    // hand's breadth over that, and are drawn nearer than anything else that is laid. They were a
+    // finger's breadth above the road, and flickered through it.)
     const rut: RGB = [0.5, 0.42, 0.34];
     const lay = (line: [number, number][]) => {
       // (walk the line in short steps, so the ruts follow the ground)
@@ -1381,7 +1504,7 @@ export class Explore {
           const edge = (o: number): V3 => {
             const ex = x + rx * o;
             const ez = z + rz * o;
-            return [ex, ground(ex, ez) + 0.05, ez];
+            return [ex, ground(ex, ez) + 0.085, ez];
           };
           const cur: [V3, V3] = [edge(off - 0.24), edge(off + 0.24)];
           if (prev) ruts.quad(prev[1], prev[0], cur[0], cur[1], [0, i * 0.4, 0.3, i * 0.4 + 0.4], rut);
@@ -1393,7 +1516,7 @@ export class Explore {
     lay(TRACK_VALLEY);
 
     const shared = c.engine.shared;
-    const meshes = [new Mesh(wood.build(), psxMaterial(shared, { map: c.tex.wood, vertexColors: true, texFade: [140, 420] })), new Mesh(ruts.build(), psxMaterial(shared, { map: c.tex.ground, vertexColors: true, twoSided: true, texFade: [60, 200] }))];
+    const meshes = [new Mesh(wood.build(), psxMaterial(shared, { map: c.tex.wood, vertexColors: true, texFade: [140, 420] })), new Mesh(ruts.build(), laid(psxMaterial(shared, { map: c.tex.ground, vertexColors: true, twoSided: true, texFade: [60, 200] }), 3.5))];
     for (const m of meshes) {
       m.frustumCulled = false;
       c.root.add(m);
@@ -1538,14 +1661,90 @@ export class Explore {
     col.needsUpdate = true;
   }
 
+  /** The swing's ropes on its beam: a soft dry creak, two narrow bands of noise that slide a little.
+   *  (Nothing with a pitch to it, nothing low, and nothing that buzzes.) `k` is how hard it is worked. */
+  private creakSwing(k: number, up = true) {
+    const a = this.c.engine.audio;
+    const f = (up ? 880 : 740) + Math.random() * 200;
+    a.noise({ dur: 0.24, gain: 0.1 * k, type: 'bandpass', f: [f, f * (up ? 1.16 : 0.88)], q: 9, attack: 0.06, send: 0.15 });
+    a.noise({ dur: 0.15, gain: 0.05 * k, type: 'bandpass', f: [f * 2.35, f * 2.2], q: 8, attack: 0.03, at: 0.07 });
+  }
+
+  /** Sit on the swing. It has hold of whoever is on it, as the rope has of a climber (see ride). */
   private sit() {
     const e = this.c.engine;
-    if (this.seated) return;
+    if (this.seated || !e.hold((dt, p) => this.ride(dt, p))) return;
     this.seated = true;
-    this.swingV = 0.9;
-    e.audio.tone({ f: [300, 240], dur: 0.12, type: 'triangle', gain: 0.11, lp: 900 });
-    e.audio.tone({ f: [360, 300], dur: 0.3, type: 'sawtooth', gain: 0.05, lp: 1300, vib: [8, 26], at: 0.08 });
-    e.hud.toast(e.touch ? 'Forward to swing. Jump to get off' : 'W to swing higher. Space to get off', 4.5);
+    this.sat = 0;
+    this.swingWas = this.swingA;
+    // (sitting down on a swing sets it going a little)
+    this.swingV += 0.45;
+    // the seat taking a weight, and the ropes drawing tight
+    e.audio.noise({ dur: 0.08, gain: 0.07, type: 'bandpass', f: [560, 400], q: 1.6 });
+    this.creakSwing(1);
+    if (!this.swung) e.hud.toast(e.touch ? 'Forward and back to swing. Jump to let go' : 'W and S to swing. Space to let go', 4.5);
+    this.swung = true;
+  }
+
+  /** Every frame while somebody is on the swing. They go where its seat goes and tip as its ropes tip;
+   *  the air goes by, and the ropes creak at the top of each swing. A jump lets go. Let go at the top of a
+   *  forward swing, it throws them out toward the bay with all the speed that swing had at the bottom of
+   *  it, several times over. Anywhere else they only come off it, as fast as it was going. */
+  private ride(dt: number, p: Player): boolean {
+    if (!this.seated) return false;
+    const e = this.c.engine;
+    const a = e.audio;
+    const sy = Math.sin(this.swingYaw);
+    const cy = Math.cos(this.swingYaw);
+    const A = this.swingA;
+    const w = this.swingV;
+    this.sat += dt;
+    const lz = -SWING.eye * Math.sin(A);
+    Object.assign(p, { x: this.swingAt.x + lz * sy, y: this.swingAt.y - SWING.eye * Math.cos(A) - p.eye + 0.2, z: this.swingAt.z + lz * cy, vx: 0, vy: 0, vz: 0, onGround: false, bob: 0 });
+    // The view tips with the ropes (by as much as they have tipped since the last frame: it can still be
+    // turned), and the lens opens with the speed. Sitting down, they are turned to look out over the bay.
+    p.pitch = clamp(p.pitch + (A - this.swingWas) * (180 / Math.PI) * 0.55, -88, 88);
+    p.kick += (Math.min(13, Math.abs(w) * SWING.seat * 1.5) - p.kick) * Math.min(1, dt * 5);
+    if (this.sat < 0.9) {
+      let d = (-(this.swingYaw * 180) / Math.PI - p.yaw) % 360;
+      if (d > 180) d -= 360;
+      if (d < -180) d += 360;
+      p.yaw += d * Math.min(1, dt * 5);
+    }
+    if (dt > 0) {
+      // the air going by, through the bottom of each swing: more of it the faster it goes
+      if (A * this.swingWas <= 0 && A !== this.swingWas && Math.abs(w) > 0.8) {
+        const k = Math.min(1, Math.abs(w) / 3);
+        a.noise({ dur: 0.5, gain: 0.03 + 0.12 * k, type: 'bandpass', f: [260 + 380 * k, 620 + 1100 * k], q: 0.6, attack: 0.16, pan: 0.2 * Math.sign(w) });
+      }
+      // the ropes, at the top of each swing: every time when it is worked, now and then when it is only sat on
+      const dir = Math.sign(w);
+      if (dir !== this.swingDir && this.swingDir !== 0 && Math.abs(A) > 0.05 && (Math.abs(A) > 0.3 || Math.random() < 0.5)) this.creakSwing(0.55 + Math.min(1, Math.abs(A)) * 0.9, dir < 0);
+      this.swingDir = dir;
+    }
+    this.swingWas = A;
+    if (!e.controls.jump) return true;
+    // let go of
+    this.seated = false;
+    const energy = 0.5 * w * w + SWING.pull * (1 - Math.cos(A));
+    let out = SWING.seat * Math.cos(A) * w;
+    let up = SWING.seat * Math.sin(A) * w + 2.2;
+    if (A > 0.3 && w > -0.9) {
+      // (how fast the seat goes through the bottom of a swing as high as this one, and then some; up and out)
+      const v = Math.sqrt(2 * energy) * SWING.seat * SWING.fling;
+      const loft = clamp(0.3 + 0.32 * A, 0.4, 0.85);
+      [out, up] = [Math.cos(loft) * v, Math.sin(loft) * v];
+      const k = Math.min(1, v / 30);
+      a.noise({ dur: 0.07, gain: 0.1, type: 'bandpass', f: [1700, 900], q: 2 });
+      a.noise({ dur: 0.9, gain: 0.06 + 0.12 * k, type: 'bandpass', f: [320, 900 + 1500 * k], q: 0.7, attack: 0.25 });
+      // (and, thrown far enough, a slide whistle: it is that sort of swing)
+      if (k > 0.45) a.tone({ f: [430, 880 + 700 * k], dur: 0.55, type: 'sine', gain: 0.05, attack: 0.03, send: 0.3 });
+      // (the seat, let go of, kicks back the other way)
+      this.swingV -= 1.4;
+    }
+    const g = this.c.solid.floor(p.x, p.z, p.y + 1);
+    Object.assign(p, { y: Math.max(p.y, g + 0.02), vx: -sy * out, vy: up, vz: -cy * out, onGround: false });
+    return false;
   }
 
   private spray(x: number, z: number, up: number) {
@@ -1588,7 +1787,7 @@ export class Explore {
     });
   }
 
-  /** The fireflies that show the way to the stair: each wanders about its own spot, and pulses. */
+  /** The fireflies: each wanders about its own spot, and pulses. */
   private fliesFor(eye: Vector3) {
     const c = this.c;
     const now = c.engine.time;
@@ -1622,16 +1821,22 @@ export class Explore {
     }
     c.flames.setPower(this.cairnFlame, walking ? 0.8 : 0);
     for (const f of this.lampFlames) c.flames.setPower(f, walking ? 0.75 : 0);
-    // the swing: a pendulum that comes slowly to rest
+    // The swing: a pendulum. Left alone it comes slowly to rest. With somebody sat on it doing nothing it
+    // comes down to an easy sway and keeps to it (their weight, shifting). Worked, it goes higher and
+    // higher: each key pushes one way (forward leans back and kicks out; back tucks under), a push that
+    // goes with the swing does a great deal and one against it next to nothing, so a key held climbs,
+    // and the two in time with it climb twice as fast. It goes up to level, and a bit over.
     if (dt > 0 && (this.seated || Math.abs(this.swingA) > 0.002 || Math.abs(this.swingV) > 0.002)) {
-      // (leaning into it does less the higher this swing is already going to go, so it tops out short of the beam)
-      const lean = this.seated ? c.engine.controls.f : 0;
-      const height = Math.acos(clamp(1 - (this.swingV * this.swingV) / 7.4 - (1 - Math.cos(this.swingA)), -1, 1));
-      const push = lean * 1.6 * Math.sign(this.swingV || 1) * (lean > 0 ? Math.max(0, 1 - height / 0.8) : 1);
-      this.swingV += (-3.7 * Math.sin(this.swingA) + push - this.swingV * (this.seated ? 0.08 : 0.5)) * dt;
+      const lean = this.seated ? clamp(c.engine.controls.f, -1, 1) : 0;
+      const energy = 0.5 * this.swingV * this.swingV + SWING.pull * (1 - Math.cos(this.swingA));
+      const easy = SWING.pull * (1 - Math.cos(SWING.easy));
+      const push = lean * (lean * this.swingV >= 0 ? 1.45 : 0.2);
+      // (what it loses: little while it is worked; more left to itself; and under an easy sway, sat on, it is given a little)
+      const drag = !this.seated ? 0.5 : lean ? 0.04 : energy > easy * 1.4 ? 0.2 : energy < easy ? -0.3 : 0;
+      this.swingV += (-SWING.pull * Math.sin(this.swingA) + push - this.swingV * drag) * dt;
       this.swingA += this.swingV * dt;
-      if (Math.abs(this.swingA) > 1) {
-        this.swingA = Math.sign(this.swingA);
+      if (Math.abs(this.swingA) > SWING.top) {
+        this.swingA = Math.sign(this.swingA) * SWING.top;
         this.swingV = 0;
       }
       this.swing.rotation.x = this.swingA;
@@ -1693,36 +1898,12 @@ export class Explore {
     (this.runeMat.uniforms.uTint.value as Vector3).set(rk, rk, rk);
 
     this.fliesFor(eye);
-    // the first time somebody comes to the lantern, say what they are for (the stair is kept out of sight of the camp)
-    if (!this.told && Math.hypot(p.x - c.lantern.x, p.z - c.lantern.z) < 4.5 && p.y > -3) {
-      this.told = true;
-      e.hud.toast('Stair down: follow the fireflies', 6);
-    }
 
     // something you were reading is put down when you walk off
     if (this.note && this.note.at.distanceTo(eye) > this.note.leash) this.note = null;
 
-    // on the swing
+    // on the swing: it has them (see ride), and nothing else here is theirs to set off
     if (this.seated) {
-      const R = 1.86;
-      const sy = Math.sin(this.swingYaw);
-      const cy = Math.cos(this.swingYaw);
-      const lz = -R * Math.sin(this.swingA);
-      p.x = this.swingAt.x + lz * sy;
-      p.z = this.swingAt.z + lz * cy;
-      p.y = this.swingAt.y - R * Math.cos(this.swingA) - p.eye + 0.2;
-      p.vx = p.vy = p.vz = 0;
-      p.onGround = true;
-      p.bob = 0;
-      if (Math.abs(this.swingV) > 1.1 && Math.abs(this.swingA) < 0.06 && dt > 0) a.noise({ dur: 0.25, gain: 0.06, f: [500, 1100], q: 0.7, attack: 0.1 });
-      // the ropes creak at the top of each swing
-      const dirNow = Math.sign(this.swingV);
-      if (dirNow !== this.swingDir && Math.abs(this.swingA) > 0.14 && dt > 0) a.tone({ f: dirNow > 0 ? [310, 390] : [400, 330], dur: 0.2, type: 'sawtooth', gain: 0.03 + Math.abs(this.swingA) * 0.05, lp: 1500, vib: [9, 30], send: 0.2 });
-      this.swingDir = dirNow;
-      if (e.controls.jump || vehicle) {
-        this.seated = false;
-        p.place(this.swingAt.x - 1.2 * sy, this.swingAt.y - 3.1, this.swingAt.z - 1.2 * cy, p.yaw);
-      }
       this.last.set(p.x, p.y, p.z);
       return;
     }
@@ -1910,6 +2091,7 @@ export class Explore {
     const c = this.c;
     this.note = null;
     this.seated = false;
+    this.swung = false;
     this.haul = null;
     this.inGate = false;
     this.owlNear = false;
