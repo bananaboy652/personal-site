@@ -26,12 +26,12 @@
 // truck he is in the water too, on the brink across from them.
 //
 // Everything here is only drawn for somebody walking about (see afield.ts).
-import { DoubleSide, type Group, Mesh, type PerspectiveCamera, type ShaderMaterial, Vector3, Vector4 } from 'three';
+import { BufferAttribute, BufferGeometry, ClampToEdgeWrapping, DataTexture, DoubleSide, DynamicDrawUsage, type Group, LinearFilter, Mesh, type PerspectiveCamera, RGBAFormat, type ShaderMaterial, UnsignedByteType, Vector3, Vector4 } from 'three';
 import { OUTFIT } from '../../cast/outfit';
 import { pointLight } from '../../engine/atmos';
 import { type BakedLight, Builder, type V3 } from '../../engine/builder';
 import type { Engine, Interactable } from '../../engine/engine';
-import { FlameBatch, type GlowBatch, Particles } from '../../engine/fx';
+import { FlameBatch, type GlowBatch } from '../../engine/fx';
 import { type RGB, clamp, hex, lerp, rad, rng, smooth } from '../../engine/math';
 import type { Player, Vehicle } from '../../engine/player';
 import { type Uniforms, customMaterial, psxMaterial } from '../../engine/shaders';
@@ -262,13 +262,226 @@ export interface BathCtx {
   bench: P3[];
 }
 
+/* ---- the steam ---- */
+
+/** how many wisps of it there can be at once */
+const WISPS = 96;
+
+/** What a wisp is drawn with: four shapes side by side on one small sheet, each standing on its foot.
+ *  Three are tendrils (a veil that leaves the water broad and faint, gathers into strands that wander
+ *  further the higher they get, and is drawn out to nothing) and the fourth is a billow, for what
+ *  lies low on the water. They are what is left of a noise stretched upward where it is highest: so
+ *  no two strands are alike, none of them has an edge, and nothing in any of them is round. The sheet
+ *  is sampled smoothly, the one texture here that is: steam has no texels. */
+function wispSheet(): DataTexture {
+  const [TW, TH, N] = [32, 64, 4];
+  const W = TW * N;
+  const data = new Uint8Array(W * TH * 4);
+  // (noise on a small lattice, smoothed between its points: the same every time)
+  const lat = (ix: number, iy: number, s: number) => {
+    const n = Math.sin(ix * 127.1 + iy * 311.7 + s * 74.7) * 43758.5453;
+    return n - Math.floor(n);
+  };
+  const noise = (x: number, y: number, s: number) => {
+    const [ix, iy] = [Math.floor(x), Math.floor(y)];
+    const [fx, fy] = [smooth(0, 1, x - ix), smooth(0, 1, y - iy)];
+    return (lat(ix, iy, s) * (1 - fx) + lat(ix + 1, iy, s) * fx) * (1 - fy) + (lat(ix, iy + 1, s) * (1 - fx) + lat(ix + 1, iy + 1, s) * fx) * fy;
+  };
+  for (let t = 0; t < N; t++) {
+    for (let y = 0; y < TH; y++) {
+      for (let x = 0; x < TW; x++) {
+        const [u, v] = [(x + 0.5) / TW, (y + 0.5) / TH];
+        let d = 0;
+        if (t < 3) {
+          const cx = 0.5 + (noise(v * 2.2, 3.7, t) - 0.5) * 0.5 * v + (noise(v * 5, 9.1, t) - 0.5) * 0.12 * v;
+          const wide = 0.23 + 0.17 * Math.sin(Math.PI * Math.pow(v, 0.8));
+          const across = Math.exp(-(((u - cx) / wide) ** 2) * 2.2);
+          const warp = (noise(v * 3, 1.3, t + 5) - 0.5) * 1.6 * v;
+          const strand = noise(u * 5.5 + warp, v * 2.4 + 11, t) * 0.65 + noise(u * 11 + warp * 2, v * 5 + 3, t + 9) * 0.35;
+          const up = smooth(0, 0.24, v) * Math.pow(1 - smooth(0.3, 1, v), 1.2);
+          d = across * up * (0.3 + 1.25 * smooth(0.4, 0.84, strand));
+        } else {
+          // (a soft lump with a ragged outline, more of it low down)
+          const r = Math.hypot((u - 0.5) / 0.46, (v - 0.42) / 0.44);
+          const rag = noise(u * 4.2, v * 4.2, 21) * 0.6 + noise(u * 8.5, v * 8.5, 33) * 0.4;
+          d = smooth(1, 0.2, r + (rag - 0.5) * 0.9) * (0.45 + 0.7 * noise(u * 6, v * 3, 41));
+        }
+        // (the edges of every shape are empty, whatever the noise did: none of them runs into the next)
+        const edge = smooth(0, 0.14, u) * smooth(0, 0.14, 1 - u) * smooth(0, 0.06, v) * smooth(0, 0.08, 1 - v);
+        data.set([255, 255, 255, Math.round(255 * Math.min(1, d) * edge)], (y * W + t * TW + x) * 4);
+      }
+    }
+  }
+  const tex = new DataTexture(data, W, TH, RGBAFormat, UnsignedByteType);
+  tex.magFilter = tex.minFilter = LinearFilter;
+  tex.wrapS = tex.wrapT = ClampToEdgeWrapping;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** One wisp, as it is asked for. */
+interface Wisp {
+  x: number;
+  y: number;
+  z: number;
+  /** the way the air carries it, metres a second */
+  vx: number;
+  vy: number;
+  vz: number;
+  /** seconds it lasts */
+  life: number;
+  /** how wide it is, and how tall, as it leaves the water and by the time it has gone */
+  w: [number, number];
+  h: [number, number];
+  /** how much of it there is, at its most */
+  alpha: number;
+  /** which shape: 0 to 2 a tendril, 3 a billow; and whether it is turned about */
+  shape: number;
+  flip: boolean;
+  /** how far it loses its way sideways */
+  wander: number;
+}
+
+/** THE STEAM off the bath. Each wisp is a card standing on its foot, turned about its own height to
+ *  face whoever is looking and drawn with one of the shapes above. It rises, and is carried a little
+ *  downwind. It gets taller much faster than it gets wider, so it is drawn out as it goes; its top
+ *  has been in the moving air longer than its foot, so it leans the way the air is going; and from
+ *  the moment it is all there it thins, until nothing is left. What lights it is what lights the bath:
+ *  the cold of the night everywhere, and near either lantern the lantern, more on the side toward it. */
+class Steam {
+  readonly mesh: Mesh;
+  private mat: ShaderMaterial;
+  /** each wisp: x y z, vx vy vz, age, life, width (first, last), height (first, last), alpha, shape (and a half if turned about), wander, a number of its own */
+  private s = new Float32Array(WISPS * 16);
+  private pos = new Float32Array(WISPS * 12);
+  private card = new Float32Array(WISPS * 16);
+  private look = new Float32Array(WISPS * 16);
+  private next = 0;
+
+  constructor(shared: Uniforms) {
+    const g = new BufferGeometry();
+    const index = new Uint16Array(WISPS * 6);
+    for (let i = 0; i < WISPS; i++) {
+      index.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3], i * 6);
+      // (a card's four corners: the two ends of its foot, then of its top)
+      [[-1, 0], [1, 0], [1, 1], [-1, 1]].forEach(([cx, cy], n) => this.card.set([cx, cy, 0, 0], (i * 4 + n) * 4));
+    }
+    g.setIndex(new BufferAttribute(index, 1));
+    g.setAttribute('position', new BufferAttribute(this.pos, 3).setUsage(DynamicDrawUsage));
+    g.setAttribute('aCard', new BufferAttribute(this.card, 4).setUsage(DynamicDrawUsage));
+    g.setAttribute('aLook', new BufferAttribute(this.look, 4).setUsage(DynamicDrawUsage));
+    this.mat = customMaterial(shared, {
+      uniforms: { map: { value: wispSheet() }, uLampA: { value: new Vector4() }, uLampB: { value: new Vector4() } },
+      blend: 'alpha',
+      twoSided: true,
+      vertex: /* glsl */ `
+        attribute vec4 aCard;     // which corner (x: -1 or 1; y: 0 at the foot, 1 at the top), how wide, how tall
+        attribute vec4 aLook;     // how far its top is carried for each metre of its height (x, z), how much of it there is, its shape
+        uniform vec4 uLampA;      // a lantern: where, and how bright it is this moment
+        uniform vec4 uLampB;
+        varying vec2 vUv;
+        varying vec4 vCol;
+        void main() {
+          vec3 toC = cameraPosition - position;
+          vec3 right = normalize(vec3(toC.z, 0.0, -toC.x) + vec3(1e-4, 0.0, 0.0));
+          vec3 wp = position + right * (aCard.x * 0.5 * aCard.z) + vec3(aLook.x, 1.0, aLook.y) * (aCard.y * aCard.w);
+          float shape = floor(aLook.w);
+          float u = aCard.x * 0.5 + 0.5;
+          if (aLook.w - shape > 0.25) u = 1.0 - u;
+          vUv = vec2((shape + u) * 0.25, aCard.y);
+          float la = max(1.0 - distance(wp, uLampA.xyz) / 6.0, 0.0);
+          float lb = max(1.0 - distance(wp, uLampB.xyz) / 7.0, 0.0);
+          vec3 col = vec3(0.8, 0.86, 0.96) + vec3(0.8, 0.42, 0.12) * (la * la * uLampA.w + lb * lb * uLampB.w);
+          // (it thins into the distance with everything else; and right in somebody's face there is none
+          // of it, or a wisp rising under their nose would be a sheet across the whole view)
+          float f = fogAmount(wp, length(wp - cameraPosition));
+          vCol = vec4(col, aLook.z * (1.0 - f) * smoothstep(0.5, 2.2, length(toC.xz)));
+          gl_Position = psxSnap(projectionMatrix * viewMatrix * vec4(wp, 1.0));
+        }`,
+      fragment: /* glsl */ `
+        uniform sampler2D map;
+        varying vec2 vUv;
+        varying vec4 vCol;
+        void main() {
+          float a = texture2D(map, vUv).a * vCol.a;
+          if (a < 0.006) discard;
+          gl_FragColor = vec4(vCol.rgb, a);
+        }`,
+    });
+    this.mesh = new Mesh(g, this.mat);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 18;
+  }
+
+  /** Where the two lanterns are, and how bright each is this moment. */
+  lamps(a: Vector3, ka: number, b: Vector3, kb: number) {
+    (this.mat.uniforms.uLampA.value as Vector4).set(a.x, a.y, a.z, ka);
+    (this.mat.uniforms.uLampB.value as Vector4).set(b.x, b.y, b.z, kb);
+  }
+
+  spawn(o: Wisp) {
+    // (if there is no room, the oldest makes room)
+    let i = this.next;
+    for (let n = 0; n < WISPS; n++) {
+      const j = (this.next + n) % WISPS;
+      if (this.s[j * 16 + 7] <= 0) {
+        i = j;
+        break;
+      }
+    }
+    this.next = (i + 1) % WISPS;
+    this.s.set([o.x, o.y, o.z, o.vx, o.vy, o.vz, 0, o.life, o.w[0], o.w[1], o.h[0], o.h[1], o.alpha, o.shape + (o.flip ? 0.5 : 0), o.wander, i * 1.7], i * 16);
+  }
+
+  update(dt: number, time: number) {
+    const { s, pos, card, look } = this;
+    for (let i = 0; i < WISPS; i++) {
+      const b = i * 16;
+      let [w, h, a, lx, lz] = [0, 0, 0, 0, 0];
+      if (s[b + 7] > 0) {
+        s[b + 6] += dt;
+        // 0 as it leaves the water, 1 when the last of it has gone
+        const k = s[b + 6] / s[b + 7];
+        if (k >= 1) s[b + 7] = 0;
+        else {
+          // carried, losing its way a little, and slower the longer it has been in the cold
+          const drag = Math.exp(-0.32 * dt);
+          s[b + 3] = (s[b + 3] + Math.sin(time * 0.9 + s[b + 15]) * s[b + 14] * dt) * drag;
+          s[b + 5] = (s[b + 5] + Math.cos(time * 0.7 + s[b + 15] * 1.3) * s[b + 14] * dt) * drag;
+          s[b + 4] *= drag;
+          s[b] += s[b + 3] * dt;
+          s[b + 1] += s[b + 4] * dt;
+          s[b + 2] += s[b + 5] * dt;
+          const e = 1 - (1 - k) * (1 - k);
+          w = s[b + 8] + (s[b + 9] - s[b + 8]) * e;
+          h = s[b + 10] + (s[b + 11] - s[b + 10]) * e;
+          // (all there in the first sixth of its life, thinning from then on)
+          a = s[b + 12] * Math.min(1, k * 6) * (1 - k) ** 1.4;
+          lx = s[b + 3] * 1.6 * k;
+          lz = s[b + 5] * 1.6 * k;
+        }
+      }
+      for (let n = 0; n < 4; n++) {
+        const v = i * 4 + n;
+        pos.set([s[b], s[b + 1], s[b + 2]], v * 3);
+        card[v * 4 + 2] = w;
+        card[v * 4 + 3] = h;
+        look.set([lx, lz, a, s[b + 13]], v * 4);
+      }
+    }
+    const at0 = this.mesh.geometry.attributes;
+    at0.position.needsUpdate = at0.aCard.needsUpdate = at0.aLook.needsUpdate = true;
+  }
+}
+
 export class Bath {
   readonly interactables: Interactable[] = [];
   /** its two lamps, as light to bake into whatever is built near them */
   readonly lights: BakedLight[] = [];
 
   private water: ShaderMaterial;
-  private steam: Particles;
+  private steam: Steam;
   private flames: FlameBatch;
   private flame = 0;
   private glow: number[] = [];
@@ -649,8 +862,8 @@ export class Bath {
     this.glow = [glows.add(this.lamp.x, this.lamp.y, this.lamp.z, 0.4, [0, 0, 0]), glows.add(this.paper.x, this.paper.y, this.paper.z, 0.46, [0, 0, 0])];
     this.flames = new FlameBatch(shared, tex.waterNoise, 2);
     this.flame = this.flames.add(this.lamp.x, this.lamp.y - 0.1, this.lamp.z, 0.12, 0.2, 0);
-    this.steam = new Particles(shared, 72, 'alpha', 72, 1);
-    root.add(this.flames.mesh, this.steam.points);
+    this.steam = new Steam(shared);
+    root.add(this.flames.mesh, this.steam.mesh);
 
     // the visitor's own arms (see `elbow`): for each side a forearm, fuller toward the wrist as fur is, an
     // elbow on the near end of it, and on the far end a paw flat on the stone: a pad, three toes, a thumb
@@ -868,15 +1081,23 @@ export class Bath {
     (this.water.uniforms.uLamp.value as Vector4).set(this.lamp.x, this.lamp.y, this.lamp.z, f);
     const r = this.r;
     if (dt > 0 && far < 260) {
-      // steam off the pool, a wisp where the water comes in and another over the trough (it shows from
-      // the lay-by, as the lanterns do)
-      if (r() < dt * 10) {
-        const [x, y, z] = pt(...pol(r() * 360, Math.sqrt(r()) * 1.6), this.level.w + 0.05);
-        this.steam.spawn({ x, y, z, vx: 0.1, vy: 0.3 + r() * 0.3, vz: 0.04, life: 3.2 + r() * 2, size: 0.42, grow: 4.5, color: [0.82, 0.88, 0.96], fade: [0.5, 0.56, 0.68], alpha: 0.3, drag: 0.35, wander: 0.22 });
+      // The steam (it shows from the lay-by, as the lanterns do). Off the whole pool, tendrils: each
+      // leaves the water small and is drawn out to about the height of somebody standing as it thins
+      // (no taller, or whoever is sat in the water looks at the valley through a curtain)...
+      if (r() < dt * 9) {
+        const [x, y, z] = pt(...pol(r() * 360, Math.sqrt(r()) * 1.7), this.level.w + 0.02);
+        const big = r();
+        this.steam.spawn({ x, y, z, vx: 0.1 + 0.08 * r(), vy: 0.24 + r() * 0.22, vz: 0.04 + 0.05 * r(), life: 3.4 + r() * 2.2, w: [0.45 + 0.25 * big, 0.95 + 0.45 * big], h: [0.5 + 0.3 * big, 1.25 + 0.65 * big], alpha: 0.66 + 0.2 * r(), shape: Math.floor(r() * 3) % 3, flip: r() < 0.5, wander: 0.28 });
       }
-      if (r() < dt * 1.6) {
-        const p = r() < 0.7 ? this.inlet : this.trough;
-        this.steam.spawn({ x: p.x, y: p.y + 0.05, z: p.z, vx: 0.08, vy: 0.4, vz: 0.03, life: 1.6 + r(), size: 0.16, grow: 4, color: [0.84, 0.9, 0.98], fade: [0.5, 0.56, 0.68], alpha: 0.32, drag: 0.5, wander: 0.2 });
+      // ...under them, what lies on the water and drifts across it: low and wide, and thickest there...
+      if (r() < dt * 3.2) {
+        const [x, y, z] = pt(...pol(r() * 360, Math.sqrt(r()) * 1.5), this.level.w - 0.05);
+        this.steam.spawn({ x, y, z, vx: 0.12 + 0.1 * r(), vy: 0.04, vz: 0.05 + 0.06 * r(), life: 2.6 + r() * 1.6, w: [1.1, 2.1 + r() * 0.6], h: [0.42, 0.72 + r() * 0.25], alpha: 0.5, shape: 3, flip: r() < 0.5, wander: 0.1 });
+      }
+      // ...and where the hot water runs in, and over the trough by the washing slab, more of it and quicker.
+      if (r() < dt * 4.5) {
+        const p = r() < 0.72 ? this.inlet : this.trough;
+        this.steam.spawn({ x: p.x, y: p.y, z: p.z, vx: 0.08 + 0.06 * r(), vy: 0.4 + r() * 0.2, vz: 0.03, life: 1.7 + r() * 1.1, w: [0.26, 0.6 + r() * 0.2], h: [0.36, 1.25 + r() * 0.5], alpha: 0.95, shape: Math.floor(r() * 3) % 3, flip: r() < 0.5, wander: 0.22 });
       }
     }
     if (dt > 0 && far < 60) {
@@ -897,6 +1118,7 @@ export class Bath {
         e.audio.noise({ dur: 0.16, gain: 0.018 * (1 - far / 12), type: 'bandpass', f: 2200 + r() * 1800, q: 2.4 });
       }
     }
+    this.steam.lamps(this.lamp, f, this.paper, 0.8);
     this.steam.update(dt, time);
 
     // the visitor's arms come up out of the water as they settle, and lie on the stones

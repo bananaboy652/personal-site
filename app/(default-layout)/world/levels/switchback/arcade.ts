@@ -119,7 +119,10 @@ export function buildArcade(k: Batch, F: Frame, shared: Uniforms, tex: Textures)
     m(k.on('panel')).translate(0, 0.2, 0.255).box(0.2, 0.14, 0.02, [0.08, 0.08, 0.1]);
   });
   F.at(k.fence).translate(wallX - 0.34, 0, 13.13).box(0.6, 1.5, 2.5);
+  // (what lights the row: a lamp of its own, hung from the awning over the front of it)
+  pendant(k, (b) => F.at(b).translate(wallX - 0.6, 2.79, 13.1), 0.66, [0.5, 0.16, 0.14], [2.2, 1.9, 1.5], 0.2);
   const tubLamp = F.pt(wallX - 0.6, 1.9, 13.1);
   k.light(tubLamp, [1.3, 1.2, 1.0], 4);
+  lamps.push({ at: tubLamp, color: [0.85, 0.78, 0.62], size: 0.55 });
   return { lamps, screens, crank: F.pt(wallX - 0.66, 0.9, 13.13) };
 }

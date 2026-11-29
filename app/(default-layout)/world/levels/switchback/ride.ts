@@ -1,15 +1,18 @@
 // THE NIGHT TRAIN, AND WHERE IT GOES
 // The town, the station and the sleeper are built here (town.ts, station.ts,
 // train.ts) and run from here: their lamps, who can be spoken to, the doors,
-// the bell, the bunk.
+// the bunk.
 //
 // THE TRAIN IN THE VALLEY. There is one train. Seen from the bend it comes
 // along the line under the tower, draws up at the platform, stands a while
 // with its windows lit, and goes on (index.ts moves it: town.runTrain). For
 // somebody out in the scene it comes in and waits, for as long as they like.
 //
-// THE RIDE. Aboard, pull the cord in a vestibule ("Ring for departure"), or
-// simply lie down in the made-up bunk: the doors shut and it goes. It is done
+// THE RIDE. Stepping aboard is what starts it. The timetable says so ("when
+// you are aboard"), and nobody has to be asked: a few seconds after somebody
+// is well inside, clear of the door, the doors shut and it goes. (Lying down
+// in the made-up bunk before then starts it at once. Stepping back off while
+// the doors are still closing calls it off: they open again.) It is done
 // the old way: the train never moves. In the moment its lamps dip, the train
 // and whoever is in it are put on a stretch of line a long way off and high
 // above the valley (nothing of the valley can be seen from there, nor it from
@@ -23,7 +26,11 @@
 // Once it has left there is no way off but to sleep: lie down in the bunk, the
 // lamp dims, and you wake at the Relay, as the gate would have brought you.
 // Anybody who gets over the rail of the open platform at the tail wakes in the
-// bunk a moment later, as from a dream, and the train runs on.
+// bunk a moment later, as from a dream, and the train runs on. That is the only
+// thing that puts anybody there: the bunk holds nobody. Whoever lies in it gets
+// up by wanting to move, and finds their feet on the floor beside it (never in
+// the bed itself, which is solid: see clearOf in train.ts, which does the same
+// for anybody getting up out of a seat).
 import { Group, InstancedMesh, Matrix4, Mesh, type ShaderMaterial, Vector3 } from 'three';
 import { Builder } from '../../engine/builder';
 import { Detail } from '../../engine/detail';
@@ -42,11 +49,15 @@ import { Batch, Frame, type Mats, type V, dim, lantern, makeMats, person, wall }
 import { HALL, PLAT, type Station, buildPlatform, buildStation, buildTrack, furnishStation, lineFrame } from './station';
 import { D, FLOOR, N, TRACK_N, nOf, tOf } from './terrain';
 import { type Kit, RAIL_Y, STONE_A, STONE_B, STOP_T, type Town, type TownLamp, buildTown } from './town';
-import { CARS, DOORS, FY, SPOTS, buildDoor, buildTrain, furnishTrain, solidTrain } from './train';
+import { CARS, DOORS, FY, SPOTS, buildDoor, buildTrain, clearOf, furnishTrain, solidTrain } from './train';
 
 /** where the stretch of line it runs on is: this far back behind the mountain, and this high */
 const SET_BACK = 5000;
 const SET_Y = 2400;
+/** how long somebody has been well inside it before its doors shut, seconds; and how far in from its
+ *  sides "well inside" is (clear of a doorway, and of the wall that will be there once it is shut) */
+const BOARD = 3;
+const CLEAR = 1.0;
 /** the water, below the rails there */
 const WATER = -2.2;
 /** how fast it goes, metres a second, and how quickly it gets there */
@@ -114,19 +125,20 @@ export class Rail {
   private nap: { t: number; out: boolean } | null = null;
   private sat = -1;
   private aboard = false;
+  /** how long somebody has been well inside it as it stands at the platform */
+  private boarded = 0;
   private told = false;
   private under = 0;
   private set: Stage | null = null;
   private snd = { rumble: 0, joint: 0, creak: 4, bell: 0, n: 0 };
   private cross = { x: 1150 };
-  private ids = { head: 0, tail: 0, fire: 0 };
+  private ids = { head: [0, 0], tail: 0, fire: 0 };
   private pos = {
     master: new Vector3(),
     timetable: new Vector3(),
     bell: new Vector3(),
     conductor: new Vector3(),
     bunk: new Vector3(),
-    cords: SPOTS.bells.map(() => new Vector3()),
     seats: SPOTS.seats.map(() => new Vector3()),
   };
   private smoke = 0;
@@ -141,7 +153,7 @@ export class Rail {
     const shared = engine.shared;
     this.mats = makeMats(shared, tex, local);
     this.trainMats = makeMats(shared, tex, local);
-    this.glows = new GlowBatch(shared, 260);
+    this.glows = new GlowBatch(shared, 280);
     this.stage.add(this.glows.mesh, this.train);
     (root.parent ?? root).add(this.stage);
     this.F = this.at = lineFrame();
@@ -206,7 +218,7 @@ export class Rail {
     buildTrain(shell);
     this.shellLights = shell.lights.slice();
     for (const m of shell.finish(this.train)) m.frustumCulled = false;
-    for (const [a, b] of DOORS) {
+    DOORS.forEach(([a, b], i) => {
       const g = new Group();
       const k = new Batch(this.trainMats);
       buildDoor(k);
@@ -214,9 +226,12 @@ export class Rail {
       k.finish(g);
       g.position.set((a + b) / 2, FY, 1.47);
       g.userData.x = (a + b) / 2;
+      // (each slides back along its own car's side: the sleeping car's door is at that car's far end, and
+      // a leaf slid the other way would stand out past the corner of it)
+      g.userData.slide = i === 0 ? 1.16 : -1.16;
       this.train.add(g);
       this.doors.push(g);
-    }
+    });
     {
       // the chain that is hooked across the tail's side once it is under way
       const k = new Batch(this.trainMats);
@@ -226,7 +241,8 @@ export class Rail {
       this.gate.visible = false;
       this.train.add(this.gate);
     }
-    this.ids.head = this.glows.add(0, FLOOR - 90, 0, 2.2, [0, 0, 0]);
+    // (a glow to each headlamp, where its glass is, and one to the tail lamp)
+    this.ids.head = SPOTS.headlamps.map(() => this.glows.add(0, FLOOR - 90, 0, 1.25, [0, 0, 0]));
     this.ids.tail = this.glows.add(0, FLOOR - 90, 0, 0.6, [0, 0, 0]);
     this.place(this.F);
     this.things();
@@ -249,11 +265,12 @@ export class Rail {
     };
     put(this.pos.conductor, SPOTS.conductor, 1.5);
     put(this.pos.bunk, SPOTS.bunk, 0.1);
-    SPOTS.bells.forEach((p, i) => put(this.pos.cords[i], p));
     SPOTS.seats.forEach((s, i) => put(this.pos.seats[i], s.at, 0.1));
-    const h = f.pt(...SPOTS.headlamp);
+    SPOTS.headlamps.forEach((p, i) => {
+      const h = f.pt(...p);
+      this.glows.setPos(this.ids.head[i], h.x, h.y, h.z);
+    });
     const t = f.pt(...SPOTS.tail);
-    this.glows.setPos(this.ids.head, h.x, h.y, h.z);
     this.glows.setPos(this.ids.tail, t.x, t.y, t.z);
   }
 
@@ -314,9 +331,12 @@ export class Rail {
       ['"She does not come back tonight, mind."', '"Once you are aboard, you are away."'],
       ['"She runs to time."', '"Not me, without my points heater."'],
     ];
+    // (The conductor is on a train that runs to its time. He says where things are and when it gets
+    // there; he is not waiting on anybody, and asks nothing of them.)
     const GUARD = [
-      ['"Sleeper\'s made up in car three."', '"We\'ll wake you at the Relay."'],
-      ['"Pull the cord when you are ready."', '"Dining car is open. So is the tail."'],
+      ['"Berths are made up in car three."', '"We call you at the Relay."'],
+      ['"Relay by first light. She keeps her time."', '"Most sleep through to it."'],
+      ['"Dining car is forward of here."', '"The tail is open, for those who like the cold."'],
     ];
     let m = 0;
     let g = 0;
@@ -347,10 +367,13 @@ export class Rail {
         id: 'conductor', label: 'Talk to the conductor', center: this.pos.conductor, radius: 0.45, ...walk,
         onClick: () => {
           hello(260);
-          say(this.mode === 'away' ? ['"Next stop, the Relay."', '"Your bed is in car three."'] : GUARD[g++ % GUARD.length]);
+          say(this.mode === 'away' ? GUARD[g++ % GUARD.length] : ['"Mind the doors."', '"Away on the minute. Next stop, the Relay."']);
         },
       },
-      { id: 'bunk', label: 'Sleep', center: this.pos.bunk, radius: 0.6, reach: 3.2, ...walk, hidden: () => e.down || !!this.nap || this.mode === 'leaving', onClick: () => this.sleep() },
+      // (The bunk and the seats are for somebody who is in the train: seen through a window from the
+      // platform they are not in reach, whatever the distance says. Somebody lying in the bunk awake,
+      // which is how the dream leaves them, is offered it too: they are in it.)
+      { id: 'bunk', label: 'Sleep', center: this.pos.bunk, radius: 0.6, reach: 3.2, ...walk, hidden: () => !this.aboard || e.seated || !!this.nap || this.mode === 'leaving', onClick: () => this.sleep() },
     );
     // the game corner: the capsule machines, and the three cabinets showing off
     this.interactables.push({ id: 'capsules', label: 'Turn the crank', center: this.crankAt, radius: 0.75, reach: 3.2, ...walk, hidden: () => !this.arcade || !!this.prize, onClick: () => this.crank() });
@@ -370,9 +393,6 @@ export class Rail {
         },
       });
     });
-    this.pos.cords.forEach((v, i) => {
-      this.interactables.push({ id: `cord-${i}`, label: 'Ring for departure', center: v, radius: 0.34, reach: 3, ...walk, hidden: () => !this.parked || !this.aboard, onClick: () => this.depart() });
-    });
     SPOTS.seats.forEach((s, i) => {
       this.interactables.push({
         id: `seat-${i}`,
@@ -381,7 +401,7 @@ export class Rail {
         radius: 0.5,
         reach: 2.8,
         ...walk,
-        hidden: () => e.down || this.mode === 'leaving',
+        hidden: () => !this.aboard || e.down || this.mode === 'leaving',
         onClick: () => {
           const p = this.at.pt(...s.at);
           e.sit([p.x, p.y, p.z], this.yawOf(...s.look), s.pitch);
@@ -415,12 +435,13 @@ export class Rail {
     if (p && p.t > 0) hud.shout(p.name, { words: `${p.have} / ${TOYS.length}`, color: EMBER, kick: p.t < 0.14 });
   }
 
-  /** The cord is pulled (or somebody has gone to bed): the doors shut, and it goes. */
+  /** Somebody is aboard (or has gone straight to bed): the doors shut, and it goes. */
   private depart() {
     if (!this.parked || this.mode !== 'valley') return;
     const a = this.c.engine.audio;
     this.mode = 'leaving';
     this.clock = 0;
+    this.boarded = 0;
     this.gate.visible = true;
     for (const at0 of [0, 0.45]) a.chime(12, { gain: 0.12, decay: 1.6, at: at0 });
     a.noise({ dur: 1.1, gain: 0.07, type: 'lowpass', f: [260, 180], attack: 0.1, at: 0.35 });
@@ -428,6 +449,13 @@ export class Rail {
     // (and a long note on the whistle as it takes up)
     a.tone({ f: a.hz(7, 0), dur: 1.5, type: 'triangle', gain: 0.05, attack: 0.15, lp: 1100, at: 1.7, send: 0.8 });
     a.tone({ f: a.hz(10, 0), dur: 1.5, type: 'triangle', gain: 0.04, attack: 0.15, lp: 1100, at: 1.7, send: 0.8 });
+  }
+
+  /** Whoever it was shutting its doors for has stepped off again: it stays, and they open. */
+  private stay() {
+    if (this.clock > 2.2) void this.c.engine.fadeTo(0, 0.4);
+    this.mode = 'valley';
+    this.boarded = 0;
   }
 
   /** The bunk. At the platform, going to bed is also leaving. */
@@ -451,6 +479,13 @@ export class Rail {
     this.set ??= this.buildStage();
     const [dx, dy, dz] = [this.S.x - this.F.x, this.S.y - this.F.y, this.S.z - this.F.z];
     const [lying, sitting] = [e.resting, e.seated];
+    // (whoever is stood in a doorway as it goes is stood inside: where the door was there is a wall now)
+    const [lx, , lz] = this.within(pl);
+    if (Math.abs(lz) > CLEAR) {
+      const w = this.at.pt(lx, 0, clamp(lz, -CLEAR, CLEAR));
+      pl.x = w.x;
+      pl.z = w.z;
+    }
     pl.x += dx;
     pl.y += dy;
     pl.z += dz;
@@ -475,14 +510,18 @@ export class Rail {
     Object.assign(c.line, { t: 9999, wait: 1e9, gone: true });
   }
 
-  /** Over the rail: a dream. They wake in the bunk, and the train is still running. */
+  /** Over the rail: a dream. They wake in the bunk, and the train is still running. Their feet are on
+   *  the floor beside it (the bed is solid: somebody stood in it could not walk out of it), so that
+   *  wanting to move gets them up and away, as it does from anywhere else they lie down. */
   private dream() {
     const e = this.c.engine;
     const pl = e.player;
     const p = this.at.pt(...SPOTS.bunk);
+    const f = this.at.pt(...SPOTS.bedside);
     if (e.down) e.rise();
-    pl.place(p.x, p.y, p.z, this.yawOf(...SPOTS.bunkFeet));
-    e.rest([p.x, p.y, p.z], this.yawOf(...SPOTS.bunkFeet), () => this.sleep());
+    pl.place(f.x, f.y, f.z, this.yawOf(...SPOTS.bunkFeet));
+    // (they are not asleep, only lying there: the bunk offers "Sleep" again, as it does to anybody beside it)
+    e.rest([p.x, p.y, p.z], this.yawOf(...SPOTS.bunkFeet));
     this.nap = null;
     e.setFade(1);
     void e.fadeTo(0, 1.6);
@@ -514,9 +553,24 @@ export class Rail {
     if (this.aboard && !this.told && this.mode === 'valley') {
       this.told = true;
       e.hud.toast('The night sleeper, for the Relay', 6);
-      e.hud.toast('It leaves when you ring for it', 6);
     }
     if (this.sat >= 0 && !e.seated) this.sat = -1;
+    // Nobody is left standing in a seat, at a table or in the bed. Those are solid, and whoever gets up
+    // out of one was put where it is: they are stood in the gangway beside it instead, and the eye
+    // comes across to them as it comes up.
+    if (inTrain && !e.down) {
+      const clear = clearOf(lx, lz);
+      if (clear !== null) {
+        const w = this.at.pt(lx, 0, clear);
+        pl.x = w.x;
+        pl.z = w.z;
+      }
+    }
+    // Stepping aboard is what starts it. Once somebody has been well inside for a few seconds (clear of
+    // the doorway they came in by, or of the gap in the tail's rail), the doors shut and it goes.
+    if (this.parked && inTrain && Math.abs(lz) < CLEAR) {
+      if ((this.boarded += dt) >= BOARD) this.depart();
+    } else if (!inTrain) this.boarded = 0;
 
     if (this.mode === 'valley') {
       // it is in by the time anybody gets near
@@ -534,8 +588,9 @@ export class Rail {
           e.audio.noise({ dur: 0.2, gain: 0.14, type: 'lowpass', f: 300 });
         }
       }
-    } else if (this.mode === 'away' && !v) {
-      // off the train: over the rail, or through anything that should have stopped them
+    } else if (this.mode === 'away' && !v && !e.down) {
+      // off the train: over the rail, or through anything that should have stopped them. (Only somebody
+      // on their feet can be: whoever is lying in the bunk or sat in a seat is where that is.)
       const off = Math.abs(lz) > 2.1 || lx < CARS[0].x0 - 0.7 || lx > 0.6 || ly < FY - 1.3;
       if (off) this.dream();
     }
@@ -598,10 +653,12 @@ export class Rail {
       this.detail.update(cam);
     } else for (const m of this.inside ?? []) m.visible = true;
     const hk = this.train.visible ? 1 : 0;
-    g.setColor(this.ids.head, 1.5 * hk, 1.4 * hk, 1.1 * hk);
+    for (const id of this.ids.head) g.setColor(id, 1.35 * hk, 1.26 * hk, 1.0 * hk);
     g.setColor(this.ids.tail, 0.9 * hk, 0.08 * hk, 0.05 * hk);
 
     /* ---- leaving ---- */
+    // (it goes for whoever is aboard: if they have stepped off again while the doors were closing, it stays)
+    if (this.mode === 'leaving' && !this.aboard) this.stay();
     if (this.mode === 'leaving') {
       this.clock += dt;
       const t = this.clock;
@@ -618,7 +675,7 @@ export class Rail {
       this.door = Math.max(0, this.door - dt * 1.2);
       if (this.door === 0) this.gate.visible = false;
     }
-    this.doors.forEach((d) => (d.position.x = (d.userData.x as number) + (1 - this.door) * 1.16));
+    this.doors.forEach((d) => (d.position.x = (d.userData.x as number) + (1 - this.door) * (d.userData.slide as number)));
 
     /* ---- going to sleep ---- */
     const nap = this.nap;
@@ -752,6 +809,7 @@ export class Rail {
     this.under = 0;
     this.sat = -1;
     this.aboard = false;
+    this.boarded = 0;
     this.told = false;
     this.gate.visible = false;
     if (this.set) {
