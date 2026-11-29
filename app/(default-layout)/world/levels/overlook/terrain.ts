@@ -286,11 +286,17 @@ export function plantPines(): Tree[] {
   };
   // the left shoulder and the back of the spur: the frame around the view
   const framing: [number, number, number][] = [
-    [-9.5, -9.8, 16], [-13, -6.5, 21], [-12.4, -13.6, 12], [-17.5, -10, 18], [-16, -2, 23], [-22, -6, 17],
-    [-26, -12, 15], [-30, -3, 21], [-21, -15, 11],
+    [-9.5, -9.8, 16], [-13, -6.5, 21], [-12.4, -13.6, 0], [-17.5, -10, 18], [-16, -2, 23], [-22, -6, 17],
+    [-26, -12, 15], [-30, -3, 21], [-21, -15, 0],
     [13.6, -13.2, 16], [19, -9.5, 19], [22, -14, 13], [16, -16.2, 10], [26, -8, 17], [31, -12, 13],
   ];
-  for (const [x, z, h] of framing) add(x, z, h);
+  // (Two of them, no height given, are no longer there: they stood out on the face of the cliff by the
+  // stair, one across the head of it and one with its boughs in the way of whoever was climbing. Their
+  // share of the dice is still thrown, so that every other tree is the one it was.)
+  for (const [x, z, h] of framing) {
+    if (h) add(x, z, h);
+    else for (let i = 0; i < 5; i++) r();
+  }
   const tryAdd = (x: number, z: number, h: number, minY: number) => {
     const y = heightAt(x, z);
     if (y < minY) return;

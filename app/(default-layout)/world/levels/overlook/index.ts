@@ -89,7 +89,7 @@ const collarR = (t: number) => lerp(22, 8.5, t) * 1.9;
  *  (the other way round, the first press of the pedal went through the camp and off the cliff) */
 const PICKUP: [number, number, number] = [15.5, -7.0, 148];
 /** how many pines were placed by hand to frame the view (the first ones plantPines() returns) */
-const FRAMING = 15;
+const FRAMING = 13;
 const PINE_CELL = 32;
 const pineCell = (x: number, z: number) => (Math.floor(x / PINE_CELL) + 512) * 1024 + Math.floor(z / PINE_CELL) + 512;
 
@@ -196,6 +196,8 @@ export default class Overlook implements Level {
   private birds!: { mesh: Mesh; pos: Float32Array; list: { r: number; h: number; ph: number; sp: number; flap: number }[] };
   private owl!: { head: Object3D; pos: Vector3; facing: number; yaw: number; want: number; spin: number; blink: number; hold: number; eyes: number[] };
   private moonIt!: Interactable;
+  /** the boulders scattered on the land: where each is, and how big */
+  private boulders: [number, number, number][] = [];
   /** the turning of the sky: where the moon and the stars are */
   private heavens = new Heavens();
   /** the constellation's stars as they stand with the sky at rest */
@@ -374,7 +376,7 @@ export default class Overlook implements Level {
     // the floatplane, kept round the point under the cliff (see dock.ts)
     this.interactables.push(this.extra.dock.plane.interactable);
     // what the far places look like from close to: built when somebody comes near, and not before
-    this.afield = new Afield({ engine, root: this.root, tex: this.tex, solid: this.solid, fire: FIRE, arch: ARCH, tower: TOWER, quay: this.extra.quay, pierEnd: this.pierEnd, clear: [[PICKUP[0], PICKUP[1], 3.4], [6.9, -11.7, 3.2], [WILL[0], WILL[1], 1.8]] });
+    this.afield = new Afield({ engine, root: this.root, tex: this.tex, solid: this.solid, fire: FIRE, arch: ARCH, tower: TOWER, quay: this.extra.quay, pierEnd: this.pierEnd, clear: [[PICKUP[0], PICKUP[1], 3.4], [6.9, -11.7, 3.2], [WILL[0], WILL[1], 1.8]], rocks: this.boulders });
     this.walk = {
       solid: this.solid,
       water: SEA,
@@ -739,6 +741,7 @@ export default class Overlook implements Level {
     const stoneA: RGB = [0.8, 0.78, 0.8];
     const stoneB: RGB = [1.05, 1.03, 1.03];
     const boulder = (x: number, z: number, size: number, sink = 0.35, squash: [number, number, number] = [1, 0.7, 1]) => {
+      this.boulders.push([x, z, size]);
       rock.reset().translate(x, heightAt(x, z) - size * sink, z).rotateY(r() * TAU);
       rock.blob(size, { seed: Math.floor(r() * 1e6), jitter: 0.28, detail: size > 2 ? 1 : 0, squash, color: stoneA, colorTop: stoneB, uvScale: 0.4 });
     };
@@ -801,6 +804,8 @@ export default class Overlook implements Level {
       if (Math.hypot(x - FIRE[0], z - FIRE[1]) < 1.9 || Math.hypot(x - RADIO[0], z - RADIO[1]) < 1 || Math.hypot(x - PICKUP[0], z - PICKUP[1]) < 2.9) continue;
       // (nor where Will sits against the log, his feet toward the fire and his tail out beside him)
       if (Math.hypot(x - WILL[0], z - WILL[1]) < 1.7) continue;
+      // (nor up through a boulder)
+      if (this.boulders.some(([bx, bz, size]) => Math.hypot(x - bx, z - bz) < size * 1.25 + s * 0.6)) continue;
       for (let j = 0; j < 2; j++) {
         tuft.rotateY(Math.PI / 2);
         tuft.quad([-s, 0, 0], [s, 0, 0], [s, s * 1.3, 0], [-s, s * 1.3, 0], [0, 0, 1, 1], [k, k, k * 0.9]);

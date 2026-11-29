@@ -29,6 +29,8 @@ export interface AfieldCtx {
   pierEnd: { x: number; z: number; dx: number; dz: number };
   /** places to leave bare: [x, z, radius] */
   clear: [number, number, number][];
+  /** the land's own boulders: where each is, and how big (grass does not grow up through them) */
+  rocks: [number, number, number][];
 }
 
 interface Scatter {
@@ -176,18 +178,18 @@ export class Afield {
       }
       return null;
     };
+    // (The grass is decided first and planted last: by then it is known where this patch's own boulders
+    // have come down, and nothing is planted where it would grow up through one of them, or through one
+    // of the land's own. The dice are thrown in the order they always were, so nothing else has moved.)
+    const grass: { p: [number, number, number]; s: number; k: number; turn: number }[] = [];
     for (let i = 0; i < o.tufts; i++) {
       const p = spot(true);
       const s = 0.26 + r() * 0.34;
       const k = (o.bare ? 0.34 : 0.5) + r() * 0.4;
       const turn = r() * TAU;
-      if (!p) continue;
-      tuft.reset().translate(p[0], p[1] - 0.03, p[2]).rotateY(turn);
-      for (let j = 0; j < 2; j++) {
-        tuft.rotateY(Math.PI / 2);
-        tuft.quad([-s, 0, 0], [s, 0, 0], [s, s * 1.3, 0], [-s, s * 1.3, 0], [0, 0, 1, 1], [k, k, k * 0.9]);
-      }
+      if (p) grass.push({ p, s, k, turn });
     }
+    const rocks: [number, number, number][] = [];
     const stoneA: RGB = [0.78, 0.76, 0.8];
     const stoneB: RGB = [1.05, 1.03, 1.03];
     for (let i = 0; i < o.stones; i++) {
@@ -207,6 +209,15 @@ export class Afield {
       if (!p) continue;
       boulder.reset().translate(p[0], p[1] - size * 0.36, p[2]).rotateY(turn);
       boulder.blob(size, { seed, jitter: 0.28, detail: 1, squash: [1, 0.66, 1], color: stoneA, colorTop: stoneB, uvScale: 0.42 });
+      rocks.push([p[0], p[2], size]);
+    }
+    for (const { p, s, k, turn } of grass) {
+      if ([...rocks, ...c.rocks].some(([bx, bz, size]) => Math.hypot(p[0] - bx, p[2] - bz) < size * 1.25 + s * 0.6)) continue;
+      tuft.reset().translate(p[0], p[1] - 0.03, p[2]).rotateY(turn);
+      for (let j = 0; j < 2; j++) {
+        tuft.rotateY(Math.PI / 2);
+        tuft.quad([-s, 0, 0], [s, 0, 0], [s, s * 1.3, 0], [-s, s * 1.3, 0], [0, 0, 1, 1], [k, k, k * 0.9]);
+      }
     }
     return [...this.add(tuft, this.mats.tuft), ...this.add(pebble, this.mats.rock), ...this.add(boulder, this.mats.rock, true)];
   }

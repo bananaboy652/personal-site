@@ -711,9 +711,13 @@ export class Explore {
     const pz = z + lz * cs;
     const gy = ground(px, pz);
     const H = 3.3;
+    // each end is an A: two legs with their feet apart, leaning in to cross just above the beam they carry
+    const LEAN = 0.2;
+    const spread = ((H + 0.22) / Math.cos(LEAN)) * Math.sin(LEAN);
     for (const side of [-1.5, 1.5]) {
-      wood.reset().translate(px, gy - 0.3, pz).rotateY(yaw).translate(side, 0, 0).rotateX(0.2).box(0.16, H + 0.5, 0.16, DARK, WOOD_A, 0.7);
-      wood.reset().translate(px, gy - 0.3, pz).rotateY(yaw).translate(side, 0, 0).rotateX(-0.2).box(0.16, H + 0.5, 0.16, DARK, WOOD_A, 0.7);
+      for (const way of [-1, 1]) {
+        wood.reset().translate(px, gy - 0.3, pz).rotateY(yaw).translate(side, 0, way * spread).rotateX(-way * LEAN).box(0.16, H + 0.6, 0.16, DARK, WOOD_A, 0.7);
+      }
     }
     wood.reset().translate(px, gy + H - 0.16, pz).rotateY(yaw).box(3.4, 0.16, 0.16, WOOD_A, WOOD_B, 0.7);
     const seat = new Builder();
@@ -932,14 +936,20 @@ export class Explore {
       const mid = (b: Builder, lift: number) => b.reset().translate(tx + dx * (s0 + s1) / 2, (ya + yb) / 2 + lift, tz + dz * (s0 + s1) / 2).rotateY(yaw).rotateX(tilt);
       // the deck, and two heavy beams under it
       mid(wood, -0.3).box(W, 0.3, slope + 0.06, plank, plankHi, 0.3);
-      mid(walk, -0.3).box(W, 0.3, slope + 0.06);
+      // What is driven on is its top and nothing else, one length joined to the next along the very edge
+      // they share. (As a box to each length, the end of every box was a wall across the deck at each
+      // trestle, standing just proud of the length below it: a truck's nose met it going up, and its
+      // tail was knocked by it going down.)
+      const corner = (at: number, side: number, lift = 0): V3 => [tx + dx * at + dz * side, deckY(at) + lift, tz + dz * at - dx * side];
+      walk.reset().quad(corner(s0, -W / 2), corner(s0, W / 2), corner(s1, W / 2), corner(s1, -W / 2));
       for (const side of [-1.5, 1.5]) mid(wood, -0.62).translate(side, 0, 0).box(0.28, 0.34, slope + 0.06, DARK, WOOD_A, 0.5);
       // a rail either side: two bars on posts (and something solid, taller than it looks, to keep a truck on)
       for (const side of [-1, 1]) {
         const rx = side * (W / 2 - 0.12);
         for (const h of [0.5, 0.98]) mid(wood, h).translate(rx, 0, 0).box(0.09, 0.1, slope + 0.06, WOOD_A, WOOD_B, 0.6);
         at(wood, s0, -0.05).translate(rx, 0, 0).box(0.14, 1.17, 0.14, DARK, WOOD_A, 0.6);
-        mid(walk, 0.1).translate(rx, 0, 0).box(0.1, 1.3, slope + 0.06);
+        // (the same goes for what keeps a truck on: one upright sheet along each side, with no ends to it)
+        walk.reset().quad(corner(s0, rx, 0.05), corner(s1, rx, 0.05), corner(s1, rx, 1.5), corner(s0, rx, 1.5));
       }
     }
     // the trestles that carry it: a pair of legs under each joint, a beam across their heads, and braces
@@ -954,7 +964,9 @@ export class Explore {
       if (tall < 0.7) continue;
       [-1, 1].forEach((side, k) => {
         at(wood, s, 0).translate(side * 2.15, feet[k] - deckY(s), 0).box(0.3, top - feet[k], 0.3, DARK, WOOD_A, 0.5);
-        c.solid.circle(px + Math.cos(yaw) * side * 2.15, pz - Math.sin(yaw) * side * 2.15, 0.24, feet[k], top);
+        // (a leg gets in the way of whatever is down among them, and of nothing that is up on the deck:
+        // the deck above the next trestle uphill is higher than a truck's own wheels)
+        c.solid.circle(px + Math.cos(yaw) * side * 2.15, pz - Math.sin(yaw) * side * 2.15, 0.24, feet[k], top - 1.6);
       });
       at(wood, s, -0.92).box(W + 0.3, 0.3, 0.34, DARK, WOOD_A, 0.5);
       if (tall > 3.4) {
