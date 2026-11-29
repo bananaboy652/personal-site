@@ -58,6 +58,7 @@ import { Ground, Hull, type P3, inGap } from './road';
 import { Emitters, lampBuzz, machineHum, sockFlap, wireSong } from './sound';
 import { FLOOR, HEAD_SHORTER, type RoadPoint, TRACK_N, at, buildTerrain, descent, heightAt, plantPines, polar, railLine, riverN } from './terrain';
 import { type LocalTextures, createLocalTextures } from './textures';
+import { addCut, buildTunnel, inSummit, summitAbout, summitCut, summitTurn } from './tunnel';
 import { type Spark, inCorridor } from './town';
 
 /** The sky and the light, plus what this world adds to them. */
@@ -299,6 +300,8 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   /** the lower shrine's lanterns, what their light is worked into, and how brightly they burn */
   private shrine = { lamps: [] as { id: number; seed: number }[], mats: [] as ShaderMaterial[], k: 1, halo: 0 };
   private flameMat!: ShaderMaterial;
+  /** the summit tunnel's lamps (the one over its mouth first), what their light is worked into, and how brightly they burn */
+  private summit = { lamps: [] as number[], mats: [] as ShaderMaterial[], k: 1 };
   /** the plough's way round the yard in front of the shrine (gate.ts), how far round it each point is, and how far down the road it turns off */
   private loop: P3[] = [];
   private loopAt: number[] = [];
@@ -390,6 +393,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.buildVeil();
     this.buildLand();
     this.buildValley();
+    this.buildSummit();
     this.buildBend();
     this.buildTruck();
     this.cast = { will: { parent: this.carrier, at: [WILL[0], TRUCK.bedY, WILL[1]], yaw: WILL[2], pose: 'lounge', holding: 'handheld' } };
@@ -451,7 +455,8 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       vehicles: [this.drive.vehicle],
       tick: (dt, pl, v) => this.walkTick(dt, pl, v),
       // (everything but the bend itself is made when somebody first steps in: until then it is all snow)
-      surface: (x, z, y) => this.afield?.surface(x, z, y) ?? 'snow',
+      // (...and the summit tunnel's floor is dry road, whoever asks)
+      surface: (x, z, y) => (inSummit(x, y, z) !== null ? 'road' : (this.afield?.surface(x, z, y) ?? 'snow')),
     };
     // Working out what is solid, and building everything that lies beyond the
     // frame, takes a moment that the page should not have to wait for: it is
@@ -555,7 +560,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.lampK = 0;
     this.headK = 0;
     this.lampsOn = 0;
-    this.shrine.k = 0;
+    this.shrine.k = this.summit.k = 0;
     this.townOn = 0;
     this.snowAmt = 0;
     this.trackCount = 0;
@@ -903,8 +908,10 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
 
   private buildLand() {
     const shared = this.engine.shared;
-    const land = this.add(buildTerrain(), psxMaterial(shared, { map: this.local.snow, vertexColors: true, texFade: [50, 220] }));
-    this.solids.push(() => this.ground.add(land));
+    // (the summit tunnel's mouth is cut out of it, out of the picture and out of what is solid: see tunnel.ts)
+    const cut = summitCut();
+    const land = this.add(buildTerrain(), psxMaterial(shared, { map: this.local.snow, vertexColors: true, texFade: [50, 220], hole: cut }));
+    this.solids.push(() => addCut(this.ground, land, cut));
     this.drawn = drawnLand(land, ...at(32, 170), 70);
 
     // pines, heavy with snow: one small model drawn several hundred times
@@ -1053,6 +1060,30 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     }
     // the train: a row of lit windows
     for (let i = 0; i < 8; i++) this.train.ids.push(this.glows.add(0, FLOOR - 50, 0, i === 0 ? 4.5 : 2.6, [0, 0, 0]));
+  }
+
+  /** The summit tunnel at the far end of the shelf road, where the road comes into the valley (tunnel.ts). */
+  private buildSummit() {
+    const shared = this.engine.shared;
+    const [concrete, lining, snow, flames] = [new Builder(), new Builder(), new Builder(), new Builder()];
+    const hull = new Hull();
+    const tunnel = buildTunnel({ concrete, lining, snow, flames, hull });
+    concrete.bake(tunnel.outside);
+    snow.bake(tunnel.outside);
+    lining.bake(tunnel.inside);
+    const mats = [
+      psxMaterial(shared, { map: this.local.concrete, vertexColors: true, baked: true, twoSided: true, texFade: [140, 420] }),
+      // (the bore is under a roof: its own lamps light it, and the headlamps of whatever is driven into it)
+      psxMaterial(shared, { map: this.local.concrete, vertexColors: true, baked: true, indoors: true }),
+      psxMaterial(shared, { map: this.local.snow, vertexColors: true, baked: true }),
+      psxMaterial(shared, { map: this.tex.white, lit: false, vertexColors: true }),
+    ];
+    const made = [concrete, lining, snow, flames].map((b, i): [Builder, Mesh] => [b, this.add(b, mats[i])]);
+    this.solids.push(() => {
+      for (const [b, mesh] of made) hull.commit(this.ground, b, mesh.geometry);
+    });
+    this.summit.mats = mats;
+    this.summit.lamps = tunnel.lamps.map((l) => this.glows.add(l.at[0], l.at[1], l.at[2], l.size, [0, 0, 0]));
   }
 
   /** everything that is just snow lying on something, gathered into one mesh */
@@ -1431,6 +1462,11 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     }
     for (const m of sh.mats) m.uniforms.uBaked.value = sh.k;
     (this.flameMat.uniforms.uTint.value as Vector3).setScalar(0.05 + 0.95 * sh.k);
+    // the summit tunnel's lamps come on with the last of the valley's
+    const su = this.summit;
+    su.k = ease(su.k, this.lampsOn > this.lamps.length ? 1 : 0, 2.5);
+    su.lamps.forEach((id, i) => this.glows.setColor(id, (i ? 1.0 : 1.4) * su.k, (i ? 0.56 : 0.8) * su.k, (i ? 0.2 : 0.3) * su.k));
+    su.mats.forEach((m, i) => (i < 3 ? (m.uniforms.uBaked.value = su.k) : (m.uniforms.uTint.value as Vector3).setScalar(0.04 + 0.96 * su.k)));
     this.updateTrain(dt);
     this.updateCar(dt, time);
     if (walking && this.tag.mode === 'home' && this.fox.state === 'sit') this.tag.mode = 'tag';
@@ -1713,6 +1749,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     const e = this.engine;
     const t = this.drive.vehicle;
     const driving = v === t;
+    this.throughSummit(pl, v);
     this.drive.tick(dt, driving);
     this.afield.tick(dt, pl, v);
     if (v && !driving) return;                              // (in the plane: none of what follows is theirs)
@@ -1775,6 +1812,27 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       if (s.t > 0.8) Object.assign(s, { x: pl.x, y: pl.y, z: pl.z, t: 0 });
     }
     if (pl.y < FLOOR - 40) pl.place(s.x, s.y + 0.5, s.z, pl.yaw);
+  }
+
+  /** The summit tunnel turns about its middle whoever goes on past it (tunnel.ts): the walker, or what
+   *  they are driving, with their speed and the way they face. The fox, if it is at their heels in
+   *  there, is turned about with them, so that it is still at their heels. */
+  private throughSummit(pl: Player, v: Vehicle | null) {
+    const b = v ?? pl;
+    const to = summitTurn(b.x, b.y, b.z);
+    if (!to) return;
+    [b.x, b.z] = to;
+    b.vx = -b.vx;
+    b.vz = -b.vz;
+    if (v) {
+      v.heading += 180;
+      v.camYaw += 180;
+    } else pl.yaw += 180;
+    const fox = this.foxModel.group;
+    if (inSummit(fox.position.x, fox.position.y, fox.position.z) === null) return;
+    [fox.position.x, fox.position.z] = summitAbout(fox.position.x, fox.position.z);
+    fox.rotation.y += Math.PI;
+    this.fox.pos.set(fox.position.x, fox.position.y + 0.3, fox.position.z);
   }
 
   /** The fox when somebody is on foot. It tags along at a few paces, sits when

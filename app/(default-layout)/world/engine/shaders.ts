@@ -9,6 +9,7 @@ import {
   DoubleSide,
   FrontSide,
   type IUniform,
+  type Matrix4,
   NormalBlending,
   ShaderMaterial,
   type Texture,
@@ -149,6 +150,10 @@ uniform float uBaked;
 #ifdef BAKED
   attribute vec3 light;
 #endif
+#ifdef HOLE
+  uniform mat4 uHole;
+  varying vec3 vHole;
+#endif
 varying vec3 vColor;
 varying vec2 vUv;
 varying vec3 vAff;
@@ -184,10 +189,15 @@ void main() {
   #ifdef LIT
     vec3 n = normalize(mat3(m) * normal);
     vec3 V = -toV / max(dist, 1e-3);
-    vec3 L = uAmbient + uHemi * (n.y * 0.5 + 0.5)
-      + uSunCol * NDOT(dot(n, uSunDir)) + uFillCol * NDOT(dot(n, uFillDir));
-    // light wrapping round edges that are seen against the bright sky
-    L += uRimCol * pow(1.0 - abs(dot(n, V)), 3.0) * max(dot(-V, uSunDir), 0.0);
+    #ifdef INDOORS
+      // no sky in here: only the lamps (the moving ones, a headlamp's beam, and those worked out beforehand)
+      vec3 L = vec3(0.0);
+    #else
+      vec3 L = uAmbient + uHemi * (n.y * 0.5 + 0.5)
+        + uSunCol * NDOT(dot(n, uSunDir)) + uFillCol * NDOT(dot(n, uFillDir));
+      // light wrapping round edges that are seen against the bright sky
+      L += uRimCol * pow(1.0 - abs(dot(n, V)), 3.0) * max(dot(-V, uSunDir), 0.0);
+    #endif
     for (int i = 0; i < 4; i++) {
       vec3 d = uPointPos[i].xyz - wp.xyz;
       float len = length(d);
@@ -215,6 +225,9 @@ void main() {
   vAff = vec3(vUv * clip.w, clip.w);
   vFog = vec4(fogColor(toV), fogAmount(wp.xyz, dist) * uFogK);
   vTexFade = 1.0 - smoothstep(uTexFade.x, uTexFade.y, dist);
+  #ifdef HOLE
+    vHole = (uHole * wp).xyz;
+  #endif
 }
 `;
 
@@ -230,8 +243,15 @@ varying vec2 vUv;
 varying vec3 vAff;
 varying vec4 vFog;
 varying float vTexFade;
+#ifdef HOLE
+  varying vec3 vHole;
+#endif
 
 void main() {
+  #ifdef HOLE
+    // what lies inside the box is not there: a hill with a tunnel's mouth cut in it
+    if (all(lessThan(abs(vHole), vec3(1.0)))) discard;
+  #endif
   // Textures are laid straight across the screen with no regard for depth, the way a
   // PlayStation did it, which makes them swim. From a distance that is the look. Up close
   // it is all there is to see (and a polygon that passes behind the eye has no sane answer
@@ -305,6 +325,14 @@ export interface PsxOptions {
   /** the geometry carries a `light` attribute: lamp light worked out when the
    *  level was built (Builder.bake), added to the moving lights */
   baked?: boolean;
+  /** A box cut out of whatever this is drawn on: the matrix that takes a point in the world into
+   *  the box's own space, where the box is -1..1 on every axis. Nothing inside it is drawn. (The
+   *  land is one sheet with no underneath, so a tunnel's mouth has to be cut out of the picture of
+   *  it; what can be walked on is not changed.) */
+  hole?: Matrix4;
+  /** Under a roof, out of the sky's light: the sun, the moon and the open air do not light it, and its
+   *  lamps (and anybody's headlamps) are all the light there is. The inside of a tunnel. */
+  indoors?: boolean;
 }
 
 export function psxMaterial(shared: Uniforms, o: PsxOptions): ShaderMaterial {
@@ -317,11 +345,14 @@ export function psxMaterial(shared: Uniforms, o: PsxOptions): ShaderMaterial {
   if (o.windUv) defines.WIND_UV = '';
   if (o.emissive) defines.EMISSIVE_MASK = '';
   if (o.baked) defines.BAKED = '';
+  if (o.hole) defines.HOLE = '';
+  if (o.indoors) defines.INDOORS = '';
   if (blend === 'add') defines.ADDITIVE = '';
   if (blend === 'alpha') defines.TRANSLUCENT = '';
   return new ShaderMaterial({
     uniforms: {
       ...shared,
+      ...(o.hole ? { uHole: { value: o.hole } } : {}),
       map: { value: o.map },
       uUv: { value: new Vector4(...(o.uv ?? [1, 1, 0, 0])) },
       uTint: { value: v3(o.tint ?? [1, 1, 1]) },
