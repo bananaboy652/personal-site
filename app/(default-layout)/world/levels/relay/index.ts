@@ -886,7 +886,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       const cone = new Builder();
       // (broad at the tower, so that it is a line from any distance; narrow where it arrives, so that
       // whoever is flying sees a shaft come down onto them and is not simply inside a haze)
-      cone.prism(15, 3.2, 1, 6, { color: [1, 1, 1], colorTop: [0.8, 0.8, 0.8] });
+      cone.prism(15, 1.3, 1, 6, { color: [1, 1, 1], colorTop: [0.16, 0.16, 0.16] });
       this.towerBeamMat = psxMaterial(e.shared, { map: this.tex.white, lit: false, blend: 'add', twoSided: true, vertexColors: true, alpha: 0, tint: [1.0, 0.72, 0.46], fogScale: 0.15 });
       this.mesh(cone, this.towerBeamMat, this.towerBeam, 15);
       this.root.add(this.towerBeam);
@@ -923,9 +923,11 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     const k = smooth(0, 2.5, this.beamT) * smooth(26, 24.6, this.beamT);
     this.towerBeam.position.copy(top);
     this.towerBeam.quaternion.setFromUnitVectors(this.tmp2.set(0, 1, 0), this.towerDir);
-    this.towerBeam.scale.set(1, dist * 1.03, 1);
+    // (it stops at the aeroplane: carried on past it, whoever is following behind would be inside it)
+    this.towerBeam.scale.set(1, Math.max(1, dist - 1), 1);
     this.towerBeam.visible = k > 0.001;
-    mat.uniforms.uAlpha.value = 0.42 * k;
+    // (bright where it leaves the tower, all but spent where it arrives: what tells there is the aeroplane lit up)
+    mat.uniforms.uAlpha.value = 0.34 * k;
     // (it lights what it falls on: the aeroplane, and the cloud under it. The signal lamp's cone, if that is dark.)
     if (this.lampOn <= 0.004) spotLight(this.engine.shared, 0, top, this.towerDir, 1.5, dist * 4, 2.6 * k, 1.9 * k, 1.2 * k);
   }

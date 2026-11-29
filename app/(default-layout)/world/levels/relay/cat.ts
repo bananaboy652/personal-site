@@ -126,7 +126,8 @@ function eyes(): { b: Builder; shut: number[] } {
     return [v[0] * k * SQ[0], hy + v[1] * k * SQ[1], hz + v[2] * k * SQ[2]];
   };
   const lo = corner(4, [0, -0.5257, 0.8507]), hi = corner(5, [0, 0.5257, 0.8507]);
-  const W = 0.033, H = 0.02;
+  // (round enough, and level enough, to be a soft look: narrow slanted eyes are a cross cat's)
+  const W = 0.034, H = 0.024;
   for (const side of [1, -1]) {
     const out = corner(side > 0 ? 9 : 11, [side * 0.8507, 0, 0.5257]);
     // the facet's own frame: n out of it, u along it away from the nose, v up it
@@ -135,11 +136,13 @@ function eyes(): { b: Builder; shut: number[] } {
     const v = e1.clone().normalize();
     const u = new Vector3().crossVectors(v, n).normalize();
     if (u.x * side < 0) u.negate();
-    // its middle: so far out from the nose, a little above the middle of the face, and a hair proud of the fur
-    const mid = new Vector3((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2).addScaledVector(u, 0.039).addScaledVector(v, 0.0075).addScaledVector(n, 0.0022);
+    // its middle: so far out from the nose, far enough above the middle of the face to clear the muzzle
+    // (which stands out in front of it, and from most sides would hide the lower half of it), and a hair
+    // proud of the fur
+    const mid = new Vector3((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2).addScaledVector(u, 0.039).addScaledVector(v, 0.0115).addScaledVector(n, 0.0026);
     const at = (a: number, h: number, lift = 0): V3 => [mid.x + u.x * a + v.x * h + n.x * lift, mid.y + u.y * a + v.y * h + n.y * lift, mid.z + u.z * a + v.z * h + n.z * lift];
     // where a point of the open eye goes when the lids close: onto a line through the corners, sagging in the middle
-    const closed = (a: number, h: number) => 0.13 * H * (a / (W / 2)) - 0.16 * H * (1 - (a / (W / 2)) ** 2) + h * 0.13;
+    const closed = (a: number, h: number) => 0.06 * H * (a / (W / 2)) - 0.15 * H * (1 - (a / (W / 2)) ** 2) + h * 0.11;
     const tri = (p: [number, number][], c: RGB[], lift: number, gone = false) => {
       const open = p.map(([a, h]) => at(a, h, lift));
       // (wound to face out of the skull, whichever side of the nose it is on)
@@ -153,12 +156,12 @@ function eyes(): { b: Builder; shut: number[] } {
       }
     };
     // the almond: its inner corner low, its outer corner high, fuller above than below
-    const rim: [number, number][] = [[-0.5, -0.1], [-0.27, -0.4], [0.02, -0.5], [0.3, -0.34], [0.5, 0.15], [0.28, 0.46], [0, 0.52], [-0.28, 0.36]].map(([a, h]) => [a * W, h * H]);
+    const rim: [number, number][] = [[-0.5, -0.03], [-0.29, -0.36], [0.02, -0.45], [0.31, -0.33], [0.5, 0.09], [0.31, 0.47], [0.02, 0.57], [-0.29, 0.43]].map(([a, h]) => [a * W, h * H]);
     const DARK: RGB = [0.015, 0.015, 0.02], IRIS: RGB = [0.17, 0.2, 0.08];
     for (let i = 0; i < rim.length; i++) tri([[0, 0], rim[i], rim[(i + 1) % rim.length]], [DARK, IRIS, IRIS], 0);
     // the light in it: small, soft, up and to one side
     const LIGHT: RGB = [1.25, 1.35, 1.55];
-    const [la, lh, lr] = [-0.16 * W * side, 0.2 * H, 0.085 * W];
+    const [la, lh, lr] = [-0.15 * W * side, 0.22 * H, 0.105 * W];
     tri([[la - lr, lh], [la, lh - lr], [la + lr, lh]], [LIGHT, LIGHT, LIGHT], 0.0009, true);
     tri([[la + lr, lh], [la, lh + lr], [la - lr, lh]], [LIGHT, LIGHT, LIGHT], 0.0009, true);
   }
