@@ -13,15 +13,16 @@ export class Steps {
   private stroke = 0;
   private left = false;
 
-  /** Call every frame while somebody is on foot (not while they are driving). */
-  update(dt: number, pl: Player, walk: Walk, audio: AudioEngine) {
+  /** Call every frame while somebody is on foot (not while they are driving). `on` is what they are
+   *  stood on where that is not the level's to say: the boards of a boat, the wing of an aeroplane. */
+  update(dt: number, pl: Player, walk: Walk, audio: AudioEngine, on?: Surface) {
     if (!audio.running || pl.flying) {
       this.wasSwim = pl.swimming;
       this.wasGround = pl.onGround;
       return;
     }
     const speed = Math.hypot(pl.vx, pl.vz);
-    const at = (): Surface => walk.surface?.(pl.x, pl.z, pl.y) ?? 'dirt';
+    const at = (): Surface => on ?? walk.surface?.(pl.x, pl.z, pl.y) ?? 'dirt';
     if (!pl.onGround && !pl.swimming) this.fall = Math.min(this.fall, pl.vy);
 
     if (pl.swimming) {

@@ -252,11 +252,15 @@ export function buildTerrain(campFire: [number, number]): BufferGeometry {
   return g;
 }
 
+/** The sea's sheet: how many spokes it has, and how far out each of its rings is. */
+const SEA_SPOKES = 96;
+const SEA_RINGS: number[] = [0];
+for (let r = 24; r < 9000; r *= 1.13) SEA_RINGS.push(r);
+
 /** The sea: a flat fan of rings; the waves are made in the shader. */
 export function buildSea(): BufferGeometry {
-  const NA = 96;
-  const radii: number[] = [0];
-  for (let r = 24; r < 9000; r *= 1.13) radii.push(r);
+  const NA = SEA_SPOKES;
+  const radii = SEA_RINGS;
   const pos: number[] = [];
   const at = (i: number, a: number) => {
     const ang = (a / NA) * TAU;
@@ -273,6 +277,47 @@ export function buildSea(): BufferGeometry {
   g.computeBoundingSphere();
   return g;
 }
+
+/** Which triangle of the sea's sheet a place is over, and how much of each of its corners the place is:
+ *  nine numbers written to `out`, the x, the z and the share of each corner. The swell is worked out at
+ *  the corners and the sheet is drawn flat between them, and out in the bay they are tens of metres
+ *  apart: anything that is to sit in the water as it is drawn has to do the same sum (see Overlook.seaAt). */
+export function seaCorners(x: number, z: number, out: number[]): number[] {
+  const R = SEA_RINGS;
+  const step = TAU / SEA_SPOKES;
+  let ang = Math.atan2(x, -z);
+  if (ang < 0) ang += TAU;
+  const a = Math.min(SEA_SPOKES - 1, Math.floor(ang / step));
+  // (each ring is drawn as straight pieces from spoke to spoke: this is how far out the place is, measured along those)
+  const r = (Math.hypot(x, z) * Math.cos(ang - (a + 0.5) * step)) / Math.cos(step / 2);
+  let i = 0;
+  while (i < R.length - 2 && R[i + 1] <= r) i++;
+  const [s0, c0, s1, c1] = [Math.sin(a * step), -Math.cos(a * step), Math.sin((a + 1) * step), -Math.cos((a + 1) * step)];
+  // The four corners of the piece between those two spokes and those two rings, as buildSea makes them.
+  // It is drawn as two triangles that share its inner corner on the first spoke (a): one with both
+  // outer corners (c, d), one with the other inner corner and the outer corner beyond it (b, c).
+  const ax = s0 * R[i], az = c0 * R[i];
+  const bx = s1 * R[i], bz = c1 * R[i];
+  const cx = s1 * R[i + 1], cz = c1 * R[i + 1];
+  const dx = s0 * R[i + 1], dz = c0 * R[i + 1];
+  /** the triangle a, p, q and the place's share of each of its corners, written to `to`; answers with
+   *  the least of those shares (below nothing, the place is outside that triangle) */
+  const shares = (px: number, pz: number, qx: number, qz: number, to: number[]) => {
+    const d = (pz - qz) * (ax - qx) + (qx - px) * (az - qz);
+    if (Math.abs(d) < 1e-9) return -Infinity;
+    const wa = ((pz - qz) * (x - qx) + (qx - px) * (z - qz)) / d;
+    const wp = ((qz - az) * (x - qx) + (ax - qx) * (z - qz)) / d;
+    const wq = 1 - wa - wp;
+    to[0] = ax; to[1] = az; to[2] = wa;
+    to[3] = px; to[4] = pz; to[5] = wp;
+    to[6] = qx; to[7] = qz; to[8] = wq;
+    return Math.min(wa, wp, wq);
+  };
+  // (whichever of the two it is in; or, on the line between them, whichever it is less far out of)
+  if (shares(cx, cz, dx, dz, out) < shares(bx, bz, cx, cz, OTHER)) for (let k = 0; k < 9; k++) out[k] = OTHER[k];
+  return out;
+}
+const OTHER: number[] = [];
 
 const heightNow = heightAt;
 

@@ -28,7 +28,8 @@ import {
 } from 'three';
 import { applyAtmos, bearing, blend, dirFrom, pointLight } from '../../engine/atmos';
 import type { AudioSpec } from '../../engine/audio';
-import { Builder } from '../../engine/builder';
+import { Builder, type V3 } from '../../engine/builder';
+import { Deck } from '../../engine/deck';
 import type { Engine, Interactable, IntroKind, Level, Shot, Walk } from '../../engine/engine';
 import { FlameBatch, GlowBatch, Particles, morse } from '../../engine/fx';
 import { G } from '../../engine/font';
@@ -37,7 +38,7 @@ import { EMBER as HUD_EMBER, MUTED } from '../../engine/hud';
 import { Gate, Radio } from '../../engine/kit';
 import { Vehicle } from '../../engine/player';
 import { type RGB, TAU, clamp, hex, lerp, noise2, rad, rng, scaleRGB, smooth } from '../../engine/math';
-import { psxMaterial, ripple, starMaterial, waterMaterial } from '../../engine/shaders';
+import { psxMaterial, ripple, starMaterial, swellAt, waterMaterial } from '../../engine/shaders';
 import { Solid } from '../../engine/solid';
 import type { Surface } from '../../engine/surface';
 import { Sky } from '../../engine/sky';
@@ -51,7 +52,7 @@ import { TOWER, TOWER_BASE, TOWER_H, buildCollar, buildShaft, keepLevels, shaftH
 import { MOODS, MOOD_ORDER, type Mood } from './moods';
 import { Pickup } from './pickup';
 import { TIERS, boughTexture, buildPine } from './pines';
-import { PATH, ROAD, ROPE_WAY, SEA, TOP_WAY, type Tree, brinkZ, brinkZ0, buildSea, buildTerrain, groundAt, heightAt, plantPines } from './terrain';
+import { PATH, ROAD, ROPE_WAY, SEA, TOP_WAY, type Tree, brinkZ, brinkZ0, buildSea, buildTerrain, groundAt, heightAt, plantPines, seaCorners } from './terrain';
 import { layWay, offWay } from './ways';
 
 // The fire stands a good two metres back from the edge of the cliff (it used to sit right on the lip).
@@ -246,7 +247,12 @@ export default class Overlook implements Level {
   private solid = new Solid();
   private boatV!: Vehicle;
   private boatBoards!: Mesh;
+  /** the boat's lantern: its glow, where it hangs in the boat's own space, and its place in the order the lamps come on */
   private boatLamp = 0;
+  private boatLampAt = new Vector3();
+  private boatLampOrder = 0;
+  private boatMat!: ShaderMaterial;
+  private seaCell: number[] = [];
   /** the mood before scrolling is taken into account, and how far the page has turned the hour on */
   private base: Mood = MOODS.night;
   private scrollK = 0;
@@ -675,6 +681,9 @@ export default class Overlook implements Level {
     this.waterMat = waterMaterial(shared, this.tex.waterNoise);
     const sea = new Mesh(buildSea(), this.waterMat);
     sea.frustumCulled = false;
+    // (drawn after everything else that is solid, and after the lid over the boat's hull, which is what
+    // keeps it out of the boat: see buildBoat)
+    sea.renderOrder = 2;
     this.root.add(sea);
 
     // pines: one small model, drawn several hundred times
@@ -1040,39 +1049,237 @@ export default class Overlook implements Level {
     this.root.add(mesh);
     this.solid.add(mesh);
 
-    // a boat tied up at the end
+    this.buildBoat(heading, addLamp);
+  }
+
+  /** How high the sea stands at a place at this moment, as it is drawn. The swell is the water shader's:
+   *  it is worked out at the corners of the sea's sheet and the sheet is flat between them (seaCorners). */
+  private seaAt(x: number, z: number): number {
+    const c = seaCorners(x, z, this.seaCell);
+    const mat = this.waterMat;
+    const eye = this.engine.camera.position;
+    return SEA + swellAt(mat, c[0], c[1], eye) * c[2] + swellAt(mat, c[3], c[4], eye) * c[5] + swellAt(mat, c[6], c[7], eye) * c[8];
+  }
+
+  /** The boat tied up at the pier's end: a small open skiff with an outboard on her transom, somebody's,
+   *  kept ready to go. `heading` is the way the pier runs (a turn about Y). Her own front is her +Z, and
+   *  her starboard side her -X. */
+  private buildBoat(heading: number, addLamp: (x: number, y: number, z: number, size: number, color: RGB) => void) {
+    const shared = this.engine.shared;
+    interface Station { z: number; wg: number; yg: number; wb: number; yb: number }
+    // Her lines, as stations from the transom to the stem. At each: half her beam at the gunwale and how
+    // high the gunwale is; half her beam at the turn of the bottom and how high the bottom is. She has
+    // a little sheer, a square stern and a sharp bow, and is as long and as wide as the box she replaced.
+    const ST: Station[] = [
+      { z: -2.95, wg: 0.9, yg: 0.86, wb: 0.58, yb: 0.05 },
+      { z: -1.4, wg: 1.2, yg: 0.82, wb: 0.8, yb: 0 },
+      { z: 0.5, wg: 1.22, yg: 0.84, wb: 0.8, yb: 0 },
+      { z: 1.9, wg: 0.9, yg: 0.93, wb: 0.5, yb: 0.06 },
+      { z: 3.0, wg: 0.06, yg: 1.08, wb: 0.04, yb: 0.36 },
+    ];
+    /** her section at any place along her */
+    const at = (z: number): Station => {
+      let i = 0;
+      while (i < ST.length - 2 && ST[i + 1].z < z) i++;
+      const [a, b] = [ST[i], ST[i + 1]];
+      const t = clamp((z - a.z) / (b.z - a.z));
+      return { z, wg: lerp(a.wg, b.wg, t), yg: lerp(a.yg, b.yg, t), wb: lerp(a.wb, b.wb, t), yb: lerp(a.yb, b.yb, t) };
+    };
+    /** half the width of her inside at a height, at a place along her */
+    const beam = (z: number, y: number) => {
+      const st = at(z);
+      return lerp(st.wb, st.wg, clamp((y - st.yb) / (st.yg - st.yb)));
+    };
+    /** a four-cornered piece wound to look toward `out`, its grain running from p to q; shaded from `c` along p-q to `c2` along e-r */
+    const plank = (b: Builder, p: V3, q: V3, r: V3, e: V3, out: V3, c: RGB, c2: RGB = c, strakes = 1) => {
+      const [ux, uy, uz] = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+      const [vx, vy, vz] = [e[0] - p[0], e[1] - p[1], e[2] - p[2]];
+      const u0 = p[2] * 0.3;
+      const u1 = u0 + Math.hypot(ux, uy, uz) * 0.3;
+      b.reset();
+      if ((uy * vz - uz * vy) * out[0] + (uz * vx - ux * vz) * out[1] + (ux * vy - uy * vx) * out[2] >= 0) b.quad(p, q, r, e, [u0, 0, u1, strakes], c, c, c2, c2);
+      else b.quad(q, p, e, r, [u1, 0, u0, strakes], c, c, c2, c2);
+    };
+    /** a length of timber (or of anything) from one point to another */
+    const spar = (b: Builder, p: V3, q: V3, w: number, d: number, c: RGB, c2: RGB = c) => {
+      const [dx, dy, dz] = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+      const len = Math.hypot(dx, dy, dz);
+      b.reset().translate(p[0], p[1], p[2]).rotateY(Math.atan2(dx, dz)).rotateX(Math.acos(dy / len)).box(w, len, d, c, c2, 1);
+    };
+    const WOOD: RGB = [0.62, 0.56, 0.5];
+    const WOOD_HI: RGB = [1, 0.95, 0.9];
+    // (her top strake is painted: a sea green that has seen some weather)
+    const PAINT: RGB = [0.5, 0.92, 0.95];
+    const PAINT_HI: RGB = [0.66, 1.2, 1.22];
+    const IRON: RGB = [0.3, 0.3, 0.33];
+    const ROPE: RGB = [0.95, 0.84, 0.62];
+    const ROPE_HI: RGB = [1.15, 1.02, 0.78];
+    const chine = (st: Station, side: number): V3 => [side * st.wb, st.yb, st.z];
+    const rail = (st: Station, side: number): V3 => [side * st.wg, st.yg, st.z];
+    const wale = (st: Station, side: number): V3 => [side * lerp(st.wb, st.wg, 0.62), lerp(st.yb, st.yg, 0.62), st.z];
+
+    /* ---- the hull, her rail, and the lantern at her bow: what the camp's own view sees of her ---- */
     const hull = new Builder();
-    hull.scale(1, 1, 2.7).prism(0.8, 1.25, 0.8, 6, { color: [0.6, 0.55, 0.5], colorTop: [1, 0.95, 0.9], uRepeat: 3, vRepeat: 1, capBottom: true });
-    hull.reset().translate(0, 0.6, 0.6).box(0.12, 3.4, 0.12, [0.8, 0.75, 0.7]);
-    const boat = new Mesh(hull.build(), psxMaterial(shared, { map: this.tex.wood, vertexColors: true, twoSided: true }));
-    boat.position.set(px + end.x * (LEN + 1) - 3.4, SEA - 0.1, pz + end.z * (LEN + 1));
-    boat.rotation.y = heading + 0.4;
+    for (let i = 0; i + 1 < ST.length; i++) {
+      const [a, b] = [ST[i], ST[i + 1]];
+      for (const side of [-1, 1]) {
+        plank(hull, chine(a, side), chine(b, side), wale(b, side), wale(a, side), [side, 0, 0], WOOD, [0.86, 0.8, 0.74], 2);
+        plank(hull, wale(a, side), wale(b, side), rail(b, side), rail(a, side), [side, 0, 0], PAINT, PAINT_HI, 1);
+        spar(hull, [side * (a.wg + 0.01), a.yg, a.z], [side * (b.wg + 0.01), b.yg, b.z], 0.09, 0.05, [0.8, 0.74, 0.66], WOOD_HI);
+      }
+      plank(hull, chine(a, -1), chine(b, -1), chine(b, 1), chine(a, 1), [0, -1, 0], [0.5, 0.45, 0.4]);
+    }
+    // the transom, with a capping along its top; and the stem
+    const [stern, stem] = [ST[0], ST[ST.length - 1]];
+    plank(hull, chine(stern, 1), chine(stern, -1), rail(stern, -1), rail(stern, 1), [0, 0, -1], WOOD, WOOD_HI, 2);
+    spar(hull, [-stern.wg - 0.05, stern.yg, stern.z], [stern.wg + 0.05, stern.yg, stern.z], 0.09, 0.05, [0.8, 0.74, 0.66], WOOD_HI);
+    plank(hull, chine(stem, -1), chine(stem, 1), rail(stem, 1), rail(stem, -1), [0, 0, 1], WOOD, WOOD_HI);
+    // a scrap of deck in her bows, and stepped through it a short staff with a crook at its head: her
+    // lantern hangs from that at the height of the face of somebody stood in her
+    const fore = at(2.1);
+    plank(hull, [fore.wg - 0.02, fore.yg - 0.03, 2.1], [-fore.wg + 0.02, fore.yg - 0.03, 2.1], [-stem.wg, stem.yg - 0.03, stem.z], [stem.wg, stem.yg - 0.03, stem.z], [0, 1, 0], [0.74, 0.68, 0.6], WOOD_HI, 2);
+    spar(hull, [-fore.wg + 0.02, fore.yg - 0.02, 2.1], [fore.wg - 0.02, fore.yg - 0.02, 2.1], 0.06, 0.07, WOOD, WOOD_HI);
+    const [sx, sz] = [0, 2.48];
+    hull.reset().translate(sx, 0.4, sz).box(0.07, 1.82, 0.07, [0.56, 0.5, 0.44], [0.8, 0.74, 0.66], 1);
+    spar(hull, [sx, 2.17, sz + 0.04], [sx, 2.26, sz - 0.46], 0.045, 0.045, [0.66, 0.6, 0.54], [0.8, 0.74, 0.66]);
+    spar(hull, [sx, 1.86, sz], [sx, 2.2, sz - 0.26], 0.03, 0.03, IRON);
+    const lamp: V3 = [sx, 1.86, sz - 0.42];
+    this.boatLampAt.set(lamp[0], lamp[1], lamp[2]);
+    // (the lantern: a ring to hang by, a cap, four bars, a base, and the flame in the middle of it)
+    hull.reset().translate(lamp[0], lamp[1] + 0.2, lamp[2]).box(0.02, 0.19, 0.02, IRON);
+    hull.reset().translate(lamp[0], lamp[1] + 0.1, lamp[2]).rotateY(Math.PI / 4).prism(0.17, 0.03, 0.11, 4, { color: [0.34, 0.32, 0.34], colorTop: [0.5, 0.47, 0.48], capBottom: true });
+    for (const [cx, cz] of [[-0.075, -0.075], [0.075, -0.075], [-0.075, 0.075], [0.075, 0.075]]) hull.reset().translate(lamp[0] + cx, lamp[1] - 0.13, lamp[2] + cz).box(0.02, 0.24, 0.02, [0.3, 0.28, 0.3]);
+    hull.reset().translate(lamp[0], lamp[1] - 0.16, lamp[2]).box(0.2, 0.03, 0.2, [0.34, 0.32, 0.34]);
+    hull.reset().translate(lamp[0], lamp[1] - 0.12, lamp[2]).box(0.09, 0.15, 0.09, [2.6, 1.9, 0.9]);
+    // Her lantern lights her own boards. It goes where she goes, so the light is worked out once, here, in
+    // her own space, and the level turns it up and down with the lamp and with the hour (see update).
+    const glow = [{ pos: lamp, color: [1.5, 1.0, 0.52] as RGB, range: 7.5 }];
+    hull.bake(glow);
+    this.boatMat = psxMaterial(shared, { map: this.tex.wood, vertexColors: true, twoSided: true, baked: true });
+    const boat = new Mesh(hull.build(), this.boatMat);
+    // She lies alongside the end of the pier, on its west side, her bow to the open bay and her starboard
+    // side to the piles: clear of the pier's edge by the thickness of a fender, and of nothing overhead.
+    const [dx, dz] = [this.pierEnd.dx, this.pierEnd.dz];
+    const off = 1.8 + 1.22 + 0.22;
+    boat.position.set(this.pierEnd.x - dx * 1.1 + dz * off, SEA - 0.22, this.pierEnd.z - dz * 1.1 - dx * off);
+    boat.rotation.y = heading + 0.05;
     boat.frustumCulled = false;
     this.boat = boat;
     this.root.add(boat);
-    // boards and two thwarts in it, clear of the water it sits in. From the camp the hull is a few pixels and reads
-    // as it always did, so these are only there for somebody on foot, who looks down into it.
+
+    /* ---- what is in her: only there for somebody on foot, who looks down into her ---- */
     const boards = new Builder();
-    boards.translate(0, 0.26, 0).scale(1, 1, 2.7).prism(0.92, 0.92, 0.04, 6, { color: [0.5, 0.46, 0.42], colorTop: [0.72, 0.68, 0.62], uRepeat: 3, capTop: true });
-    for (const z of [-0.9, 1.25]) boards.reset().translate(0, 0.5, z).box(1.56, 0.06, 0.3, [0.7, 0.65, 0.6], [0.92, 0.87, 0.8], 0.5);
-    // the helmsman's thwart, in the stern, with a folded coat on it for a cushion
-    boards.reset().translate(0, 0.5, -1.95).box(1.26, 0.06, 0.36, [0.7, 0.65, 0.6], [0.92, 0.87, 0.8], 0.5);
+    const SOLE = 0.3;
+    const sole = [-2.9, -1.4, 0.5, 1.9, 2.3];
+    const DECK_A: RGB = [0.5, 0.46, 0.42];
+    const DECK_B: RGB = [0.72, 0.68, 0.62];
+    for (let i = 0; i + 1 < sole.length; i++) {
+      const [za, zb] = [sole[i], sole[i + 1]];
+      const [wa, wb] = [beam(za, SOLE) - 0.02, beam(zb, SOLE) - 0.02];
+      plank(boards, [wa, SOLE, za], [wb, SOLE, zb], [-wb, SOLE, zb], [-wa, SOLE, za], [0, 1, 0], DECK_B, DECK_A, 1.6);
+    }
+    // her ribs, between the thwarts
+    for (const z of [-2.45, -1.1, 0.25, 1.65]) {
+      const st = at(z);
+      for (const side of [-1, 1]) spar(boards, [side * (st.wb - 0.02), st.yb + 0.03, z], [side * (st.wg - 0.05), st.yg - 0.05, z], 0.05, 0.035, [0.5, 0.45, 0.4], [0.7, 0.64, 0.58]);
+    }
+    // three thwarts: the helmsman's in the stern, with a folded coat on it for a cushion, one amidships and one forward
+    const THWARTS: [number, number][] = [[-1.95, 0.36], [-0.5, 0.3], [1.15, 0.3]];
+    for (const [z, d] of THWARTS) boards.reset().translate(0, 0.5, z).box(beam(z, 0.53) * 2 - 0.02, 0.06, d, [0.7, 0.65, 0.6], [0.92, 0.87, 0.8], 0.5);
     boards.reset().translate(-0.3, 0.56, -1.95).box(0.42, 0.035, 0.32, [0.3, 0.36, 0.42], [0.4, 0.48, 0.54], 2);
-    // a small outboard hung on the stern (the boat's own front points down its +Z), and a can of fuel for it
+    // a small outboard clamped to the transom, and a can of fuel for it under the helmsman's elbow
+    boards.reset().translate(0, 0.46, -3.06).box(0.2, 0.4, 0.2, IRON, [0.4, 0.42, 0.46], 2);
     boards.reset().translate(0, 0.62, -3.3).box(0.3, 0.44, 0.36, [0.3, 0.32, 0.36], [0.44, 0.47, 0.52], 2);
     boards.reset().translate(0, -0.3, -3.42).box(0.08, 0.95, 0.1, [0.3, 0.32, 0.36]);
     // its tiller comes forward and to port, to the hand of whoever sits on that thwart, with a grip on the end of it
     boards.reset().translate(0, 0.96, -3.18).rotateY(0.25).rotateX(1.6).prism(0.03, 0.022, 0.86, 5, { color: [0.3, 0.3, 0.33], colorTop: [0.36, 0.36, 0.4] });
     boards.reset().translate(0, 0.96, -3.18).rotateY(0.25).rotateX(1.6).translate(0, 0.74, 0).prism(0.034, 0.034, 0.14, 5, { color: [0.16, 0.16, 0.18], capTop: true });
-    boards.reset().translate(0.42, 0.3, -1.3).box(0.24, 0.3, 0.16, [1.0, 0.3, 0.2], [1.2, 0.4, 0.26], 2);
+    boards.reset().translate(0.6, SOLE, -2.5).box(0.24, 0.3, 0.16, [1.0, 0.3, 0.2], [1.2, 0.4, 0.26], 2);
+    // What makes her somebody's. A blanket folded on the middle thwart; a crate and a tin pail on the
+    // boards; a coil of line in the bows; a pair of oars along the port side, for the day the motor
+    // will not start; and two fenders over the side she lies to the pier by.
+    boards.reset().translate(0.42, 0.56, -0.5).rotateY(0.08).box(0.52, 0.06, 0.27, [0.78, 0.3, 0.22], [0.98, 0.4, 0.28], 3);
+    boards.reset().translate(0.44, 0.62, -0.5).rotateY(0.08).box(0.46, 0.05, 0.25, [0.9, 0.78, 0.56], [1.1, 0.98, 0.74], 3);
+    boards.reset().translate(0.44, 0.67, -0.5).rotateY(0.08).box(0.47, 0.012, 0.07, [0.78, 0.3, 0.22]);
+    const CRATE: [number, number, number, number, number, number] = [-0.42, 0.32, 0.5, 0.3, 0.4, 0.1];
+    boards.reset().translate(CRATE[0], SOLE, CRATE[1]).rotateY(CRATE[5]).box(CRATE[2], CRATE[3], CRATE[4], [0.74, 0.66, 0.54], [1.0, 0.92, 0.78], 1.6);
+    boards.reset().translate(CRATE[0], SOLE + CRATE[3], CRATE[1]).rotateY(CRATE[5]).box(CRATE[2] + 0.03, 0.025, CRATE[4] + 0.03, [0.6, 0.53, 0.44], [0.8, 0.72, 0.6], 1.6);
+    boards.reset().translate(0.1, SOLE, 0.62).prism(0.11, 0.14, 0.24, 7, { color: [0.6, 0.64, 0.72], colorTop: [0.85, 0.9, 1.0], capBottom: true });
+    for (let i = 0; i < 3; i++) boards.reset().translate(0.24, SOLE + i * 0.05, 1.72).rotateY(i * 0.5).prism(0.25 - i * 0.04, 0.25 - i * 0.04, 0.05, 7, { color: ROPE, colorTop: ROPE_HI, capTop: true });
+    for (const x of [0.66, 0.78]) {
+      boards.reset().translate(x, 0.585, -1.0).rotateX(Math.PI / 2).prism(0.022, 0.022, 2.3, 5, { color: [0.8, 0.72, 0.6], colorTop: [1.0, 0.92, 0.78] });
+      boards.reset().translate(x, 0.575, 1.25).box(0.13, 0.02, 0.55, [0.8, 0.72, 0.6], [1.0, 0.92, 0.78], 2);
+    }
+    for (const z of [-0.75, 0.95]) {
+      const st = at(z);
+      boards.reset().translate(-st.wg - 0.1, st.yg - 0.42, z).prism(0.085, 0.085, 0.34, 6, { color: [0.95, 0.93, 0.85], colorTop: [1.2, 1.18, 1.08], capTop: true, capBottom: true });
+      spar(boards, [-st.wg - 0.1, st.yg - 0.08, z], [-st.wg + 0.02, st.yg + 0.04, z], 0.02, 0.02, ROPE);
+    }
+    boards.bake(glow);
     this.boatBoards = new Mesh(boards.build(), boat.material);
     this.boatBoards.frustumCulled = false;
     this.boatBoards.visible = false;
     boat.add(this.boatBoards);
-    addLamp(boat.position.x, SEA + 3.6, boat.position.z, 1.3, scaleRGB(hex('#ffd28a'), 0.8));
-    this.boatLamp = this.lamps[this.lamps.length - 1].id;
-    // (the eye of whoever has the tiller: they sit on the stern thwart, to starboard, their hips 0.62 m under this and their left hand on the tiller)
-    this.boatV = new Vehicle(this.engine, { object: boat, kind: 'boat', label: 'Take the boat', half: [1.25, 2.4], forward: Math.PI, maxSpeed: 13, chase: [9, 3.6], seat: [-0.3, 1.2, -1.95], draft: 0.1 });
+
+    // A lid over her, at the gunwale, that draws nothing and is only written to the depth of the picture,
+    // after everything in her and before the sea: the sea is then behind it wherever her inside shows,
+    // however she is heeling and whatever the swell is doing, and is never seen in her.
+    const lid = new Builder();
+    for (let i = 0; i + 1 < ST.length; i++) {
+      const [a, b] = [ST[i], ST[i + 1]];
+      plank(lid, [a.wg, a.yg - 0.03, a.z], [b.wg, b.yg - 0.03, b.z], [-b.wg, b.yg - 0.03, b.z], [-a.wg, a.yg - 0.03, a.z], [0, 1, 0], WOOD);
+    }
+    const lidMat = psxMaterial(shared, { map: this.tex.wood, twoSided: true });
+    lidMat.colorWrite = false;
+    const lidMesh = new Mesh(lid.build(), lidMat);
+    lidMesh.frustumCulled = false;
+    lidMesh.renderOrder = 1;
+    boat.add(lidMesh);
+
+    // What of her can be stood on (deck.ts): her boards, her thwarts, the crate and the deck in her bows.
+    // And her sides, which keep whoever is stood in her in (a jump clears them, and the deck in her bows
+    // is above them) and keep a swimmer out: they are taken a little higher than they are drawn, so that
+    // nobody stood on a thwart walks through the top of one, and a long way down, to stop a swimmer.
+    const stand = new Builder();
+    for (let i = 0; i + 1 < sole.length; i++) {
+      const [za, zb] = [sole[i], sole[i + 1]];
+      const [wa, wb] = [beam(za, SOLE) - 0.02, beam(zb, SOLE) - 0.02];
+      plank(stand, [wa, SOLE, za], [wb, SOLE, zb], [-wb, SOLE, zb], [-wa, SOLE, za], [0, 1, 0], WOOD);
+    }
+    for (const [z, d] of THWARTS) stand.reset().translate(0, SOLE, z).box(beam(z, 0.53) * 2 - 0.02, 0.26, d);
+    stand.reset().translate(CRATE[0], SOLE, CRATE[1]).rotateY(CRATE[5]).box(CRATE[2], CRATE[3], CRATE[4]);
+    plank(stand, [fore.wg, fore.yg - 0.03, 2.1], [-fore.wg, fore.yg - 0.03, 2.1], [-stem.wg, stem.yg - 0.03, stem.z], [stem.wg, stem.yg - 0.03, stem.z], [0, 1, 0], WOOD);
+    for (let i = 0; i + 1 < ST.length; i++) {
+      const [a, b] = [ST[i], ST[i + 1]];
+      for (const side of [-1, 1]) plank(stand, [side * a.wg, -0.9, a.z], [side * b.wg, -0.9, b.z], [side * b.wg, b.yg + 0.3, b.z], [side * a.wg, a.yg + 0.3, a.z], [side, 0, 0], WOOD);
+    }
+    plank(stand, [-stern.wg, -0.9, stern.z], [stern.wg, -0.9, stern.z], [stern.wg, stern.yg + 0.3, stern.z], [-stern.wg, stern.yg + 0.3, stern.z], [0, 0, -1], WOOD);
+    const deck = new Deck(boat, stand.build(), 'wood');
+    deck.solid.circle(sx, sz, 0.07, 0.4, 2.3);
+
+    boat.updateMatrixWorld(true);
+    const hung = this.boatLampAt.clone().applyMatrix4(boat.matrixWorld);
+    addLamp(hung.x, hung.y, hung.z, 1.1, scaleRGB(hex('#ffd28a'), 0.8));
+    const light = this.lamps[this.lamps.length - 1];
+    this.boatLamp = light.id;
+    this.boatLampOrder = light.order;
+    // (The eye of whoever has the tiller: they sit on the stern thwart, to starboard, their hips 0.62 m
+    // under this and their left hand on the tiller. Getting out leaves them stood on her boards, just
+    // forward of that thwart, wherever she is and whether or not she has stopped.)
+    this.boatV = new Vehicle(this.engine, {
+      object: boat,
+      kind: 'boat',
+      label: 'Sail',
+      half: [1.25, 2.4],
+      forward: Math.PI,
+      maxSpeed: 13,
+      chase: [9, 3.6],
+      seat: [-0.3, 1.2, -1.95],
+      draft: 0.22,
+      swell: (x, z) => this.seaAt(x, z),
+      out: [0.1, SOLE + 0.01, -1.2],
+    });
+    this.boatV.deck = deck;
   }
 
   /** The ruined arch out in the bay: this world's gate. */
@@ -1679,11 +1886,12 @@ export default class Overlook implements Level {
     this.figLocal.forEach((d, i) => this.sky.figure[i].copy(d).applyQuaternion(hv.q));
     const round = (((hv.turn + ahead) % 360) + 360) % 360;
     this.underPoints.visible = round > 0.8 && round < 359.2;
-    if (!this.boatV.occupied && !this.boatV.moved) {
-      this.boat.position.y = SEA - 0.15 + Math.sin(time * 0.9) * 0.16;
-      this.boat.rotation.z = Math.sin(time * 0.7) * 0.05;
-    }
-    this.glows.setPos(this.boatLamp, this.boat.position.x, this.boat.position.y + 3.7, this.boat.position.z);
+    // (tied up, the boat lies to the swell where she is; taken out, the engine sails her)
+    if (!this.boatV.occupied && !this.boatV.moved) this.boatV.moor(dt, SEA);
+    const hung = this.tmp.copy(this.boatLampAt).applyMatrix4(this.boat.matrixWorld);
+    this.glows.setPos(this.boatLamp, hung.x, hung.y, hung.z);
+    // (her lantern's light on her own boards, worked out when she was built: up with the lamp, and down by day)
+    this.boatMat.uniforms.uBaked.value = lampK(this.boatLampOrder) * (0.2 + 0.8 * dark);
     this.updateBirds(time);
     this.updateOwl(dt, time, dark);
     this.updateDeep(dt, time, dark);

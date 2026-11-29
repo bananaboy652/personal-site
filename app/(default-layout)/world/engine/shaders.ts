@@ -616,6 +616,7 @@ export function waterMaterial(shared: Uniforms, map: Texture, o: WaterOptions = 
         float b = wp.z * 0.13 * k - uTime * 1.1 * uWave.z + wp.x * 0.04 * k;
         float h = sin(a) + sin(b);
         vW = wp.xz;
+        // (swellAt, below, does this same sum for whatever must float on it: change one, change both)
         wp.y += h * amp;
         vH = h * 0.5;
         vec3 n = normalize(vec3(-cos(a) * 0.09 * k * amp * 5.0, 1.0, -cos(b) * 0.13 * k * amp * 5.0));
@@ -676,6 +677,21 @@ export function ripple(mat: ShaderMaterial, time: number, x: number, z: number, 
   const i = ((mat.userData.ripple as number | undefined) ?? 0) % list.length;
   list[i].set(x, z, time, strength);
   mat.userData.ripple = i + 1;
+}
+
+/** How far above its flat sheet a water material's swell lifts the point of it at world x, z, when it is
+ *  drawn for an eye at `eye`: the very sum its vertex shader does. For whatever must float on that
+ *  water. (The shader does this at the sheet's corners only, and the sheet is drawn flat between them:
+ *  where the corners are far apart, ask at those and fill in between them, as the picture does.) */
+export function swellAt(mat: ShaderMaterial, x: number, z: number, eye: { x: number; z: number }): number {
+  const u = mat.uniforms;
+  const wave = u.uWave.value as Vector3;
+  const calm = u.uCalm.value as Vector2;
+  const time = u.uTime.value as number;
+  const far = Math.min(1, Math.max(0, (Math.hypot(x - eye.x, z - eye.z) - calm.x) / (calm.y - calm.x)));
+  const amp = wave.x * (1 - far * far * (3 - 2 * far));
+  const k = 1 / wave.y;
+  return (Math.sin(x * 0.09 * k + time * 0.8 * wave.z) + Math.sin(z * 0.13 * k - time * 1.1 * wave.z + x * 0.04 * k)) * amp;
 }
 
 /* ---- lights and particles ------------------------------------------------ */

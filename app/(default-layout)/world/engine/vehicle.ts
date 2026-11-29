@@ -15,6 +15,7 @@
 //     dives and leans, takes off over a crest, and comes down with a bounce
 // A boat is simpler: it carries its way, turns about its middle, and heels.
 import { Euler, type Object3D, Quaternion, Vector3 } from 'three';
+import type { Deck } from './deck';
 import type { Engine, Interactable } from './engine';
 import { clamp, lerp, rad, smooth } from './math';
 import { type MakeName, Motor } from './motor';
@@ -116,7 +117,7 @@ export interface VehicleOptions {
   /** what sort of machine it is: its weight, its gearing and its voice follow from this.
    *  Default: 'kei' for a car, 'outboard' for a boat. */
   make?: MakeName;
-  /** what the prompt says when you can get in, e.g. "Drive the truck" */
+  /** what the prompt says when you can get in: one word for what is done with it ("Drive", "Sail", "Pilot") */
   label: string;
   /** half its width and half its length, metres */
   half: [number, number];
@@ -144,6 +145,13 @@ export interface VehicleOptions {
   headroom?: number;
   /** boats: how far the hull sits below the waterline */
   draft?: number;
+  /** Boats: how high the water stands at a place at this moment, where the level draws it with a swell
+   *  and not flat. The hull then sits in that water where it is and lies to its slope, in place of
+   *  a bob of its own, so that the sea it floats on is never drawn inside it. */
+  swell?: ((x: number, z: number) => number) | null;
+  /** Where somebody getting out is left standing, in the model's own space: on its own boards, if it
+   *  has a `deck` to stand on. Default: a step to its left, on the ground. */
+  out?: [number, number, number] | null;
   /** how close you must be to get in */
   reach?: number;
   /** cars: how far ahead of and behind the model's origin its axles are, metres
@@ -235,6 +243,9 @@ export class Vehicle {
   readonly o: Required<Omit<VehicleOptions, 'object'>> & { object: Object3D };
   readonly interactable: Interactable;
   readonly motor: Motor;
+  /** What of it somebody on foot can stand on and walk about on, and is carried along by (deck.ts): a
+   *  boat's boards, a plane's floats and wings. Whoever builds its model gives it one; most have none. */
+  deck: Deck | null = null;
 
   private car: Car | null = null;
   private boat: Boat | null = null;
@@ -294,6 +305,8 @@ export class Vehicle {
       wheels: [],
       headroom: 99,
       rider: [0, 0, 0],
+      swell: null,
+      out: null,
       ...options,
       make,
     };
@@ -397,9 +410,14 @@ export class Vehicle {
     return true;
   }
 
-  /** Where somebody getting out of it should be put (their feet), or null for the usual place: a step to its left. */
+  /** Where somebody getting out of it should be put (their feet), or null for the usual place: a step
+   *  to its left. One with somewhere of its own to stand (`out`) leaves them there, wherever it has
+   *  got to and whether or not it has stopped. */
   alight(): [number, number, number] | null {
-    return null;
+    const at = this.o.out;
+    if (!at) return null;
+    const p = this.tmp.set(at[0], at[1], at[2]).applyMatrix4(this.o.object.matrixWorld);
+    return [p.x, p.y + 0.05, p.z];
   }
 
   /** Put it somewhere, pointing some way. */
@@ -963,14 +981,48 @@ export class Vehicle {
       if (hit > 0.6) this.knocked = Math.max(this.knocked, hit * 0.6);
     }
     // it lifts its bow as it gets going and settles as it planes, leans into its turns, and rides the swell
-    const c = this.clock;
     const way = clamp(Math.abs(u) / b.top);
     const bow = Math.max(0, this.gas) * 0.085 * (1 - smooth(0.35, 0.9, way)) + way * 0.02 - clamp((before - u) / dt, -4, 4) * 0.006;
-    const k = Math.min(1, dt * 3.2);
-    this.pitch += (bow + Math.sin(c * 0.8 + this.z * 0.04) * 0.035 - this.pitch) * k;
-    this.roll += (clamp(-this.yawV * u * 0.03, -0.3, 0.3) + Math.sin(c * 0.7) * 0.05 - this.roll) * k;
-    this.y = level - o.draft + Math.sin(c * 0.9 + this.x * 0.05) * 0.16 + way * 0.05;
+    this.lie(dt, level, bow, clamp(-this.yawV * u * 0.03, -0.3, 0.3), way * 0.05);
+  }
+
+  /** Sit a boat in the water where it is. `bow` and `heel` are what its own way adds to its attitude
+   *  (nose up, right side up; radians) and `lift` to its height. */
+  private lie(dt: number, level: number, bow: number, heel: number, lift: number) {
+    const o = this.o;
+    // (just put there, it sits right at once; after that its attitude takes a moment to follow)
+    const k = this.fresh ? 1 : Math.min(1, dt * 3.2);
+    this.fresh = false;
     this.vy = 0;
+    if (o.swell) {
+      // The level's water has a shape of its own. Sound it ahead, astern and on either beam: the hull
+      // sits at the height of that water and lies to its slope, and has no bob of its own (which would
+      // put its boards under a sea that is going the other way).
+      const hr = rad(this.heading);
+      const fx = Math.sin(hr), fz = -Math.cos(hr);
+      const L = o.half[1] * 0.75, W = o.half[0] * 0.75;
+      const ahead = o.swell(this.x + fx * L, this.z + fz * L);
+      const astern = o.swell(this.x - fx * L, this.z - fz * L);
+      const right = o.swell(this.x - fz * W, this.z + fx * W);
+      const left = o.swell(this.x + fz * W, this.z - fx * W);
+      this.pitch += (bow + Math.atan2(ahead - astern, 2 * L) - this.pitch) * k;
+      this.roll += (heel + Math.atan2(right - left, 2 * W) - this.roll) * k;
+      this.y = (ahead + astern + right + left) / 4 - o.draft + lift;
+      return;
+    }
+    const c = this.clock;
+    this.pitch += (bow + Math.sin(c * 0.8 + this.z * 0.04) * 0.035 - this.pitch) * k;
+    this.roll += (heel + Math.sin(c * 0.7) * 0.05 - this.roll) * k;
+    this.y = level - o.draft + Math.sin(c * 0.9 + this.x * 0.05) * 0.16 + lift;
+  }
+
+  /** A boat that is tied up, going nowhere, with nothing else working it out: lie to the water where
+   *  it is. A level calls this each frame for a boat that has not been taken out. */
+  moor(dt: number, water: number) {
+    if (!this.boat || (dt <= 0 && !this.fresh)) return;
+    this.clock += dt;
+    this.lie(dt, water, 0, 0, 0);
+    this.sync();
   }
 
   /* ---- what goes with either ---- */

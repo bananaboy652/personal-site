@@ -565,3 +565,41 @@ export class Airframe {
     for (const m of this.materials) m.dispose();
   }
 }
+
+/** What of the aeroplane somebody on foot can stand on, as triangles in its own space (for a Deck: see
+ *  deck.ts): the top of the wing from tip to tip, the top of the cowl, the windscreen (which is a way
+ *  up from the one to the other), the spine back to the tail, the tailplane, and on floats the deck of
+ *  each float. Nothing of it gets in a walker's way: these are only floors. */
+export function standing(gear: PlaneGear): Builder {
+  const b = new Builder();
+  const floor = (p: V3, q: V3, r: V3, s: V3) => face(b, p, q, r, s, [0, 1, 0], [1, 1, 1]);
+  // the wing: each half as two strips, before and behind its crest, and the glass roof between the roots
+  for (const s of [-1, 1]) {
+    const [A, B] = [wingAt(s * 0.5), wingAt(s * 5.3)];
+    floor(A[4], A[3], B[3], B[4]);
+    floor(A[3], A[2], B[2], B[3]);
+  }
+  floor([-0.5, 0.75, -0.8], [0.5, 0.75, -0.8], [0.5, 0.75, 0.76], [-0.5, 0.75, 0.76]);
+  // along the top of the body, nose to tail: cowl, windscreen, and the spine behind the wing
+  for (const [i, j] of [[0, 1], [1, 2], [3, 4], [4, 5]]) {
+    const [p, q] = [BODY[i], BODY[j]];
+    floor([-p.wt, p.y1, p.z], [p.wt, p.y1, p.z], [q.wt, q.y1, q.z], [-q.wt, q.y1, q.z]);
+  }
+  // the tailplane, either side of the fin
+  for (const s of [-1, 1]) floor([0, 0.235, 2.72], [s * 1.6, 0.235, 2.98], [s * 1.6, 0.235, 3.3], [0, 0.235, 3.3]);
+  if (gear === 'floats') {
+    // The deck of each float (as it is built above: its half-width and its height at each station along
+    // it). It is taken a hand's breadth wider than it is drawn: it is a narrow thing to land a jump on,
+    // and nobody can see their own feet overhang it.
+    const decks: [number, number, number][] = [[-2.95, 0.03, -1.27], [-2.3, 0.27, -1.16], [-0.3, 0.31, -1.14], [2.75, 0.1, -1.18]];
+    const more = 0.1;
+    for (const s of [-1, 1]) {
+      for (let i = 0; i + 1 < decks.length; i++) {
+        const [za, wa, ya] = decks[i];
+        const [zb, wb, yb] = decks[i + 1];
+        floor([s * 1.3 - wa - more, ya, za], [s * 1.3 + wa + more, ya, za], [s * 1.3 + wb + more, yb, zb], [s * 1.3 - wb - more, yb, zb]);
+      }
+    }
+  }
+  return b;
+}

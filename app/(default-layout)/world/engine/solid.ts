@@ -12,7 +12,15 @@ const key = (ix: number, iz: number) => (ix + 32768) * 65536 + (iz + 32768);
 /** a triangle is floor if its normal is within about 63 degrees of straight up */
 const FLOOR = 0.45;
 
-export class Solid {
+/** What somebody on foot asks of whatever is under and around them: how high the floor is, and to be
+ *  kept out of the walls. A Solid answers for a level's own triangles, which never move; a Ground
+ *  (deck.ts) answers for those and for whatever can be stood on that does move. */
+export interface Footing {
+  floor(x: number, z: number, maxY?: number): number;
+  push(p: { x: number; z: number }, y: number, r: number, heights?: number[]): boolean;
+}
+
+export class Solid implements Footing {
   private t: number[] = [];
   private ny: number[] = [];
   private grids: Map<number, number[]>[] = SIZES.map(() => new Map());

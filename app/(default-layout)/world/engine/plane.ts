@@ -20,8 +20,9 @@
 // for a climb or a dive rather than for an angle; and no amount of pulling
 // asks the wing for more than it has. A crash is a noise, a skid and a stop.
 import type { Object3D } from 'three';
-import { Airframe, type AirframePose, GEAR, HULL, PILOT_EYE, type PlaneGear, stickTop } from './airframe';
+import { Airframe, type AirframePose, GEAR, HULL, PILOT_EYE, type PlaneGear, standing, stickTop } from './airframe';
 import type { V3 } from './builder';
+import { Deck } from './deck';
 import type { Engine } from './engine';
 import { clamp, hex, lerp, rad, smooth } from './math';
 import type { MotorState } from './motor';
@@ -44,7 +45,7 @@ export interface PlaneOptions {
   /** its paint, as '#rrggbb': the body, and the stripe along it */
   body?: string;
   trim?: string;
-  /** what the prompt says when you can get in (default "Fly the plane") */
+  /** what the prompt says when you can get in (default "Pilot") */
   label?: string;
   /** How far from where it is parked it may be flown, metres (default 2500). Beyond that it is
    *  brought round toward home: there is nothing out there to see. */
@@ -245,7 +246,7 @@ export class Plane extends Vehicle {
 
   constructor(engine: Engine, o: PlaneOptions) {
     const model = new Airframe(engine.shared, o.gear, hex(o.body ?? '#d8d2c0'), hex(o.trim ?? '#b5402c'));
-    const label = o.label ?? 'Fly the plane';
+    const label = o.label ?? 'Pilot';
     // (it is built about its middle, which is some way off the ground: it is put on its feet below)
     model.group.position.set(o.at[0], o.at[1] + 1.3, o.at[2]);
     model.group.rotation.y = -rad(o.heading);
@@ -263,9 +264,13 @@ export class Plane extends Vehicle {
       // (the cabin's glass roof is a metre over the pilot's hips)
       headroom: 1.0,
       reach: 3,
+      // (on floats, whoever gets out on the water steps down onto the left float, beside the cabin door: see alight)
+      out: o.gear === 'floats' ? [-1.3, -1.14, -0.3] : null,
     });
     this.eng = engine;
     this.model = model;
+    // its wing, its nose and its floats can be stood on, parked or adrift
+    this.deck = new Deck(model.group, standing(o.gear).build(), 'metal');
     this.undercarriage = o.gear;
     this.pts = GEAR[o.gear];
     this.feet = FEET[o.gear];
@@ -338,6 +343,8 @@ export class Plane extends Vehicle {
 
   /** Where somebody getting out should be put: beside the cabin, on whatever is there to stand on. */
   override alight(): [number, number, number] | null {
+    // afloat on its floats, there is a float to step out onto, wherever it has got to
+    if (this.undercarriage === 'floats' && this.afloat > 0.05) return super.alight();
     const s = this.land;
     if (!s) return null;
     const hr = rad(this.heading);

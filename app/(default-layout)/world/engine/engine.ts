@@ -20,6 +20,7 @@ import {
 } from 'three';
 import { clearLights } from './atmos';
 import { AudioEngine, type AudioSpec } from './audio';
+import { type Deck, Ground } from './deck';
 import { Hud, isHidden } from './hud';
 import { clamp, lerp, rad, smooth } from './math';
 import type { Mirror } from './mirror';
@@ -312,6 +313,10 @@ export class Engine {
   readonly explore = { on: false, t: 0, vehicle: null as Vehicle | null, orbit: 0, seat: false, hint: 0, idle: 0 };
   /** something has hold of the walker and moves them itself (see hold) */
   private carry: ((dt: number, pl: Player) => boolean) | null = null;
+  /** what is under a walker's feet: the level's ground, and whatever of its vehicles can be stood on (deck.ts) */
+  private ground = new Ground();
+  /** the deck the walker is stood on (or in the air over), which takes them with it: see afoot */
+  private riding: Deck | null = null;
   /** lying on your back somewhere, looking at the sky (see rest), or sat on the ground (see sit): `t` runs 0..1 as you go down */
   private lying = { on: false, t: 0, x: 0, y: 0, z: 0, yaw: 0, sit: false, pitch: 0, use: null as (() => void) | null };
   onFirstFrame: (() => void) | null = null;
@@ -396,6 +401,7 @@ export class Engine {
     this.audio.setSpec(level.audio);
     this.talk.close();
     this.carry = null;
+    this.riding = null;
     this.lying.on = false;
     this.lying.t = 0;
     this.people.setLevel(level);
@@ -956,6 +962,7 @@ export class Engine {
     ex.on = false;
     ex.t = 0;
     this.carry = null;
+    this.riding = null;
     this.lying.on = false;
     this.lying.t = 0;
     this.hud.menu = null;
@@ -980,7 +987,17 @@ export class Engine {
       const at = was.alight();
       if (at) pl.place(at[0], at[1], at[2], was.heading);
       else pl.place(was.x - Math.cos(hr) * side, was.y + 0.4, was.z - Math.sin(hr) * side, was.heading);
+      // (left standing on its own boards, they go on with it from this moment, wherever it is going)
+      const deck = was.deck;
+      if (deck) {
+        deck.refresh();
+        if (deck.floor(pl.x, pl.z, pl.y + 0.3) > pl.y - 0.6) {
+          deck.hold(pl);
+          this.riding = deck;
+        }
+      }
     }
+    if (v) this.riding = null;
     ex.vehicle = v;
     // (nothing an aeroplane's stick or lever was last asked for is carried into the next thing)
     this.controls.stick = 0;
@@ -1140,6 +1157,15 @@ export class Engine {
       if (v === ex.vehicle) v.update(dt, c.r, c.f, c.jump, w.solid, water, w.surface);
       else if (Math.abs(v.speed) > 0.05 || v.moved) v.update(dt, 0, 0, false, w.solid, water, w.surface);
     }
+    // what can be stood on that moves (deck.ts): where each of those is now
+    const ground = this.ground;
+    ground.solid = w.solid;
+    ground.decks.length = 0;
+    for (const each of w.vehicles ?? []) {
+      if (!each.deck || each === ex.vehicle) continue;
+      each.deck.refresh();
+      ground.decks.push(each.deck);
+    }
     const v = ex.vehicle;
     if (v) {
       pl.x = v.x;
@@ -1151,13 +1177,47 @@ export class Engine {
       if (ex.idle > 1.6 && Math.abs(v.speed) > 1.5) ex.orbit *= Math.exp(-dt * 2.2);
     } else if (this.carry) {
       if (!this.carry(dt, pl)) this.carry = null;
-    } else if (!this.lieAbout(dt, c)) pl.update(dt, c, w.solid, water);
+    } else if (!this.lieAbout(dt, c)) this.afoot(dt, c, water);
+    if (v || this.carry || this.lying.t > 0) this.riding = null;
     w.tick?.(dt, pl, v);
     // the horn, if the level did not take it for something of its own
     if (c.horn) {
       c.horn = false;
       v?.horn();
     }
+  }
+
+  /** One frame of somebody on their feet. The floor may be a level's own or the deck of something that
+   *  moves (a boat's boards, a wing): whoever is stood on a deck, or is in the air just over one, is
+   *  first taken wherever it has gone since the last frame, and then walks about on it as on anything
+   *  else. Stepping or jumping clear of it, they keep for a moment the speed it was giving them. */
+  private afoot(dt: number, c: Controls, water: number | null) {
+    const pl = this.player;
+    const ground = this.ground;
+    let was = this.riding && ground.decks.includes(this.riding) ? this.riding : null;
+    let vx = 0;
+    let vz = 0;
+    if (was && dt > 0) {
+      const x = pl.x;
+      const z = pl.z;
+      // (put somewhere else since the last frame, by a gate or anything else, they are not carried back)
+      if (!was.carry(pl)) was = null;
+      vx = (pl.x - x) / dt;
+      vz = (pl.z - z) / dt;
+    }
+    pl.update(dt, c, ground, water);
+    // which deck they are on now, if any: the floor under their feet (or under their jump) is its floor
+    const gap = pl.y - ground.floor(pl.x, pl.z, pl.y + 0.3);
+    const now = ground.on && !pl.swimming && !pl.flying && gap < (pl.onGround ? 0.3 : 2.5) ? ground.on : null;
+    if (now) now.hold(pl);
+    else if (was && !pl.onGround && !pl.swimming) {
+      // (as fast as a boat or a taxiing plane goes, and no faster: one that is put somewhere else all at
+      // once has not thrown anybody)
+      const k = Math.min(1, 20 / Math.max(1e-6, Math.hypot(vx, vz)));
+      pl.vx += vx * k;
+      pl.vz += vz * k;
+    }
+    this.riding = now;
   }
 
   /** Where the walker's eye is: in the head, or behind what is being driven. */
@@ -1256,7 +1316,7 @@ export class Engine {
     this.walkAbout(real);
     // (what their feet sound like; a vehicle has its own voice)
     const w = this.level?.walk;
-    if (this.explore.on && w && !this.explore.vehicle) this.steps.update(real, this.player, w, this.audio);
+    if (this.explore.on && w && !this.explore.vehicle) this.steps.update(real, this.player, w, this.audio, this.riding?.surface);
     this.fall.update(real, this.player, this.explore.on && !this.explore.vehicle && this.lying.t <= 0 && !this.carry, this.audio);
     this.updateCamera(dt, real);
     // scrolling the page changes the scene (the level decides how), not the view

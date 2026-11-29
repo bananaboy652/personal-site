@@ -1,9 +1,10 @@
 // Getting about in a world: on foot (walk, run, jump, swim), or in something
 // you can drive or fly. Nothing here knows about any one
-// world; it only asks the level's Solid where the ground and the walls are.
+// world; it only asks where the ground and the walls are: of the level's Solid,
+// and of anything that moves and can be stood on (deck.ts).
 import { rushOf } from './fall';
 import { clamp, rad } from './math';
-import type { Solid } from './solid';
+import type { Footing } from './solid';
 
 /** What the keys, the stick or a finger are asking for this frame. */
 export interface Controls {
@@ -105,7 +106,7 @@ export class Player {
     this.pitch = clamp(this.pitch - dy, -88, 88);
   }
 
-  update(dt: number, c: Controls, solid: Solid, water: number | null) {
+  update(dt: number, c: Controls, solid: Footing, water: number | null) {
     this.splashed = false;
     this.footfall = false;
     this.landed = 0;
