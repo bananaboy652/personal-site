@@ -149,6 +149,12 @@ export interface VehicleOptions {
   /** How much room there is over the driver's hips before a roof, metres. A figure that is taller than
    *  that sat down keeps its head (and its ears) under it. Default: no roof. */
   headroom?: number;
+  /** What the driver's hands are on, in the model's own space, so that their figure can put them there:
+   *  `at` the middle of a steering wheel, with its `radius` and how far its face is tipped up from
+   *  looking squarely back at the driver (`lean`, radians: a car's is about 0.5, a lorry's flat wheel
+   *  over 1); or, with no radius, the end of a tiller, which one hand takes. (A plane says where its
+   *  stick is as it moves: Plane.grip.) Without it they hold a wheel of their own imagining. */
+  helm?: { at: [number, number, number]; radius?: number; lean?: number } | null;
   /** boats: how far the hull sits below the waterline */
   draft?: number;
   /** Boats: how high the water stands at a place at this moment, where the level draws it with a swell
@@ -343,6 +349,7 @@ export class Vehicle {
       rider: [0, 0, 0],
       swell: null,
       out: null,
+      helm: null,
       hull: [],
       ...options,
       make,

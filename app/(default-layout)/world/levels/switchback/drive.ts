@@ -8,7 +8,7 @@ import type { Particles } from '../../engine/fx';
 import { clamp, rad } from '../../engine/math';
 import { Vehicle } from '../../engine/player';
 import { psxMaterial } from '../../engine/shaders';
-import type { Truck } from './props';
+import { TRUCK, type Truck } from './props';
 import type { Ground } from './road';
 import { FLOOR } from './terrain';
 
@@ -52,11 +52,14 @@ export class Drive {
       wheel: 0.27,
       wheels: truck.wheels,
       chase: [6.2, 2.7],
-      // behind the wheel, which is on the right
-      seat: [0.33, 1.52, -0.82],
+      // behind the wheel, which is on the right (their eye a little forward of their hips, and no more: any
+      // nearer the wheel and their own forearms are too close to it to be drawn whole)
+      seat: [0.33, 1.52, -0.72],
       // (their hips against the seat's back, on the cushion; the cab's roof is 0.88 m over them)
       rider: [0.33, 0.9, -0.66],
       headroom: 0.88,
+      // (the wheel, for their hands: TRUCK.wheel as the carrier has it, turned round; it lies nearly flat)
+      helm: { at: [-TRUCK.wheel[0], TRUCK.wheel[1], -TRUCK.wheel[2]], radius: 0.17, lean: 1.07 },
       reach: 3.4,
     });
     this.safe = { x: this.vehicle.x, y: this.vehicle.y, z: this.vehicle.z, heading: this.vehicle.heading, t: 0 };

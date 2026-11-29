@@ -90,8 +90,8 @@ export const TRUCK = {
   /** the top of the seat cushion, and the face of the seat's back */
   seatY: 0.81,
   seatBackZ: 0.49,
-  /** the middle of the steering wheel */
-  wheel: [-0.33, 1.2, 1.36] as [number, number, number],
+  /** the middle of the steering wheel: over the driver's knees, where their hands reach it */
+  wheel: [-0.33, 1.2, 1.04] as [number, number, number],
   /** the underside of the roof: nothing taller than this fits in the cab */
   roofY: 1.78,
   /** the openings somebody inside is seen through: the side windows run from z 0.53 to 1.47 at the

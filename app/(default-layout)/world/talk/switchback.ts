@@ -4,6 +4,9 @@ const words = `
 # hello
 [wave] Hey! Cold enough for you? | Oh, hi! Don't mind me. | [happy] You found the lay-by.
 
+# trodden
+[surprised] Oof. | [surprised] Hey! | I'm not a parcel. | [surprised] Mind the console!
+
 # start
 [wave] Hello! Welcome to the Switchback.
 I'm supposed to be delivering these.

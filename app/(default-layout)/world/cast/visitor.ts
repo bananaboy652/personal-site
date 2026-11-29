@@ -260,7 +260,10 @@ function build(kit: Kit, g: Guest) {
 
   /* sleeves to the wrist, cuffed; big paws out of them */
   arms(kit, b, { fur, sleeve: 2, cloth: hood, loose: 1.2, thick: 0.04, knit, furUv });
-  hands(kit, b, { fur: g.socks ? cream : fur, claw, bean, palm: U('palm', 0.3), sole: U('sole', 0.3), furUv });
+  // (hands the size of his cuffs, the claws on them short: his own are what he sees most of, round a wheel)
+  hands(kit, b, { fur: g.socks ? cream : fur, claw, bean, palm: U('palm', 0.3), sole: U('sole', 0.3), furUv, size: 0.84, claws: 0.4 });
+  // (how far the front of the hoodie stands off his spine at the stomach: where his hands lie when he lies down)
+  kit.measures.belly = g.cut === 'pullover' ? 0.195 : 0.138;
 
   /* the tail: a brush, cream at the tip */
   const radius = (u: number) => (0.045 + 0.07 * Math.sin(Math.min(1, u * 1.1 + 0.1) * Math.PI) ** 0.85) * (u > 0.9 ? 1 - (u - 0.9) * 4 : 1);

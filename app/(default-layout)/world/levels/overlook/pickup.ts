@@ -404,6 +404,8 @@ export class Pickup {
       // behind the wheel, which is on the left: the driver's eye. (Their hips are 0.62 m under it, on the
       // bench, with their back to its back; the wheel is 0.4 m in front of their chest.)
       seat: [-0.36, 1.36, 0.14],
+      // (the wheel on its column, for their hands: see where it is built, above)
+      helm: { at: [-0.36, 1.045, -0.24], radius: 0.2, lean: 0.52 },
       // (the roof's lining is just under nine tenths of a metre over the driver's hips)
       headroom: 0.88,
       reach: 3.6,

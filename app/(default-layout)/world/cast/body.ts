@@ -218,14 +218,25 @@ export interface PawStyle {
   palm: Rect;
   sole: Rect;
   furUv?: Rect;
+  /** hands: how big they are against the body's paws (default 1: as big as its feet are), and how long
+   *  their claws are against the usual (default 1). Somebody who is seen out of their own eyes with
+   *  their hands on a wheel wants hands the size of their sleeves, and claws that do not bristle. */
+  size?: number;
+  claws?: number;
 }
 
 /** Both hands: a big paw of a hand with three fingers and a thumb, claws, and beans on the palm.
  *  A hand hangs with its palm toward the body; its fingers and its thumb are joints of their own. */
 export function hands(kit: Kit, b: Build, st: PawStyle) {
-  const k = b.paw;
+  const k = b.paw * (st.size ?? 1);
+  const claws = st.claws ?? 1;
   for (const s of ['L', 'R'] as const) {
     const side = s === 'L' ? -1 : 1;
+    // (the fingers and the thumb are hung where a hand of this size has them: the skeleton put them where the body's paws would)
+    for (const j of kit.joints) {
+      if (j.name === `fing${s}`) j.pivot = [0, -0.082 * k, 0.004];
+      if (j.name === `thumb${s}`) j.pivot = [0, -0.034 * k, -0.052 * k];
+    }
     const in_ = -side;                                  // which way the palm faces, along x
     const thick = 0.04 * k;
     const wide = 0.098 * k;
@@ -249,7 +260,7 @@ export function hands(kit: Kit, b: Build, st: PawStyle) {
       f.push().translate(0, 0, z);
       f.loft([up(0.014, thick * 0.46, fw * 0.5, st.fur), up(-len, thick * 0.44, fw * 0.48, mul(st.fur, 0.97))], { sides: 5, uv: st.furUv, end: 'round', bulge: 0.016 * k });
       // the claw, curving toward the palm
-      f.loft([up(-len - 0.008, thick * 0.2, fw * 0.2, st.claw, in_ * thick * 0.1), up(-len - 0.03 * k, 0, 0, mul(st.claw, 0.92), in_ * thick * 0.42)], { sides: 4 });
+      f.loft([up(-len - 0.008, thick * 0.2, fw * 0.2, st.claw, in_ * thick * 0.1), up(-len - 0.008 - 0.022 * k * claws, 0, 0, mul(st.claw, 0.92), in_ * thick * 0.42 * claws)], { sides: 4 });
       // its bean
       const bx = in_ * (thick * 0.47 + 0.002);
       f.quad([bx, -len * 1.05, in_ * fw * 0.3], [bx, -len * 1.05, -in_ * fw * 0.3], [bx, -len * 0.62, -in_ * fw * 0.3], [bx, -len * 0.62, in_ * fw * 0.3], st.bean, st.bean, mul(st.bean, 0.85), mul(st.bean, 0.85));
@@ -260,7 +271,7 @@ export function hands(kit: Kit, b: Build, st: PawStyle) {
     const tl = 0.05 * k;
     t.push().rotateX(0.55);
     t.loft([up(0.016, thick * 0.44, fw * 0.5, st.fur), up(-tl, thick * 0.42, fw * 0.46, mul(st.fur, 0.97))], { sides: 5, uv: st.furUv, start: 'round', end: 'round', bulge: 0.015 * k });
-    t.loft([up(-tl - 0.007, thick * 0.2, fw * 0.2, st.claw, in_ * thick * 0.1), up(-tl - 0.026 * k, 0, 0, mul(st.claw, 0.92), in_ * thick * 0.4)], { sides: 4 });
+    t.loft([up(-tl - 0.007, thick * 0.2, fw * 0.2, st.claw, in_ * thick * 0.1), up(-tl - 0.007 - 0.019 * k * claws, 0, 0, mul(st.claw, 0.92), in_ * thick * 0.4 * claws)], { sides: 4 });
     t.pop();
   }
   kit.measures.hand = 0.085 * k;

@@ -1305,6 +1305,8 @@ export default class Overlook implements Level {
       maxSpeed: 13,
       chase: [9, 3.6],
       seat: [-0.3, 1.2, -1.95],
+      // (the grip on the end of her tiller, for their left hand)
+      helm: { at: [0.21, 0.94, -2.34] },
       draft: 0.22,
       swell: (x, z) => this.seaAt(x, z),
       out: [0.1, SOLE + 0.01, -1.2],

@@ -1145,6 +1145,12 @@ export class Engine {
     return this.lying.on;
   }
 
+  /** Where somebody who is lying or sat down is: the ground under the middle of them (see rest and sit),
+   *  and the way their feet point, or they face, degrees. Null on their feet. */
+  get lain(): { x: number; y: number; z: number; yaw: number } | null {
+    return this.lying.on ? this.lying : null;
+  }
+
   /** Down beside somebody: E has something to do there (see rest). A bunk has nobody to talk to. */
   get downUse() {
     return this.lying.on && !!this.lying.use;
@@ -1297,10 +1303,13 @@ export class Engine {
       const k = L.t * L.t * (3 - 2 * L.t);
       const hr = rad(L.yaw);
       // (sat on the ground, it is where it would be: over the seat, at the height of somebody sitting)
-      const back = L.sit ? 0 : 0.62;
+      // (Lying, and looking down the length of themselves, they lift their head to do it: the eye comes up
+      // and a little forward, and sees over their own chest to their hands and their feet.)
+      const lift = L.sit ? 0 : 1 - smooth(22, 52, pl.pitch);
+      const back = L.sit ? 0 : 0.62 - 0.06 * lift;
       return {
         x: lerp(pl.x, L.x - Math.sin(hr) * back, k),
-        y: lerp(pl.y + pl.eye - pl.bob, L.y + (L.sit ? 0.8 : 0.24), k),
+        y: lerp(pl.y + pl.eye - pl.bob, L.y + (L.sit ? 0.8 : 0.24 + 0.18 * lift), k),
         z: lerp(pl.z, L.z + Math.cos(hr) * back, k),
         yaw: pl.yaw,
         pitch: pl.pitch,

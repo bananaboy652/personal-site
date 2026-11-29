@@ -57,7 +57,7 @@ export type Pose = 'stand' | 'sit' | 'lean' | 'lounge' | 'starfish' | 'walk' | '
 export type Face = 'neutral' | 'happy' | 'focus' | 'surprised' | 'sleepy' | 'wink';
 
 /** Something it does once, over whatever pose it is in, and then stops. */
-export type Emote = 'wave' | 'nod' | 'shake' | 'shrug' | 'laugh' | 'think';
+export type Emote = 'wave' | 'nod' | 'shake' | 'shrug' | 'laugh' | 'think' | 'reach';
 
 export type V3 = [number, number, number];
 /** A patch of a texture as texture coordinates: u0, v0, u1, v1 (v runs up). */
@@ -553,7 +553,7 @@ class Rig {
   /** lengths and places the poses go by */
   readonly m: {
     hip: number; ankle: number; thigh: number; shin: number; upper: number; fore: number; waist: number; neck: number;
-    seat: number; back: number; knee: number; hand: number; palm: number; reach: number; ear: number;
+    seat: number; back: number; knee: number; hand: number; palm: number; belly: number; reach: number; ear: number;
     hipJ: Vector3; shoulder: Vector3; eye: Vector3; crown: Vector3; screen: Vector3; grip: Vector3; pocket: Vector3 | null;
     tail: number[];
   };
@@ -591,7 +591,7 @@ class Rig {
       hip: ms.hip ?? ankle + shin + thigh - hipJ.y,
       upper: len(J.fore[1]), fore: len(J.hand[1]),
       waist: len(J.chest), neck: len(J.head),
-      seat: ms.seat ?? 0.09, back: ms.back ?? 0.1, knee: ms.knee ?? 0.07, hand: ms.hand ?? 0.08, palm: ms.palm ?? 0.02, reach: ms.reach ?? 1, ear: ms.ear ?? (J.ear[0] >= 0 ? 0.2 : 0),
+      seat: ms.seat ?? 0.09, back: ms.back ?? 0.1, knee: ms.knee ?? 0.07, hand: ms.hand ?? 0.08, palm: ms.palm ?? 0.02, belly: ms.belly ?? (ms.back ?? 0.1) + 0.03, reach: ms.reach ?? 1, ear: ms.ear ?? (J.ear[0] >= 0 ? 0.2 : 0),
       hipJ, shoulder: piv(J.arm[1]),
       eye: pt('eye', [0, 0.14, -0.1]), crown: pt('crown', [0, 0.28, 0]), screen: pt('screen', [0, 0.02, 0]), grip: pt('grip', [0.154, -0.004, 0.02]),
       pocket: kit.points.pocket ? pt('pocket', [0, 0, 0]) : null,
@@ -673,9 +673,10 @@ const EASE = 0.5;
 /** in the view out of its own eyes the body is carried this far back from the eye, so that looking
  *  down shows a chest, paws and feet and never the inside of a neck */
 const SELF_BACK = 0.25;
+const SELF_DOWN = 0.22;
 const HIDDEN = new MeshBasicMaterial({ visible: false });
 const FACES: Face[] = ['neutral', 'happy', 'focus', 'surprised', 'sleepy', 'wink'];
-const EMOTE_TIME: Record<Emote, number> = { wave: 1.9, nod: 1.0, shake: 1.1, shrug: 1.3, laugh: 1.6, think: 2.6 };
+const EMOTE_TIME: Record<Emote, number> = { wave: 1.9, nod: 1.0, shake: 1.1, shrug: 1.3, laugh: 1.6, think: 2.6, reach: 2.9 };
 
 const E = new Euler(0, 0, 0, 'YXZ');
 const M4 = new Matrix4();
@@ -696,6 +697,12 @@ const P1 = new Vector3();
 const P2 = new Vector3();
 const Q3 = new Quaternion();
 const Q4 = new Quaternion();
+// (scratch for a hand closing on something, and for a hand put out: see grasp and reachOut)
+const H0 = new Vector3();
+const H1 = new Vector3();
+const H2 = new Vector3();
+const R0 = new Quaternion();
+const R1 = new Quaternion();
 
 export class Figure {
   /** Add this to the scene, or to something that moves; put it where the figure's origin belongs (see
@@ -718,7 +725,15 @@ export class Figure {
     grip: null as 'wheel' | 'tiller' | 'yoke' | null,
     /** 'ride': metres of room over its hips before a roof: it keeps its head and its ears under that */
     headroom: 99,
+    /** 'ride': where what its hands are on really is, in the figure's own space, when whatever is ridden
+     *  can say (people.ts works it out from VehicleOptions.helm): the middle of a wheel, its `radius` and
+     *  how far its face is tipped up from looking squarely back at the driver (`lean`, radians); or, with
+     *  no radius, the top of a stick or the end of a tiller. Null: a wheel of its own imagining. */
+    helm: null as { x: number; y: number; z: number; radius: number; lean: number } | null,
   };
+  /** 'starfish': lie the quiet way, hands laid one over the other on the stomach, not flung out like a
+   *  star. (The visitor's own way of lying, beside somebody who lies the other way.) */
+  folded = false;
   /** Who gets to see it (three.js layers: the engine's own camera sees layer 0, a mirror sees layer 1 as well):
    *   all     everybody, in every view
    *   self    the view is out of its own eyes: its head is drawn only in mirrors, the rest of it everywhere
@@ -1507,6 +1522,7 @@ export class Figure {
       this.aim(o, J.foot[s], lx * 0.9, 0, -0.95, -side * 0.55, -0.8, -0.2);
     }
     this.hands(o, 0.22, 0.28, 0.15);
+    if (this.folded) this.fold(o);
     this.tail(o, [-0.9, 0.35, -0.3, -0.95, 0, -0.1, -0.85, 0, 0.45, -0.55, 0, 0.8, -0.75, 0.02, 0.6], 0.05, 0.01);
     // ears lie back on the grass, and one flicks
     this.ears(o, 0.5, -0.3);
@@ -1546,7 +1562,9 @@ export class Figure {
     o.root.set(0, 0, 0);
     // Under a low roof it sits as a tall animal sits in a small cab: the back rounded, the head tipped
     // forward, the ears laid back and down, by as much as it takes (and with room to spare, not at all).
-    const roof = this.motion.headroom - 0.025;
+    // (Out of its own eyes it sits up: there is no head to keep under the roof, and bent forward its arms
+    // are so close under the eye that the front of the view cuts them open.)
+    const roof = this.selfK > 0.5 ? 99 : this.motion.headroom - 0.025;
     let duck = 0;
     if (roof < 5 && this.rideTop(o, 0, st) > roof) {
       if (this.rideTop(o, 1, st) > roof) duck = 1;          // as far down as it goes: it does what it can
@@ -1568,9 +1586,31 @@ export class Figure {
     this.fk(o);
     const arm = (m.upper + m.fore) * 0.88;
     const sh = m.waist + m.shoulder.y;
+    const helm = grip ? this.motion.helm : null;
+    if (helm && helm.z < 0 && J.chest >= 0 && J.arm[0] >= 0 && J.arm[1] >= 0) {
+      // (something out in front that is a long reach away is leant toward, far enough to keep a bend in
+      // the elbows; the head stays up)
+      const l = this.wp[J.arm[0]];
+      const rt = this.wp[J.arm[1]];
+      // (and a wheel wound hard over is leant into as well: the hand that goes over the top has further to go)
+      const far = Math.hypot(helm.y - (l.y + rt.y) / 2, helm.z - (l.z + rt.z) / 2) - (m.upper + m.fore) * 0.84 + (helm.radius > 0 ? Math.abs(st) * 0.06 : 0);
+      const lean = clamp(far / 0.26, 0, 0.42);
+      if (lean > 0) {
+        o.lq[J.chest].multiply(Q1.setFromEuler(E.set(-lean, 0, 0)));
+        o.hp += lean * 0.7;
+        this.eul(o, J.head, o.hp, o.hy, o.hr);
+        this.fk(o);
+      }
+    }
+    this.hands(o, grip ? 0.85 : 0.35, grip ? 0.85 : 0.35, 0.6);
     for (let s = 0; s < 2; s++) {
       const side = s ? 1 : -1;
       const knee = this.wp[J.shin[s]];
+      // (what is ridden has said where its wheel, its stick or its tiller is: the hands go there)
+      if (helm && grip) {
+        this.take(o, s, helm, grip, st);
+        continue;
+      }
       if (grip === 'tiller' && s === 1) {
         // one hand back on the tiller beside it
         this.reach(o, J.arm[s], J.fore[s], J.hand[s], P0.set(0.26 + st * 0.12, sh * 0.25, 0.22 - Math.abs(st) * 0.04), P1.set(1, -0.4, 0.2), false, Q3.setFromEuler(E.set(1.3, 0.9, 0)));
@@ -1592,12 +1632,105 @@ export class Figure {
       Q3.setFromEuler(E.set(1.9, 0, 0)).premultiply(Q1.setFromEuler(E.set(0, 0, -turn)));
       this.reach(o, J.arm[s], J.fore[s], J.hand[s], P0, P1.set(side * 0.8, -0.8, 0.3), false, Q3);
     }
-    this.hands(o, grip ? 0.85 : 0.35, grip ? 0.85 : 0.35, 0.6);
     this.tail(o, [-0.6, -0.15, 0.8, -0.85, -0.3, 0.35, -0.9, -0.1, -0.2, -0.7, 0.05, -0.55, -0.45, 0.15, -0.7], 0.08, 0.03);
     this.ears(o, 0.32 + 0.75 * this.ducked, 0.12 + 1.25 * this.ducked);
     o.sx = 0.4;
     o.sz = 0.5;
     o.so = 0.2;
+  }
+
+  /** Riding, with something real to hold (see `motion.helm`): put hand `s` where it belongs on it. A wheel
+   *  takes both, at ten to two on its rim, and they go round with it as it is turned. A stick or a tiller
+   *  takes one (the right, for a stick between the knees; otherwise the one on its side) and the other
+   *  rests on a knee. */
+  private take(o: PoseOut, s: number, helm: { x: number; y: number; z: number; radius: number; lean: number }, grip: 'wheel' | 'tiller' | 'yoke', st: number) {
+    const J = this.rig.J;
+    const m = this.rig.m;
+    const side = s ? 1 : -1;
+    if (helm.radius > 0) {
+      // Round the rim from its top, the way a clock goes for the driver. The wheel's face looks back at
+      // the driver and up by `lean`: its top is further off than its foot.
+      const phi = side * 0.96 + st;
+      const sp = Math.sin(phi);
+      const cp = Math.cos(phi);
+      const cl = Math.cos(helm.lean);
+      const sl = Math.sin(helm.lean);
+      H0.set(helm.x + helm.radius * sp, helm.y + helm.radius * cp * cl, helm.z - helm.radius * cp * sl);
+      H1.set(cp, -sp * cl, sp * sl);
+      // (the palm on the outside of the rim, facing in across the wheel and a little away from the driver)
+      H2.set(-sp, -cp * cl - 0.5 * sl, cp * sl - 0.5 * cl);
+      // (elbows out, so that the forearms come in over the wheel and not up through it)
+      this.grasp(o, s, H0, H1, 0.015, H2, 1);
+      return;
+    }
+    if (s === (grip === 'yoke' ? 1 : helm.x < 0 ? 0 : 1)) {
+      // a stick is taken from the side, a hand's breadth under its top; a tiller from above
+      if (grip === 'yoke') this.grasp(o, s, H0.set(helm.x, helm.y - 0.06, helm.z), H1.set(0, 1, 0.12), 0.022, H2.set(-side, 0, 0));
+      else this.grasp(o, s, H0.set(helm.x, helm.y, helm.z), H1.set(0, 0, 1), 0.03, H2.set(0, -1, 0));
+      return;
+    }
+    // the other lies on its thigh, a little back from the knee: along its forearm, tipped up to lie flat
+    const knee = this.wp[J.shin[s]];
+    this.reach(o, J.arm[s], J.fore[s], J.hand[s], P0.set(knee.x, knee.y + m.knee + m.palm + 0.01, knee.z + 0.13), P1.set(side, -0.4, 0.5), false, null);
+    this.eul(o, J.hand[s], 0, 0, side * 0.5);
+    this.eul(o, J.fing[s], 0, 0, -side * 0.5);
+  }
+
+  /** Close a hand round a bar: the rim of a wheel, a stick, a tiller. `at` is a place on the bar and
+   *  `along` the way it runs there, in the figure's space; `thick` is half its thickness. The hand comes
+   *  to it on the line of its own forearm, turned half way to square with the bar (a rim at ten to two
+   *  crosses a palm on the slant, and a wrist only bends so far), and the bar lies across the palm where
+   *  the fingers begin; `toward` says which side of the bar the hand is on (its palm faces as near that
+   *  way as it can). Fingers go round the far side of it and the thumb round the near. The elbow hangs
+   *  down by the side, or with `wide` at 1 is held out from it. */
+  private grasp(o: PoseOut, s: number, at: Vector3, along: Vector3, thick: number, toward: Vector3, wide = 0) {
+    const J = this.rig.J;
+    const m = this.rig.m;
+    if (J.arm[s] < 0) return;
+    const side = s ? 1 : -1;
+    // (Twice: the hand runs on from its forearm, and where the elbow is depends on where the hand is put.
+    // The first time it is taken to come from the shoulder; the second, from where that left the elbow.)
+    for (let pass = 0; pass < 2; pass++) {
+      // the way the hand runs, wrist to knuckles
+      Z.copy(along).normalize();
+      Y.copy(at).sub(this.wp[pass ? J.fore[s] : J.arm[s]]).normalize();
+      Y.addScaledVector(Z, -0.5 * Y.dot(Z)).normalize();
+      // the way its palm faces: square to both, on the side asked for
+      X.crossVectors(Z, Y).normalize();
+      if (X.dot(toward) < 0) X.negate();
+      // the wrist: back down the hand from the bar, and the palm's own thickness off it
+      P0.copy(at).addScaledVector(X, -(thick + m.palm)).addScaledVector(Y, -0.78 * m.hand);
+      // (a hand hangs down its own -Y, and its palm faces its -X if it is a right hand, +X a left)
+      X.multiplyScalar(-side);
+      Y.negate();
+      Z.crossVectors(X, Y);
+      Q3.setFromRotationMatrix(M4.makeBasis(X, Y, Z));
+      this.reach(o, J.arm[s], J.fore[s], J.hand[s], P0, P1.set(side * (0.6 + 0.5 * wide), -1 + 0.65 * wide, 0.3), false, Q3);
+    }
+    this.eul(o, J.fing[s], 0, 0, -side * 1.8);
+    this.eul(o, J.thumb[s], 0, side * 0.35, -side * 1.15);
+  }
+
+  /** Lying on its back the quiet way (see `folded`): the hands laid across the stomach, the right over
+   *  the left, palms down, fingers toward the other side; elbows on the ground beside it. */
+  private fold(o: PoseOut) {
+    const J = this.rig.J;
+    const m = this.rig.m;
+    if (J.chest < 0) return;
+    this.fk(o);
+    // (lying down, its front is up: the top of the stomach is that far over the waist)
+    const wy = this.wp[J.chest].y + m.belly + m.palm;
+    const wz = this.wp[J.chest].z - 0.01;
+    for (let s = 0; s < 2; s++) {
+      const side = s ? 1 : -1;
+      X.set(0, side, 0);
+      Y.set(side * 0.93, 0, 0.36).normalize();
+      Z.crossVectors(X, Y);
+      Q3.setFromRotationMatrix(M4.makeBasis(X, Y, Z));
+      P0.set(side * 0.03, wy + (s ? m.palm * 1.7 : 0), wz + (s ? -0.03 : 0.03));
+      this.reach(o, J.arm[s], J.fore[s], J.hand[s], P0, P1.set(side, -0.6, -0.1), false, Q3);
+    }
+    this.hands(o, 0.25, 0.25, 0.2);
   }
 
   /** On its own feet: standing, walking, running, in the air, in the water. */
@@ -1787,7 +1920,32 @@ export class Figure {
       o.hr -= 0.16 * w;
       o.hy += 0.12 * w;
       o.hp += 0.08 * w;
-    }
+    } else if (em === 'reach') this.reachOut(o, w);
+  }
+
+  /** The right hand put out, open, toward whatever it is looking at (up and ahead, with nothing to look
+   *  at), as far as `w` (0..1): something is about to be taken hold of. */
+  private reachOut(o: PoseOut, w: number) {
+    const J = this.rig.J;
+    const m = this.rig.m;
+    const [a, b, c] = [J.arm[1], J.fore[1], J.hand[1]];
+    if (a < 0 || b < 0 || c < 0 || w <= 0) return;
+    this.fk(o);
+    const sh = this.wp[a];
+    if (this.gaze) {
+      this.object.updateWorldMatrix(true, false);
+      H0.copy(this.gaze).applyMatrix4(this.inv.copy(this.object.matrixWorld).invert()).sub(sh).normalize();
+    } else H0.set(0.1, 0.6, -0.8).normalize();
+    // (the arm is worked out where it would be at full stretch, and brought part of the way there)
+    H1.copy(sh).addScaledVector(H0, (m.upper + m.fore) * 0.95);
+    R0.copy(o.lq[a]);
+    R1.copy(o.lq[b]);
+    this.reach(o, a, b, c, H1, P1.set(0.7, -1, 0.2), false, null);
+    o.lq[a].copy(R0.slerp(o.lq[a], w));
+    o.lq[b].copy(R1.slerp(o.lq[b], w));
+    this.toward(o, c, w, 0, 0, 0);
+    this.toward(o, J.fing[1], w, 0, 0, -0.1);
+    this.toward(o, J.thumb[1], w, 0, 0, 0.5);
   }
 
   /* ---- a frame ---- */
@@ -1809,6 +1967,9 @@ export class Figure {
     this.overlay(o);
     // out of its own eyes it is carried back a little from the eye
     if (this.selfK > 0.001 && (this.to === 'walk' || this.to === 'stand')) o.root.z += SELF_BACK * this.selfK;
+    // (and lying down, toward its feet: the eye is where the head lies, and nothing of the collar and the
+    // shoulders is then so near to it that it is cut open by the front of the view)
+    if (this.selfK > 0.001 && this.to === 'starfish') o.root.z -= SELF_DOWN * this.selfK;
     // the head: where the pose looks, or at what it has been given to look at
     let hy = o.hy;
     let hp = o.hp;

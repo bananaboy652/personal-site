@@ -244,12 +244,13 @@ export class Edge {
     this.paw = psxMaterial(c.engine.shared, { map: c.tex.canvas, vertexColors: true });
     for (let i = 0; i < 2; i++) {
       const hand = new Builder();
-      hand.reset().translate(0, -0.07, 0).box(0.1, 0.13, 0.115, [0.8, 0.8, 0.8], [1, 1, 1], 1);
+      // (a fist, a wrist's width at the cuff and broader across the knuckles; a sleeve that is round: neither a box)
+      hand.reset().translate(0, -0.135, 0).prism(0.05, 0.062, 0.13, 6, { color: [0.8, 0.8, 0.8], colorTop: [1, 1, 1], capTop: true, capBottom: true });
       // (a thumb, on the inside)
-      hand.reset().translate(i ? 0.06 : -0.06, -0.05, 0.02).box(0.04, 0.08, 0.05, [0.8, 0.8, 0.8], [1, 1, 1], 1);
+      hand.reset().translate(i ? 0.06 : -0.06, -0.09, 0.02).prism(0.024, 0.02, 0.08, 5, { color: [0.8, 0.8, 0.8], colorTop: [1, 1, 1], capTop: true, capBottom: true });
       const sleeve = new Builder();
-      sleeve.reset().translate(0, -0.52, 0).box(0.125, 0.45, 0.125, [0.7, 0.7, 0.7], [1, 1, 1], 1.5);
-      sleeve.reset().translate(0, -0.1, 0).box(0.14, 0.04, 0.14, [0.85, 0.85, 0.85], [1, 1, 1], 1.5);
+      sleeve.reset().translate(0, -0.745, 0).prism(0.07, 0.066, 0.45, 6, { color: [0.7, 0.7, 0.7], colorTop: [1, 1, 1], capTop: true, capBottom: true });
+      sleeve.reset().translate(0, -0.12, 0).prism(0.078, 0.078, 0.04, 6, { color: [0.85, 0.85, 0.85], colorTop: [1, 1, 1], capTop: true, capBottom: true });
       // (the hand first, then the sleeve: hang() draws the sleeve out as far as the shoulder)
       const arm = new Group();
       for (const [b, mat] of [[hand, this.paw], [sleeve, this.sleeve]] as const) {

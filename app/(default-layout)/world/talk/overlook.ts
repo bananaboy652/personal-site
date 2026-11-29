@@ -4,6 +4,9 @@ const words = `
 # hello
 [wave] Oh! Hi. | [wave] Hey, you made it. | [happy] Oh, a person! | Pull up some grass.
 
+# trodden
+[surprised] Oof. | [surprised] Hey! | [surprised] Mind the console! | There's a whole island to stand on.
+
 # start
 [wave] Oh, hey. Welcome to the Overlook.
 I'd get up, but I'm *right* at a boss.

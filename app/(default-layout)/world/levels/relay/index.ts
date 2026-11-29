@@ -58,7 +58,7 @@ import {
   cloudGeometry, groundKind, islandHeight, nearPath, nearRoad,
 } from './land';
 import {
-  ANCHOR_R, BEACON_Y, BUGGY_EYE, BULB, type Builders, DECKS, DECK_R, GUY_AT, HORN, HUT_WIN, INSIDE, LAMP_PIVOT, MAST_HW, MAST_LADDER, PLINTH, ROOF_LADDER, ROOF_Y, ROOM,
+  ANCHOR_R, BEACON_Y, BUGGY_EYE, BUGGY_WHEEL, BULB, type Builders, DECKS, DECK_R, GUY_AT, HORN, HUT_WIN, INSIDE, LAMP_PIVOT, MAST_HW, MAST_LADDER, PLINTH, ROOF_LADDER, ROOF_Y, ROOM,
   anchors, bench, bicycle, buggy, crates, fence, hang, hutInside, hutShell, lampPost, makeBuilders, mastDetail, mastFaces, mastFittings, oldWall, picnicTable,
   pole, rocks, signalLamp, smallMast, strut, trigPoint, yardGround,
 } from './station';
@@ -1757,6 +1757,8 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       grip: 4,
       chase: [5.4, 2.4],
       seat: BUGGY_EYE,
+      // (the wheel on its column, for their hands)
+      helm: { at: BUGGY_WHEEL, radius: 0.16, lean: 0.67 },
       reach: 3,
     });
   }

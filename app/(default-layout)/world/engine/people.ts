@@ -22,6 +22,7 @@ import { Figure, type Look } from './figure';
 import { G } from './font';
 import { EDGE, type Hud, INK } from './hud';
 import type { Plane } from './plane';
+import type { Player } from './player';
 import { clamp, rad, smooth } from './math';
 import { type Script, blip, parseScript, pauseAfter, pickOne } from './talk';
 
@@ -29,6 +30,17 @@ import { type Script, blip, parseScript, pauseAfter, pickOne } from './talk';
 const RISE = 0.75;
 const HOLD = 0.14;
 const COOL = 1.0;
+
+/** Will trodden on (see Host.tread). How fast whoever lands on him is thrown back up, m/s; how many
+ *  times in a minute it takes before he does something about it; and how that goes, in seconds from
+ *  the moment he has them: until they are held in front of him, until he winks, until he lets go. Then
+ *  how fast they go, m/s: along the ground, and up. */
+const SPRING = 11;
+const ENOUGH = 4;
+const DRAWN = 0.55;
+const WINK = 1.7;
+const FLUNG = 2.4;
+const FLING: [number, number] = [110, 40];
 
 /** The site's owner, somewhere in a world. */
 class Host {
@@ -53,6 +65,13 @@ class Host {
   private turning: { look: Look; t: number; changed: boolean } | null = null;
   /** seconds until he says something about having changed */
   private sayIn = -1;
+  /** trodden on (see tread): when, each time in the last minute, by his own clock; and how long before it can happen again */
+  private clock = 0;
+  private trod: number[] = [];
+  private sore = 0;
+  /** holding whoever kept treading on him up in front of his face (see hoist): how far through, where
+   *  they were when he took them, and whether he has winked yet */
+  private caught: { t: number; x: number; y: number; z: number; winked: boolean } | null = null;
 
   constructor(private engine: Engine, readonly spot: Spot, private script: Script, look: Look) {
     const fig = (this.figure = new Figure(engine, look));
@@ -204,6 +223,117 @@ class Host {
     }
   }
 
+  /** He can be trodden on, wherever he is down on the ground: whoever comes down on him on foot, or
+   *  walks onto him, is thrown back up as off a mattress, and he says so. Kept up, he does something
+   *  about it (see hoist). */
+  private tread(dt: number) {
+    const e = this.engine;
+    const pl = e.player;
+    this.clock += dt;
+    this.sore -= dt;
+    const pose = this.spot.pose;
+    if (this.caught || this.sore > 0 || !e.exploring || e.explore.vehicle || e.down || e.carried || e.talk.open || pl.flying) return;
+    if (pose !== 'starfish' && pose !== 'lounge') return;
+    // the length of him, seen from above: from his head to his knees and a little past them; and how
+    // high he stands off the ground along it
+    const a = this.face;
+    const b = this.knees;
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const k = clamp(((pl.x - a.x) * dx + (pl.z - a.z) * dz) / Math.max(1e-6, dx * dx + dz * dz), -0.15, 1.35);
+    const top = a.y + (b.y - a.y) * clamp(k) + 0.1;
+    if (Math.hypot(pl.x - a.x - dx * k, pl.z - a.z - dz * k) > 0.4 || pl.y > top || pl.y < top - 1 || pl.vy > 0.5) return;
+    this.sore = 0.3;
+    this.trod = this.trod.filter((t) => this.clock - t < 60);
+    this.trod.push(this.clock);
+    if (this.trod.length >= ENOUGH && this.hoist()) return;
+    // thrown back up, harder for having come down hard
+    const hard = clamp(-pl.vy / 12);
+    pl.y = Math.max(pl.y, top - 0.25);
+    pl.vy = SPRING + 3 * hard;
+    pl.onGround = false;
+    const au = e.audio;
+    au.noise({ dur: 0.16, gain: 0.2 + 0.2 * hard, type: 'lowpass', f: [420, 90] });
+    au.tone({ f: [130, 62], dur: 0.2, type: 'sine', gain: 0.2 });
+    au.tone({ f: [215, 150], dur: 0.11, type: 'triangle', gain: 0.1, lp: 900, at: 0.03 });
+    this.figure.express('surprised', 0.8);
+    if (!this.bubble) this.remark('trodden');
+  }
+
+  /** Enough. He puts a hand out, and whoever it was is lifted off him and held in the air in front of
+   *  his face while something winds itself up (see hang). False if they cannot be taken hold of. */
+  private hoist(): boolean {
+    const e = this.engine;
+    const pl = e.player;
+    const held = { t: 0, x: pl.x, y: pl.y, z: pl.z, winked: false };
+    if (!e.hold((dt, p) => this.hang(dt, p))) return false;
+    this.caught = held;
+    this.trod.length = 0;
+    this.bubble = null;
+    this.figure.speaking = false;
+    this.figure.emote('reach');
+    this.figure.express('focus', WINK);
+    const au = e.audio;
+    au.tone({ f: [au.hz(-17), au.hz(14)], dur: FLUNG + 0.1, type: 'sawtooth', gain: 0.07, lp: 1500, attack: FLUNG * 0.9, send: 0.5 });
+    au.noise({ dur: FLUNG, gain: 0.05, type: 'bandpass', f: [300, 4200], q: 1.2, attack: FLUNG * 0.9, send: 0.4 });
+    return true;
+  }
+
+  /** Whoever he has hold of, each frame (it is Engine.hold's to call): drawn up to where their eye is a
+   *  metre and a half from his face and turned to look at him; a beat; he winks; a shorter one; and then
+   *  they are let go of at a great speed, away from him and up. He does not catch them again. */
+  private hang(dt: number, p: Player): boolean {
+    const c = this.caught;
+    if (!c) return false;
+    c.t += dt;
+    // Out along the length of him and up (the way his feet point, if he is lying: then his face is the
+    // right way up to them), 1.5 m from his face in all.
+    const lying = this.spot.pose === 'starfish';
+    const ob = this.figure.object;
+    ob.updateWorldMatrix(true, false);
+    const out = this.tmp.set(0, 0, -1).transformDirection(ob.matrixWorld).multiplyScalar(lying ? 0.8 : 1.42);
+    const ex = this.face.x + out.x;
+    const ey = this.face.y + (lying ? 1.27 : 0.5);
+    const ez = this.face.z + out.z;
+    const k = smooth(0, DRAWN, c.t);
+    p.x = c.x + (ex - c.x) * k;
+    p.y = c.y + (ey - p.eye - c.y) * k;
+    p.z = c.z + (ez - c.z) * k;
+    p.vx = p.vy = p.vz = 0;
+    p.onGround = false;
+    const dx = this.face.x - p.x;
+    const dy = this.face.y - (p.y + p.eye);
+    const dz = this.face.z - p.z;
+    const turn = Math.min(1, dt * 7);
+    const yaw = (Math.atan2(dx, -dz) * 180) / Math.PI;
+    p.yaw += ((((yaw - p.yaw) % 360) + 540) % 360 - 180) * turn;
+    p.pitch += ((Math.atan2(dy, Math.hypot(dx, dz)) * 180) / Math.PI - p.pitch) * turn;
+    const au = this.engine.audio;
+    if (!c.winked && c.t >= WINK) {
+      c.winked = true;
+      this.figure.express('wink', FLUNG - WINK + 0.6);
+      au.chime(19, { gain: 0.1, decay: 0.7, octave: 1 });
+    }
+    if (c.t < FLUNG) return true;
+    // away from the middle of him along the ground (the way he was holding them out, if they are straight over it)
+    let ax = p.x - this.body.x;
+    let az = p.z - this.body.z;
+    if (Math.hypot(ax, az) < 0.05) {
+      ax = out.x;
+      az = out.z;
+    }
+    const l = Math.hypot(ax, az) || 1;
+    p.vx = (ax / l) * FLING[0];
+    p.vz = (az / l) * FLING[0];
+    p.vy = FLING[1];
+    au.noise({ dur: 0.3, gain: 0.5, f: [5200, 600], q: 0.7 });
+    au.tone({ f: [240, 38], dur: 0.6, type: 'sine', gain: 0.4, send: 0.6 });
+    this.figure.express('happy', 3);
+    this.caught = null;
+    this.sore = 2;
+    return false;
+  }
+
   say(text: string) {
     if (this.engine.talk.open) return;
     this.bubble = { text, shown: 0, clock: 0.1, t: 0, life: Math.max(3.4, 2.2 + text.length * 0.075) };
@@ -214,6 +344,7 @@ class Host {
     const fig = this.figure;
     this.place();
     this.turn(dt);
+    this.tread(dt);
     const ex = e.explore;
     // Where the visitor's eyes are. On foot, and looking out from the seat of something, the camera is
     // their eyes. Following what they drive from behind, it is nobody's, and he does not look into it:
@@ -231,7 +362,7 @@ class Host {
     const aboard = !!ex.vehicle && ex.vehicle.o.object === this.spot.parent;
     const near = aboard ? !followed && this.watched() : walking && dist < 7;
     // He looks at whoever is near, or pointing at him, or being spoken to; a starfish goes on looking at the sky.
-    const attend = this.spot.pose !== 'starfish' && (hovered || talking || !!this.bubble || near);
+    const attend = !!this.caught || (this.spot.pose !== 'starfish' && (hovered || talking || !!this.bubble || near));
     fig.gaze = attend ? this.eye : null;
     // somebody has walked up: he says hello, once each time they step in
     if (!walking) this.greeted = false;
@@ -326,9 +457,13 @@ export class People {
   private home: Object3D;
   /** where the page's camera was last found to be standing, and the ground under it there */
   private stood = { level: null as Level | null, x: 1e9, z: 1e9, cy: 1e9, y: -1e9 };
+  /** where what the visitor is driving has its wheel, for their figure (see Figure's motion.helm) */
+  private helm = { x: 0, y: 0, z: 0, radius: 0, lean: 0 };
 
   constructor(private engine: Engine) {
     this.you = new Figure(engine, chosenLook());
+    // (lying down, their hands are folded on their stomach: Will is the one who lies like a star)
+    this.you.folded = true;
     this.home = engine.scene;
     this.home.add(this.you.object);
     this.you.object.visible = false;
@@ -458,15 +593,30 @@ export class People {
       const plane = v.o.kind === 'plane' ? (v as Plane) : null;
       fig.motion.steer = plane ? plane.aileron : v.steer;
       fig.motion.grip = plane ? 'yoke' : v.o.kind === 'boat' ? 'tiller' : 'wheel';
+      // where the wheel, the stick or the tiller really is, in the figure's own space: its hands go there
+      const at = plane ? plane.grip() : v.o.helm?.at;
+      if (at) {
+        const h = this.helm;
+        const cf = Math.cos(v.o.forward);
+        const sf = Math.sin(v.o.forward);
+        h.x = (at[0] - s[0]) * cf + (at[2] - s[2]) * sf;
+        h.y = at[1] - s[1];
+        h.z = -(at[0] - s[0]) * sf + (at[2] - s[2]) * cf;
+        h.radius = (!plane && v.o.helm?.radius) || 0;
+        h.lean = (!plane && v.o.helm?.lean) || 0;
+        fig.motion.helm = h;
+      } else fig.motion.helm = null;
       fig.motion.headroom = v.o.headroom;
       fig.motion.speed = Math.abs(v.speed);
     } else {
       adopt(this.home);
-      const lying = e.resting ? this.will?.spot.beside : undefined;
-      if (lying) {
-        ob.position.set(lying[0], lying[1], lying[2]);
-        ob.rotation.set(0, -rad(this.will?.spot.yaw ?? 0), 0);
-        fig.pose = 'starfish';
+      // (down on the ground they are where they lie or sit, not where they last stood: on their back, or
+      // sat with their knees up)
+      const lain = e.lain;
+      if (lain) {
+        ob.position.set(lain.x, lain.y, lain.z);
+        ob.rotation.set(0, -rad(lain.yaw), 0);
+        fig.pose = e.resting ? 'starfish' : 'lounge';
       } else {
         ob.position.set(pl.x, pl.y, pl.z);
         ob.rotation.set(0, -rad(pl.yaw), 0);

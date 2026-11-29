@@ -41,6 +41,9 @@ Runs the station. I just lie here.
 
 // ---- when the tower has answered somebody, and he has turned into his sona ----
 
+# trodden
+[surprised] Oof. | [surprised] Hey! | I'm *lying* here. | [surprised] That's my stomach.
+
 # answered
 [happy] Oh. Hello, me. | It never does that when I ask. | [happy] That's better. Warmer, too.
 
