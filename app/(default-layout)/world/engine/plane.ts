@@ -415,6 +415,23 @@ export class Plane extends Vehicle {
     return this.grounded && Math.hypot(this.vx, this.vy, this.vz) < 3;
   }
 
+  /** Standing with nobody in it and its engine stopped, its lamps are left burning: a level that keeps
+   *  its strip ready at night asks for that every frame it wants it, with a clock of its own for the
+   *  lamp on the fin that flashes. (Somebody getting in takes the lamps back: they follow the engine.) */
+  standBy(time: number) {
+    if (this.occupied || this.running > 0.3) return;
+    const p = this.posed;
+    p.lit = true;
+    p.time = time;
+    this.model.pose(p);
+  }
+
+  /** Its lamps, for a level that draws their glow: 0 dark, 1 lit, 2 lit with the one on the fin in the middle of a flash. */
+  get lamps() {
+    const p = this.posed;
+    return !p.lit ? 0 : p.time % 1.3 < 0.14 ? 2 : 1;
+  }
+
   /** Whoever is flying it may get out whenever they like: stopped, on the run, or in the air (they fall
    *  from where it was, going the way it was going, and it flies on without them: see `vacated`). Asked
    *  `quietly` it says yes only once it is down and all but stopped. That is how a click of the mouse

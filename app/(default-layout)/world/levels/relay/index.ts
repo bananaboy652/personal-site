@@ -44,7 +44,8 @@
 // tor. And Will, on his back in the grass beside it, looking at the sky: lie
 // down next to him and the blue hour goes on into night, with all its stars
 // (night.ts).
-import { BufferGeometry, Float32BufferAttribute, Group, LineSegments, Mesh, type Object3D, type ShaderMaterial, Vector3 } from 'three';
+import { BufferGeometry, Float32BufferAttribute, Group, LineSegments, Matrix4, Mesh, type Object3D, type ShaderMaterial, Vector3 } from 'three';
+import { GEAR } from '../../engine/airframe';
 import { type Atmos, applyAtmos, blend, pointLight, spotLight } from '../../engine/atmos';
 import type { Amb, AudioSpec } from '../../engine/audio';
 import { BaseLevel } from '../../engine/base';
@@ -76,7 +77,10 @@ import {
 import { CAGE, CRATE_AT, DISHES, DOOR_LAMP, MAST_DOOR, mastCage, mastWalls } from './station';
 import { BACKGATE } from './land';
 import { BAY, backWay, makeHull, onBackWay, wayLamps, yardLamps, yardWays, yardWorks } from './yard';
-import { FINGER, PLANE_AT, PLANE_HEADING, SHELTER, SOCK, SOCK_H, WIND_TO, fingerpost, pathStones, stripGround, stripLamps, stripMarkers, stripPath, stripYard, windsock } from './strip';
+import {
+  FINGER, PLANE_AT, PLANE_HEADING, SHELTER, SOCK, SOCK_H, WIND_TO, fingerpost, pathStones, stripDress, stripGround, stripLamps, stripMarkers, stripPaint, stripPath,
+  stripPools, stripYard, tiedDown, windsock,
+} from './strip';
 import { relayTextures } from './textures';
 
 /* ---- the hour -------------------------------------------------------------- */
@@ -306,6 +310,16 @@ const BELOW: Amb[] = [
 /** what the set on the desk can be tuned to */
 const STATIONS = ['Carrier', 'Numbers', 'Dance band', 'The bay', 'The pass', 'Off'];
 
+/** The aeroplane's lamps, where its own model has them (engine/airframe.ts), and the colour of the glow
+ *  of each: red at the left wing tip, green at the right, white at the tail, and the red one on the fin
+ *  that flashes. */
+const PLANE_LAMPS: [number, number, number, number, number, number][] = [
+  [-5.27, 0.94, -0.44, 1.5, 0.12, 0.09],
+  [5.27, 0.94, -0.44, 0.12, 1.3, 0.36],
+  [0, 0.3, 3.78, 1.2, 1.15, 0.95],
+  [0, 1.34, 3.08, 2.4, 0.18, 0.12],
+];
+
 interface Lamp {
   p: V3;
   range: number;
@@ -400,6 +414,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     ['Sound the horn', () => this.horn()],
     ['Run a light down the chain', () => this.ripple(0)],
     ['Tower: answer now', () => this.solve()],
+    ['Tower: answer the aeroplane', () => this.chainAwake()],
     ['Pass a light down the chain to the tower', () => this.round()],
     ['Cut the mast lights', () => this.setBreaker('mast', !this.power.mast)],
   ];
@@ -457,6 +472,11 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   private sync = 0;
   /** seconds left of the whole chain keeping time together, alight to the horizon: the tower has answered an aeroplane */
   private chorus = 0;
+  /** the tower's beam on the aeroplane (see chainAwake): seconds left of it, which way it points, and what it is drawn with */
+  private beamT = 0;
+  private towerDir = new Vector3(0, 1, 0);
+  private towerBeam = new Group();
+  private towerBeamMat: ShaderMaterial | null = null;
 
   // the signal lamp
   private yoke = new Group();
@@ -484,7 +504,20 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   private plane!: Plane;
   private cat!: Cat;
   private sock = new Group();
-  private stripGlows: { id: number; col: RGB }[] = [];
+  private stripGlows: { id: number; col: RGB; k: number }[] = [];
+  // The strip kept ready (see strip.ts): the work light over the standing and the lamp on the windsock,
+  // the pools of light on the grass, the ropes and chocks of the aeroplane while it stands at home, and
+  // the glows of its own lamps (both wing tips, its tail, and the one on its fin that flashes).
+  private stripShown = false;
+  private workAt = new Vector3();
+  private workDir = new Vector3(0, -1, 0);
+  private workGlows: number[] = [];
+  private sockGlow = -1;
+  private sockMat: ShaderMaterial | null = null;
+  private poolMat: ShaderMaterial | null = null;
+  private tied: Group | null = null;
+  private planeNest = new Matrix4();
+  private planeGlows: number[] = [];
   private yardGlows: { id: number; col: RGB }[] = [];
   /** On the mast's ladder: which way they are going (1 up, -1 down), how high their feet are, and whether
    *  they are taking hold, climbing or stepping off (and how long they have been at it). */
@@ -528,7 +561,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   private hadLamp = false;
 
   constructor(engine: Engine) {
-    super(engine, 200);
+    super(engine, 300);
     const shared = engine.shared;
     for (const t of Object.values(this.rt)) this.own(t);
 
@@ -813,6 +846,88 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       }),
     );
     this.after(0.55 + (this.relays.length - from) * 0.42 + 2.2, () => this.towerReplies(false));
+  }
+
+  /** From the air. The aeroplane does by hand what the lamp does from the roof: flown close past a mast
+   *  of the chain (within a hundred and fifty metres of its lamp) it wakes it. Every pass gets the
+   *  mast's own note and a flare that holds, so that flying down the chain plays a slow phrase; the
+   *  first pass wakes it for good, and says which it was and how many are awake. */
+  private flyPast() {
+    const pl = this.plane;
+    const flying = this.engine.explore.vehicle === pl && !pl.grounded;
+    for (const rl of this.relays) {
+      // (it is by a mast until it is well clear of it again: circling one does not ring it over and over)
+      const by = flying && Math.hypot(pl.x - rl.top.x, pl.y - rl.top.y, pl.z - rl.top.z) < (rl.by ? 280 : 150);
+      if (by && !rl.by) this.wake(rl);
+      rl.by = by;
+    }
+  }
+
+  private wake(rl: Relay) {
+    rl.flare = 1;
+    rl.held = 16;
+    this.engine.audio.chime(rl.note, { gain: 0.17, decay: 5, octave: 1 });
+    if (rl.woken) return;
+    rl.woken = true;
+    store.note(this.id, `woke-${rl.num}`);
+    const n = this.relays.filter((o) => o.woken).length;
+    this.engine.hud.toast(`Relay ${rl.num} answers   ${n} / ${this.relays.length}`, 4.5);
+    if (n === this.relays.length) this.after(2.8, () => this.chainAwake());
+  }
+
+  /** The whole chain is awake, and the tower answers the aeroplane: its beam comes round onto it and
+   *  follows it for a while, every mast keeps time with the rest, alight to the horizon, and the
+   *  phrase the chain makes is played back whole, mast by mast. (Will hears about it too.) */
+  chainAwake() {
+    const e = this.engine;
+    const audio = e.audio;
+    if (!this.towerBeamMat) {
+      // the beam: one unit long, and drawn out to the aeroplane's distance each frame (see towerOnPlane)
+      const cone = new Builder();
+      // (broad at the tower, so that it is a line from any distance; narrow where it arrives, so that
+      // whoever is flying sees a shaft come down onto them and is not simply inside a haze)
+      cone.prism(15, 3.2, 1, 6, { color: [1, 1, 1], colorTop: [0.8, 0.8, 0.8] });
+      this.towerBeamMat = psxMaterial(e.shared, { map: this.tex.white, lit: false, blend: 'add', twoSided: true, vertexColors: true, alpha: 0, tint: [1.0, 0.72, 0.46], fogScale: 0.15 });
+      this.mesh(cone, this.towerBeamMat, this.towerBeam, 15);
+      this.root.add(this.towerBeam);
+    }
+    this.towerDir.set(0, 1, 0);
+    this.beamT = 26;
+    this.chorus = 50;
+    this.solvedAt = this.time;
+    this.tower.awake = 1;
+    this.tower.flash();
+    audio.tone({ f: [audio.hz(-24), audio.hz(-12)], dur: 3.2, type: 'sine', gain: 0.17, attack: 1, send: 0.95 });
+    e.hud.toast('The tower answers', 4);
+    e.people.towerAnswers();
+    this.relays.forEach((rl, i) =>
+      this.after(3.2 + i * 0.56, () => {
+        rl.flare = 1;
+        rl.held = 30;
+        audio.chime(rl.note, { gain: 0.15, decay: 4.6, octave: 1 });
+      }),
+    );
+  }
+
+  /** The tower's beam on the aeroplane: it comes round from straight up over a few seconds, follows, and lets go. */
+  private towerOnPlane(dt: number) {
+    const mat = this.towerBeamMat;
+    if (!mat) return;
+    this.beamT = Math.max(0, this.beamT - dt);
+    const pl = this.plane;
+    const top = this.tower.top;
+    const to = this.tmp.set(pl.x, pl.y, pl.z).sub(top);
+    const dist = to.length();
+    to.normalize();
+    if (dt > 0) this.towerDir.lerp(to, 1 - Math.exp(-dt * (this.beamT > 22.5 ? 1.3 : 6))).normalize();
+    const k = smooth(0, 2.5, this.beamT) * smooth(26, 24.6, this.beamT);
+    this.towerBeam.position.copy(top);
+    this.towerBeam.quaternion.setFromUnitVectors(this.tmp2.set(0, 1, 0), this.towerDir);
+    this.towerBeam.scale.set(1, dist * 1.03, 1);
+    this.towerBeam.visible = k > 0.001;
+    mat.uniforms.uAlpha.value = 0.42 * k;
+    // (it lights what it falls on: the aeroplane, and the cloud under it. The signal lamp's cone, if that is dark.)
+    if (this.lampOn <= 0.004) spotLight(this.engine.shared, 0, top, this.towerDir, 1.5, dist * 4, 2.6 * k, 1.9 * k, 1.2 * k);
   }
 
   /** The beacon gives an extra beat at once. */
@@ -1300,7 +1415,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     // the paraffin heater in the corner of the hut: it is always lit
     this.glows.add(INSIDE.heater[0], INSIDE.heater[1] + 0.05, INSIDE.heater[2], 0.32, [0.9, 0.36, 0.1]);
     // the lamps down either side of the airstrip (on the yard lamp's time switch)
-    for (const l of stripLamps()) this.stripGlows.push({ id: this.glows.add(l.p[0], l.p[1], l.p[2], 0.3, [0, 0, 0]), col: l.col });
+    for (const l of stripLamps()) this.stripGlows.push({ id: this.glows.add(l.p[0], l.p[1], l.p[2], l.k > 1 ? 0.4 : 0.28, [0, 0, 0]), col: l.col, k: l.k });
     // the yard's own small lamps, each a glow where its glass is (they are on the yard lamp's time switch too)
     for (const l of yardLamps(ground)) this.yardGlows.push({ id: this.glows.add(l.p[0], l.p[1], l.p[2], l.size, [0, 0, 0]), col: l.col });
     for (const [lx, ly, lz] of wayLamps(ground)) this.solid.circle(lx, lz, 0.09, ly - 1, ly + 1.2);
@@ -1412,10 +1527,12 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     }
     e.audio.swell = 1 - 0.45 * nk;
 
+    this.flyPast();
     this.beat(dt, time, w);
     this.aimLamp(dt, time);
     this.watchTower(dt);
     this.light(dt, time);
+    if (this.beamT > 0) this.towerOnPlane(dt);
     this.sounds(dt, time);
 
     this.hornFlash = Math.max(0, this.hornFlash - dt * 1.4);
@@ -1524,7 +1641,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     const la = this.lanternAt;
     this.glows.setColor(this.lanternGlow, 1.5 * fl, 0.86 * fl, 0.3 * fl);
     this.glows.setColor(this.lanternHalo, 0.2 * fl, 0.1 * fl, 0.03 * fl);
-    if (!e.explore.vehicle) spotLight(u, 1, this.tmp.set(la.x, la.y + 0.5, la.z), this.tmp2.set(0, -1, 0), 179, 4.8, 1.9 * fl, 1.12 * fl, 0.48 * fl);
+    if (!e.explore.vehicle && this.workCone() !== 1) spotLight(u, 1, this.tmp.set(la.x, la.y + 0.5, la.z), this.tmp2.set(0, -1, 0), 179, 4.8, 1.9 * fl, 1.12 * fl, 0.48 * fl);
     // the beacon washes the head of the mast
     const p = this.pulse;
     pointLight(u, 1, MAST[0], YARD + BEACON_Y - 0.6, MAST[1], 19, 1.5 * p, 0.12 * p, 0.08 * p);
@@ -1539,13 +1656,61 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     }
     const halo = lampOn * 0.16;
     this.glows.setColor(this.lampHalo, SODIUM[0] * halo, SODIUM[1] * halo, SODIUM[2] * halo);
-    for (const s of this.stripGlows) this.glows.setColor(s.id, s.col[0] * lampOn * 0.85, s.col[1] * lampOn * 0.85, s.col[2] * lampOn * 0.85);
+    for (const s of this.stripGlows) this.glows.setColor(s.id, s.col[0] * lampOn * 1.15 * s.k, s.col[1] * lampOn * 1.15 * s.k, s.col[2] * lampOn * 1.15 * s.k);
     for (const s of this.yardGlows) this.glows.setColor(s.id, s.col[0] * lampOn, s.col[1] * lampOn, s.col[2] * lampOn);
+    this.lightStrip(time, lampOn);
     // the hut's inside is as bright as its bulb, and so is its window
     const bulb = this.lamps[1].on();
     this.innerMat.uniforms.uTint.value.set(1.05, 1, 0.92).multiplyScalar(0.55 + 0.45 * bulb);
     this.paneMat.uniforms.uAlpha.value = 0.85 * bulb * (this.inside ? 0 : 1);
     this.glows.setColor(this.windowGlow, 0.5 * bulb, 0.3 * bulb, 0.13 * bulb);
+  }
+
+  /** Which of the two cones of light the work light over the standing has this frame, if either. It
+   *  wants one whenever somebody is about and the strip is near enough to be there. The signal lamp has
+   *  the first while it is lit (then the work light takes the lantern's, which is far away over the
+   *  brow); whatever is being driven has the second. */
+  private workCone() {
+    const e = this.engine;
+    if (!this.stripShown || !e.exploring) return -1;
+    if (this.lampOn <= 0.004) return 0;
+    return e.explore.vehicle ? -1 : 1;
+  }
+
+  /** The strip, kept ready: the work light over the standing (a sodium lamp like the yard's, on the
+   *  same time switch) and the lamp on the windsock; the pools they and the edge lamps throw on the
+   *  grass; and the aeroplane, whose own lamps are left burning while it stands, and which is tied down
+   *  and chocked for as long as it stands at home with nobody in it. */
+  private lightStrip(time: number, lampOn: number) {
+    const u = this.engine.shared;
+    const on = this.stripShown ? lampOn * (0.95 + 0.05 * noise2(time * 8, 4.4, 9)) : 0;
+    if (this.workGlows.length) {
+      const warm = smooth(0.1, 0.9, on);
+      this.glows.setColor(this.workGlows[0], SODIUM[0] * on * 1.25, SODIUM[1] * on * lerp(0.45, 1.25, warm), SODIUM[2] * on * lerp(1.6, 1.25, warm));
+      this.glows.setColor(this.workGlows[1], SODIUM[0] * on * 0.15, SODIUM[1] * on * 0.15, SODIUM[2] * on * 0.15);
+      this.glows.setColor(this.sockGlow, 0.75 * on, 0.85 * on, on);
+    }
+    if (this.poolMat) this.poolMat.uniforms.uAlpha.value = on;
+    if (this.sockMat) this.sockMat.uniforms.uTint.value.setScalar(lerp(0.2, 0.58, on));
+    const cone = this.workCone();
+    if (cone >= 0) spotLight(u, cone, this.workAt, this.workDir, 52, 30, SODIUM[0] * 1.9 * on, SODIUM[1] * 1.9 * on, SODIUM[2] * 1.9 * on);
+    const pl = this.plane;
+    const body = pl.o.object;
+    if (body.visible) {
+      pl.standBy(time * 0.5);
+      body.updateMatrixWorld();
+    }
+    const lit = body.visible ? pl.lamps : 0;
+    PLANE_LAMPS.forEach(([x, y, z, r, g, b], i) => {
+      // (three that burn steadily, and the one on the fin, which shows only in its flash)
+      const k = lit === 0 ? 0 : i < 3 || lit === 2 ? 1 : 0;
+      if (k > 0) {
+        this.tmp.set(x, y, z).applyMatrix4(body.matrixWorld);
+        this.glows.setPos(this.planeGlows[i], this.tmp.x, this.tmp.y, this.tmp.z);
+      }
+      this.glows.setColor(this.planeGlows[i], r * k, g * k, b * k);
+    });
+    if (this.tied) this.tied.visible = !pl.occupied && Math.hypot(pl.x - PLANE_AT[0], pl.z - PLANE_AT[2]) < 0.25;
   }
 
   /** Work the signal lamp. Nothing here follows the pointer: the lamp turns only when it has been sent
@@ -1871,7 +2036,32 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
         const g = new Group();
         const b = makeBuilders();
         stripYard(b, (x, z) => this.land.ground(x, z));
+        // kept ready: the lime on the turf, the work light and what is left out about the standing
+        stripPaint(b);
+        const lit = stripDress(b, (x, z) => this.land.ground(x, z));
         this.bakeAll(b, g, ['wood', 'conc']);
+        this.solid.circle(PLANE_AT[0] - 2.75, PLANE_AT[2] - 0.15, 0.38, PLANE_AT[1] - 1, PLANE_AT[1] + 1.5).circle(SHELTER[0] - 0.35, SHELTER[1] - 3.75, 0.72).circle(SHELTER[0] + 0.55, SHELTER[1] - 3.75, 0.72);
+        // the pools of light on the grass, under every lamp of the strip and under the work light
+        const pools = new Builder();
+        stripPools(pools, (x, z) => this.solid.floor(x, z, PLANE_AT[1] + 8), lit.work);
+        this.poolMat = psxMaterial(e.shared, { map: this.tex.white, lit: false, blend: 'add', twoSided: true, vertexColors: true, alpha: 0, fogScale: 0.4 });
+        this.mesh(pools, this.poolMat, g, 3);
+        // the work light itself (a real cone of light: see lightStrip), and the lamp over the windsock
+        this.workAt.set(lit.work[0], lit.work[1] - 0.1, lit.work[2]);
+        this.workDir.set(5.2, PLANE_AT[1] - lit.work[1], 0.6).normalize();
+        this.workGlows = [this.glows.add(lit.work[0], lit.work[1], lit.work[2], 1.6, [0, 0, 0]), this.glows.add(lit.work[0], lit.work[1] - 0.6, lit.work[2], 6, [0, 0, 0])];
+        this.sockGlow = this.glows.add(lit.sock[0], lit.sock[1] - 0.04, lit.sock[2], 0.36, [0, 0, 0]);
+        // the aeroplane's ropes and chocks, as it stands at home (they are cast off when somebody gets in)
+        const tb = makeBuilders();
+        const on = (x: number, y: number, z: number): V3 => {
+          const v = new Vector3(x, y, z).applyMatrix4(this.planeNest);
+          return [v.x, v.y, v.z];
+        };
+        const [wl, wr] = GEAR.wheels;
+        tiedDown(tb, [on(-2.9, 0.8, -0.1), on(2.9, 0.8, -0.1)], on(0, 0.14, 3.5), [on(wl[0], wl[1], wl[2]), on(wr[0], wr[1], wr[2])]);
+        this.tied = new Group();
+        this.bakeAll(tb, this.tied);
+        g.add(this.tied);
         // (the shelter's tin walls and its drums are in the way too)
         const [sx, sz] = SHELTER;
         const sy = this.land.ground(sx, sz);
@@ -1887,18 +2077,25 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
         // the sock itself turns on the head of its pole
         const sb = new Builder();
         windsock(sb);
-        this.mesh(sb, this.mats.paint, this.sock);
+        // (it is lit from the lamp over it: drawn in its own colours, as bright as that lamp is)
+        this.sockMat = psxMaterial(e.shared, { map: this.tex.white, vertexColors: true, lit: false, tint: [0.2, 0.2, 0.2] });
+        this.mesh(sb, this.sockMat, this.sock);
         this.sock.position.set(SOCK[0], this.land.ground(SOCK[0], SOCK[1]) + SOCK_H + 0.03, SOCK[1]);
         g.add(this.sock);
         this.root.add(g);
         return g;
       },
+      onShow: (shown) => (this.stripShown = shown),
     });
 
     // the station's aeroplane, at the top of the strip with its nose down it. (It is behind the brow
     // of the yard, where the page's view cannot see it; it is there all the same, so that nothing appears as somebody steps in.)
     // (It may be flown as far as the tower on its crag, which is a long way: the chain of relays is the way there.)
     this.plane = new Plane(e, { parent: this.root, gear: 'wheels', at: PLANE_AT, heading: PLANE_HEADING, body: '#e4dfd0', trim: '#b3271e', label: 'Pilot', range: 6400 });
+    // (how it stands at home, for the ropes that tie it down there; and a glow for each of its lamps)
+    this.plane.o.object.updateMatrixWorld(true);
+    this.planeNest.copy(this.plane.o.object.matrixWorld);
+    this.planeGlows = PLANE_LAMPS.map((_, i) => this.glows.add(0, -999, 0, i < 3 ? 0.2 : 0.32, [0, 0, 0]));
 
     // the ladder up the back of the hut. (The one up the inside of the mast is a different thing: see takeMast.)
     this.ladders.push({
@@ -2363,6 +2560,8 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.sitting = null;
     this.inGate = false;
     this.sent = null;
+    this.beamT = this.chorus = 0;
+    this.towerBeam.visible = false;
     this.cat.home();
     e.player.eye = 1.7;
     this.inside = false;

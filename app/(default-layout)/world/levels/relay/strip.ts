@@ -7,7 +7,7 @@
 import { Builder, type V3 } from '../../engine/builder';
 import { type RGB, hash2, rng } from '../../engine/math';
 import { FENCE, STRIP, STRIP_LEN, stripY } from './land';
-import { type Builders, strut } from './station';
+import { type Builders, lampPost, strut } from './station';
 import { SIGN } from './textures';
 
 /** where the aeroplane stands: the middle of the level at the top, pointing down the strip */
@@ -30,26 +30,37 @@ const TIN_DARK: RGB = [0.4, 0.43, 0.47];
 /** A point on the strip: `s` metres down from its top end, `x` across from its middle. */
 export const onStrip = (s: number, x: number, lift = 0): V3 => [STRIP.x + x, stripY(s) + lift, STRIP.z0 - s];
 
-/** The mown strip itself: four swathes, cut alternately up and down it, laid on the ground. */
+/** The mown strip itself: seven swathes two metres wide, cut alternately up and down it, so that from
+ *  the mast it is striped like a lawn; laid on the ground. (Each swathe is one tone from side to side:
+ *  the stripes have hard edges. Round the standing at the top it is cut finer, so that the pool of the
+ *  work light falls on it roundly.) */
 export function stripGround(g: Builder) {
-  const lanes = 4;
+  const lanes = 7;
   const w = (STRIP.half * 2) / lanes;
   const step = 3.5;
   const tone = (lane: number, s: number, x: number): RGB => {
-    const k = (lane % 2 ? 0.93 : 1.06) * (0.94 + hash2(Math.round(s), Math.round(x * 2), 5) * 0.1);
+    const k = (lane % 2 ? 0.86 : 1.12) * (0.95 + hash2(Math.round(s), Math.round(x * 2), 5) * 0.08);
     // (worn pale down the middle, where the wheels run)
-    const worn = Math.abs(x) < 1.6 ? 1.06 : 1;
+    const worn = Math.abs(x) < 1.1 ? 1.07 : 1;
     return [0.47 * k * worn, 0.54 * k * worn, 0.33 * k];
   };
   g.reset();
   for (let s = -4; s < STRIP_LEN + 6 - 0.01; s += step) {
+    // (the standing: half the stride, and each swathe in two)
+    const cuts = s < 17 ? 2 : 1;
     for (let lane = 0; lane < lanes; lane++) {
-      const x0 = -STRIP.half + lane * w, x1 = x0 + w;
-      const a = onStrip(s, x0, 0.02), b = onStrip(s, x1, 0.02), c = onStrip(s + step, x1, 0.02), d = onStrip(s + step, x0, 0.02);
-      const uv = (p: V3): [number, number] => [p[0] / 4, p[2] / 4];
-      // (wound to face up: its far end is to the north, at smaller z)
-      g.tri(a, b, c, uv(a), uv(b), uv(c), tone(lane, s, x0), tone(lane, s, x1), tone(lane, s + step, x1));
-      g.tri(a, c, d, uv(a), uv(c), uv(d), tone(lane, s, x0), tone(lane, s + step, x1), tone(lane, s + step, x0));
+      for (let i = 0; i < cuts; i++) {
+        for (let j = 0; j < cuts; j++) {
+          const x0 = -STRIP.half + (lane + i / cuts) * w, x1 = x0 + w / cuts;
+          const s0 = s + (j * step) / cuts, s1 = s0 + step / cuts;
+          const xm = -STRIP.half + (lane + 0.5) * w;
+          const a = onStrip(s0, x0, 0.02), b = onStrip(s0, x1, 0.02), c = onStrip(s1, x1, 0.02), d = onStrip(s1, x0, 0.02);
+          const uv = (p: V3): [number, number] => [p[0] / 4, p[2] / 4];
+          // (wound to face up: its far end is to the north, at smaller z)
+          g.tri(a, b, c, uv(a), uv(b), uv(c), tone(lane, s0, xm), tone(lane, s0, xm), tone(lane, s1, xm));
+          g.tri(a, c, d, uv(a), uv(c), uv(d), tone(lane, s0, xm), tone(lane, s1, xm), tone(lane, s1, xm));
+        }
+      }
     }
     // the rough either side: it falls away from the edge of the mown strip to the ground the strip is laid on
     const rough: RGB = [0.37, 0.41, 0.28], low: RGB = [0.3, 0.33, 0.24];
@@ -70,28 +81,33 @@ export function stripGround(g: Builder) {
   }
 }
 
-/** Where the lamps along the edges are (and what colour): white down each side, red across the top
- *  end, green across the bottom, where somebody coming in to land crosses the edge of the hill. */
-export function stripLamps(): { p: V3; col: RGB }[] {
-  const out: { p: V3; col: RGB }[] = [];
+/** Where the lamps of the strip are, what colour, and how bright: low cold-white ones every seven metres
+ *  down each side; a bar of green ones across the bottom end, the threshold, where somebody coming in
+ *  to land crosses the edge of the hill; and a bar of red across the top, which is where it stops.
+ *  `block` is true for the ones that stand on a whitewashed block (every other one down the sides, as
+ *  the strip was first marked out; the rest are on stakes in the grass). */
+export function stripLamps(): { p: V3; col: RGB; k: number; block: boolean }[] {
+  const out: { p: V3; col: RGB; k: number; block: boolean }[] = [];
   const edge = STRIP.half + 0.7;
-  for (let s = 14; s < STRIP_LEN - 1; s += 14) for (const sx of [-1, 1]) out.push({ p: onStrip(s, sx * edge, 0.42), col: [1.0, 0.86, 0.6] });
-  for (const sx of [-1, 1]) {
-    out.push({ p: onStrip(-2, sx * edge, 0.42), col: [1.0, 0.16, 0.1] });
-    out.push({ p: onStrip(STRIP_LEN + 3, sx * edge, 0.42), col: [0.25, 1.0, 0.45] });
+  for (let s = 7; s < STRIP_LEN - 1; s += 7) for (const sx of [-1, 1]) out.push({ p: onStrip(s, sx * edge, 0.42), col: [0.74, 0.88, 1.0], k: 1, block: s % 14 === 0 });
+  for (let i = 0; i < 6; i++) {
+    const x = (i / 5 - 0.5) * 2 * edge;
+    out.push({ p: onStrip(-2, x, 0.42), col: [1.0, 0.16, 0.1], k: 1.2, block: i === 0 || i === 5 });
+    out.push({ p: onStrip(STRIP_LEN + 3, x, 0.42), col: [0.25, 1.0, 0.45], k: 1.7, block: i === 0 || i === 5 });
   }
   return out;
 }
 
-/** What marks the strip out: a whitewashed block and a lamp on a stalk at every lamp, and old tyres,
- *  whitewashed too, at the four corners. */
+/** What marks the strip out: at every lamp a stake with a small fitting on it (a cap, and a glass under
+ *  it), every other one stood on a whitewashed block; and old tyres, whitewashed too, at the four corners. */
 export function stripMarkers(b: Builders) {
   for (const l of stripLamps()) {
     const [x, y, z] = l.p;
-    b.conc.reset().translate(x, y - 0.6, z).box(0.5, 0.34, 0.5, [0.95, 0.95, 0.92], WHITEWASH, 0.5);
-    b.paint.reset().translate(x, y - 0.26, z).box(0.05, 0.22, 0.05, TIN_DARK);
-    // (the glass: bright, so that it is a lamp even from where its glow is too small to draw)
-    b.paint.reset().translate(x, y - 0.05, z).box(0.11, 0.1, 0.11, [l.col[0] * 2.6, l.col[1] * 2.6, l.col[2] * 2.6]);
+    if (l.block) b.conc.reset().translate(x, y - 0.6, z).box(0.5, 0.34, 0.5, [0.95, 0.95, 0.92], WHITEWASH, 0.5);
+    b.paint.reset().translate(x, y - 0.62, z).box(0.045, 0.56, 0.045, TIN_DARK);
+    // (the glass: bright, so that it is a lamp even from where its glow is too small to draw; and its cap)
+    b.paint.reset().translate(x, y - 0.06, z).prism(0.055, 0.045, 0.1, 6, { color: [l.col[0] * 2.6, l.col[1] * 2.6, l.col[2] * 2.6] });
+    b.paint.reset().translate(x, y + 0.04, z).prism(0.085, 0.03, 0.035, 6, { color: TIN_DARK, colorTop: TIN, capBottom: true });
   }
   const edge = STRIP.half + 0.7;
   for (const [s, sx] of [[-3.2, -1], [-3.2, 1], [STRIP_LEN + 4.2, -1], [STRIP_LEN + 4.2, 1]] as const) {
@@ -249,3 +265,165 @@ export function windsock(b: Builder) {
 
 /** which way the wind blows TO, as a compass bearing (it comes out of the north-west) */
 export const WIND_TO = 132;
+
+/* ---- kept ready ------------------------------------------------------------------
+ * What makes the strip look kept, from the mast's top gallery and standing on it. Somebody marks it
+ * out in lime every spring, leaves a work light burning over the standing and a lamp on the windsock,
+ * and puts the machine to bed properly: tied down at both wings and the tail, a chock each side of
+ * each wheel. All of it is built when somebody comes near (index.ts). */
+
+/** where the work light's post stands: at the west edge of the standing, by the end of the shelter, its arm out toward the aeroplane */
+export const WORK_POST: [number, number] = [STRIP.x - 9.3, STRIP.z0 - 7.7];
+const LIME: RGB = [1.38, 1.38, 1.32];
+
+/** The lime on the turf: at each end a row of bars across the threshold and the strip's number (36 at
+ *  the top, for whoever takes off or lands northward; 18 at the bottom, for whoever lands up the hill),
+ *  and a T on the standing to put the wheels on. */
+export function stripPaint(b: Builders) {
+  const p = b.paint;
+  p.reset();
+  // a bar of paint from s0 to s1 down the strip and x0 to x1 across it, laid on the turf in short lengths so that it follows it
+  const bar = (s0: number, s1: number, x0: number, x1: number) => {
+    const n = Math.max(1, Math.ceil(Math.abs(s1 - s0) / 2.5));
+    for (let i = 0; i < n; i++) {
+      const a = s0 + ((s1 - s0) * i) / n, c = s0 + ((s1 - s0) * (i + 1)) / n;
+      const [lo, hi] = a < c ? [a, c] : [c, a];
+      const [xa, xb] = x0 < x1 ? [x0, x1] : [x1, x0];
+      p.quad(onStrip(lo, xa, 0.05), onStrip(lo, xb, 0.05), onStrip(hi, xb, 0.05), onStrip(hi, xa, 0.05), [0, 0, 1, 1], LIME);
+    }
+  };
+  // a figure, from seven strokes: its foot at s, its middle at x, read by somebody going the way `way` (1 down the strip, -1 up it)
+  const STROKES: Record<string, string> = { '1': 'bc', '3': 'abgcd', '6': 'afgecd', '8': 'abcdefg' };
+  const figure = (ch: string, s: number, x: number, way: number) => {
+    const W = 2.1, H = 5.2, T = 0.52;
+    const at = (u0: number, v0: number, u1: number, v1: number) => bar(s + way * v0, s + way * v1, x + way * u0, x + way * u1);
+    for (const k of STROKES[ch]) {
+      if (k === 'a') at(-W / 2, H - T, W / 2, H);
+      if (k === 'g') at(-W / 2, H / 2 - T / 2, W / 2, H / 2 + T / 2);
+      if (k === 'd') at(-W / 2, 0, W / 2, T);
+      if (k === 'b') at(W / 2 - T, H / 2, W / 2, H);
+      if (k === 'c') at(W / 2 - T, 0, W / 2, H / 2);
+      if (k === 'f') at(-W / 2, H / 2, -W / 2 + T, H);
+      if (k === 'e') at(-W / 2, 0, -W / 2 + T, H / 2);
+    }
+  };
+  for (const [s, way, name] of [[14, 1, '36'], [STRIP_LEN - 4, -1, '18']] as const) {
+    for (const x of [-5.5, -3.9, -2.3, 2.3, 3.9, 5.5]) bar(s, s + way * 4.5, x - 0.5, x + 0.5);
+    figure(name[0], s + way * 7, -1.6 * way, way);
+    figure(name[1], s + way * 7, 1.6 * way, way);
+  }
+  // the T on the standing: a line down the middle to roll along and a bar where the wheels stop
+  bar(1.5, 10.5, -0.11, 0.11);
+  bar(6.65, 6.95, -1.9, 1.9);
+}
+
+/** Pools of light on the grass: one under every lamp of the strip, and the wide one the work light
+ *  throws over the standing. They are laid on the ground itself (`surface` is its height at a spot)
+ *  and are added to what is under them, so they are only ever light. */
+export function stripPools(g: Builder, surface: (x: number, z: number) => number, work: V3) {
+  g.reset();
+  const pool = (x: number, z: number, r: number, c: RGB, rings: number, spokes: number) => {
+    const at = (i: number, j: number): V3 => {
+      const a = (i / spokes) * Math.PI * 2, d = (j / rings) * r;
+      const px = x + Math.sin(a) * d, pz = z + Math.cos(a) * d;
+      return [px, surface(px, pz) + 0.06, pz];
+    };
+    const tone = (j: number): RGB => {
+      const k = (1 - j / rings) ** 1.6;
+      return [c[0] * k, c[1] * k, c[2] * k];
+    };
+    for (let j = 0; j < rings; j++) {
+      for (let i = 0; i < spokes; i++) {
+        const a = at(i, j), b = at(i + 1, j), c2 = at(i + 1, j + 1), d = at(i, j + 1);
+        if (j > 0) g.tri(a, b, c2, [0, 0], [0, 0], [0, 0], tone(j), tone(j), tone(j + 1));
+        g.tri(a, c2, d, [0, 0], [0, 0], [0, 0], tone(j), tone(j + 1), tone(j + 1));
+      }
+    }
+  };
+  // (on green grass a white pool reads green: the white ones are thrown a little bluer than their lamps)
+  for (const l of stripLamps()) {
+    const c: RGB = l.k > 1 ? l.col : [0.62, 0.74, 1.08];
+    pool(l.p[0], l.p[2], l.k > 1 ? 1.9 : 1.6, [c[0] * 0.19 * l.k, c[1] * 0.19 * l.k, c[2] * 0.19 * l.k], 2, 8);
+  }
+  // (the work light: where the middle of its beam meets the ground, a few metres out from the foot of its post toward the aeroplane)
+  pool(work[0] + 5.2, work[2] + 0.6, 9.5, [0.34, 0.2, 0.075], 4, 14);
+}
+
+/** What stands about a strip that is kept ready: the work light on its post (the same pattern of lamp
+ *  as the yard's), a lamp on a swan neck over the windsock, the steps and the tools left out by the
+ *  wing, a stack under a tarpaulin, a fire point, and by the windsock a white T laid on the grass
+ *  that says which way to land. `ground` is the height of the drawn ground. Returns where the work
+ *  light's bowl and the windsock's lamp are, for their glows. */
+export function stripDress(b: Builders, ground: (x: number, z: number) => number): { work: V3; sock: V3 } {
+  const lo = (c: RGB, k: number): RGB => [c[0] * k, c[1] * k, c[2] * k];
+  const [px, py, pz] = PLANE_AT;
+  // the work light: a pole, an arm, a bowl; a switch box and its conduit down the pole
+  const [wx, wz] = WORK_POST;
+  const wy = ground(wx, wz);
+  const work = lampPost(b, wx, wy, wz, Math.PI / 2);
+  b.paint.reset().translate(wx - 0.02, wy + 1.15, wz + 0.17).box(0.22, 0.3, 0.12, TIN_DARK, TIN);
+  b.paint.reset().translate(wx - 0.02, wy + 1.45, wz + 0.15).box(0.04, 5.1, 0.04, TIN_DARK);
+  // the windsock's lamp: a swan neck off the head of the pole, and a hooded lamp looking down the sock
+  const [sx, sz] = SOCK;
+  const sy = ground(sx, sz) + SOCK_H;
+  const wr = (WIND_TO * Math.PI) / 180;
+  const [dx, dz] = [Math.sin(wr), -Math.cos(wr)];
+  strut(b.paint.reset(), [sx, sy, sz], [sx - dx * 0.12, sy + 0.62, sz - dz * 0.12], 0.035, TIN_DARK);
+  strut(b.paint, [sx - dx * 0.12, sy + 0.62, sz - dz * 0.12], [sx + dx * 0.34, sy + 0.72, sz + dz * 0.34], 0.035, TIN_DARK);
+  const sock: V3 = [sx + dx * 0.4, sy + 0.63, sz + dz * 0.4];
+  b.paint.reset().translate(sock[0], sock[1] + 0.02, sock[2]).prism(0.12, 0.05, 0.11, 7, { color: TIN_DARK, colorTop: TIN, capBottom: true });
+  b.paint.reset().translate(sock[0], sock[1] - 0.03, sock[2]).prism(0.07, 0.07, 0.05, 7, { color: [2.4, 2.6, 3.0], capBottom: true });
+  // the steps, stood by the left wing where the tank is filled, and the tool box open on the grass beside them
+  const lx = px - 2.75, lz = pz - 0.15;
+  for (const s of [-1, 1]) {
+    strut(b.paint.reset(), [lx + s * 0.24, py, lz - 0.42], [lx + s * 0.2, py + 1.5, lz], 0.04, TIN);
+    strut(b.paint, [lx + s * 0.24, py, lz + 0.42], [lx + s * 0.2, py + 1.5, lz], 0.04, TIN);
+  }
+  for (let i = 1; i <= 4; i++) b.paint.reset().translate(lx, py + i * 0.3, lz - 0.42 + i * 0.084).box(0.42, 0.03, 0.12, TIN_DARK, TIN);
+  b.paint.reset().translate(lx, py + 1.5, lz).box(0.46, 0.04, 0.2, TIN);
+  b.paint.reset().translate(px - 1.9, py, pz - 1.25).rotateY(0.5).box(0.5, 0.2, 0.24, [0.7, 0.2, 0.15], [0.86, 0.27, 0.2]);
+  b.paint.reset().translate(px - 1.9, py + 0.2, pz - 1.25).rotateY(0.5).translate(0, 0, -0.12).rotateX(-1.1).box(0.5, 0.03, 0.24, [0.78, 0.24, 0.18]);
+  b.paint.reset().translate(px - 1.45, py, pz - 1.05).prism(0.07, 0.05, 0.17, 7, { color: [0.62, 0.64, 0.6], capTop: true });
+  // a stack under a tarpaulin at the north end of the shelter, roped, with two old tyres on it to hold it down
+  const [hx, hz] = SHELTER;
+  const tx = hx + 0.1, tz = hz - 3.75;
+  const ty = ground(tx, tz) - 0.06;
+  const TARP: RGB = [0.24, 0.42, 0.44];
+  b.felt.reset().translate(tx, ty, tz).rotateY(0.12).box(1.9, 0.82, 1.25, lo(TARP, 0.62), TARP, 0.5);
+  b.felt.reset().translate(tx, ty + 0.78, tz).rotateY(0.12).blob(0.7, { seed: 4, detail: 0, jitter: 0.12, squash: [1.3, 0.28, 0.88], color: lo(TARP, 0.8), colorTop: lo(TARP, 1.25), uvScale: 0.6 });
+  for (const s of [-0.5, 0.5]) strut(b.wood.reset(), [tx + s, ty + 0.02, tz - 0.66], [tx + s, ty + 0.86, tz - 0.62], 0.025, [1.2, 1.05, 0.72]);
+  for (const [ox, oz] of [[-0.42, 0.12], [0.48, -0.1]] as const) {
+    b.felt.reset().translate(tx + ox, ty + 0.9, tz + oz).prism(0.3, 0.3, 0.16, 9, { color: [0.2, 0.2, 0.22], colorTop: [0.32, 0.32, 0.35] });
+    b.felt.reset().translate(tx + ox, ty + 0.9, tz + oz).prism(0.16, 0.16, 0.165, 9, { color: [0.1, 0.1, 0.11] });
+  }
+  // the fire point at the front corner of the shelter: a red board on a post, an extinguisher and a bucket of sand
+  const fx = hx + 1.75, fz = hz - 2.75;
+  const fy = ground(fx, fz);
+  const FIRE: RGB = [0.95, 0.16, 0.12];
+  b.wood.reset().translate(fx, fy - 0.3, fz).box(0.09, 1.75, 0.09, [0.5, 0.46, 0.42], [0.72, 0.68, 0.62]);
+  b.paint.reset().translate(fx + 0.06, fy + 0.72, fz).box(0.03, 0.66, 0.5, lo(FIRE, 0.8), FIRE);
+  b.paint.reset().translate(fx + 0.17, fy + 0.78, fz - 0.11).prism(0.075, 0.075, 0.42, 8, { color: lo(FIRE, 0.8), colorTop: FIRE, capTop: true });
+  b.paint.reset().translate(fx + 0.17, fy + 1.2, fz - 0.11).prism(0.03, 0.02, 0.09, 6, { color: TIN_DARK });
+  b.paint.reset().translate(fx + 0.2, fy + 0.74, fz + 0.14).prism(0.1, 0.13, 0.24, 8, { color: lo(FIRE, 0.75), colorTop: FIRE, capBottom: true });
+  // the landing T, by the windsock: white boards on pegs, its bar at the uphill end (land toward the bar)
+  const cx = SOCK[0] + 0.6, cz = SOCK[1] + 5.6;
+  const board = (x: number, z: number, w: number, d: number) => b.wood.reset().translate(x, ground(x, z) + 0.05, z).box(w, 0.07, d, lo(LIME, 0.85), LIME, 0.4);
+  for (const dz2 of [-1.2, 0, 1.2]) board(cx, cz + dz2 - 0.6, 0.42, 1.2);
+  for (const dx2 of [-0.75, 0.75]) board(cx + dx2, cz + 1.52, 0.75, 0.42);
+  board(cx, cz + 1.52, 0.75, 0.42);
+  return { work, sock };
+}
+
+/** A machine put to bed: a rope from each of the three blocks up to it (to the foot of each wing's
+ *  struts, and to its tail), and a yellow chock in front of and behind each main wheel. `wings` and
+ *  `tail` are where the ropes make off on it and `wheels` where its tyres meet the ground, in the world. */
+export function tiedDown(b: Builders, wings: V3[], tail: V3, wheels: V3[]) {
+  const ROPE: RGB = [1.25, 1.1, 0.76];
+  const [px, py, pz] = PLANE_AT;
+  const ring = (dx: number, dz: number): V3 => [px + dx, py + 0.12, pz + dz];
+  strut(b.felt.reset(), ring(-3.7, 0.5), wings[0], 0.028, ROPE);
+  strut(b.felt, ring(3.7, 0.5), wings[1], 0.028, ROPE);
+  strut(b.felt, ring(0, 3.4), tail, 0.028, ROPE);
+  // (each chock a yellow block leant against the tyre)
+  for (const w of wheels) for (const s of [-1, 1]) b.paint.reset().translate(w[0], w[1] - 0.01, w[2] + s * 0.39).rotateX(s * 0.42).box(0.27, 0.14, 0.16, [1.25, 0.95, 0.16], [1.6, 1.25, 0.25]);
+}
