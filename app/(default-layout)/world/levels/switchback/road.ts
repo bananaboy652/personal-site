@@ -2,7 +2,7 @@
 // to be driven it has to be a real thing that joins up. So: a loop bridge
 // springs from the far end of the lay-by (past the shelter, out of the
 // picture), turns twice on its piers as it comes down the cliff, and runs off
-// along the bench under the trees to meet the old road by the tunnel.
+// along the bench under the trees and straight on into the road down to the town.
 // Mountain roads really do this where there is no room for a hairpin.
 //
 // Everything here is only drawn for somebody walking or driving about, so the
@@ -12,7 +12,7 @@ import { Builder } from '../../engine/builder';
 import { type RGB, clamp, lerp, rad } from '../../engine/math';
 import { Solid } from '../../engine/solid';
 import { EMBER } from './props';
-import { DESCENT, at, azOf, heightAt, nOf, polar, tOf } from './terrain';
+import { DESCENT, ROAD_HEAD, at, azOf, heightAt, nOf, polar, roadLift, tOf } from './terrain';
 
 export interface P3 {
   x: number;
@@ -100,8 +100,6 @@ export const inGap = (x: number, z: number) => {
 };
 /** how high the parapets stand */
 const PARAPET = 0.8;
-/** how far into the tunnel's mouth the road (and anybody on it) can go */
-export const TUNNEL_IN = 1.9;
 const SNOW: RGB = [1.02, 1.07, 1.18];
 export const ROAD: RGB = [0.3, 0.33, 0.44];
 
@@ -157,8 +155,9 @@ export function loopPath(startY: number, endY: number): Loop {
   return { pts, theta, exit: pts[pts.length - 1] };
 }
 
-/** The road along the bench from the foot of the loop to the old road, as (t, n). */
-const BENCH: [number, number][] = [[47, 26], [46.8, 36], [45.6, 48], [44.6, 62], [44.5, 80], [44.5, 100], [45, 122], [45.5, 145], [46.5, 165], [47, 182.5]];
+/** The road along the bench from the foot of the loop, as (t, n). It ends where the road down to the
+ *  town begins (ROAD_HEAD), heading the way that sets off: the two are one road. */
+const BENCH: [number, number][] = [[47, 26], [46.8, 36], [45.6, 48], [44.6, 62], [44.5, 80], [44.5, 100], [45, 122], [45.5, 145], ROAD_HEAD[0]];
 
 /** How far a spot is from the line of that road, metres. */
 function benchNear(x: number, z: number) {
@@ -211,12 +210,9 @@ export function benchPath(ground: (x: number, z: number) => number, startY: numb
  *  lamps follow, with its corners rounded, laid clear of the land as it is
  *  drawn, and carried on as the town's main street. */
 export function descentPath(ground: (x: number, z: number) => number, streetEnd: number): P3[] {
-  const nodes = DESCENT.map(([t, n]) => at(t, n));
-  // It comes out of the tunnel square to the portal (which faces you at the
-  // bend), from a little way inside, and only then swings onto the old line.
-  const [px, pz] = nodes[0];
-  const far = Math.hypot(px, pz);
-  nodes.splice(0, 1, [px + (px / far) * TUNNEL_IN, pz + (pz / far) * TUNNEL_IN], [px - (px / far) * 10, pz - (pz / far) * 10]);
+  // It begins where the bench road ends, heading the way that was heading, and sweeps round onto
+  // the old line where the first hairpin's straight began.
+  const nodes = [...ROAD_HEAD, ...DESCENT.slice(2)].map(([t, n]) => at(t, n));
   const line: [number, number][] = [];
   const CUT = 16;
   const straight = (a: [number, number], b: [number, number]) => {
@@ -246,11 +242,11 @@ export function descentPath(ground: (x: number, z: number) => number, streetEnd:
     const len = Math.hypot(d[0] - p[0], d[1] - p[1]) || 1;
     const sx = (-(d[1] - p[1]) / len) * 3.8;
     const sz = ((d[0] - p[0]) / len) * 3.8;
-    return { x, z, y: Math.max(heightAt(x, z) + 1.4, ground(x, z) + 0.3, ground(x + sx, z + sz) + 0.3, ground(x - sx, z - sz) + 0.3) };
+    // (its head lies low, level with the bench road: see roadLift)
+    const lift = roadLift(Math.hypot(x - nodes[0][0], z - nodes[0][1]));
+    return { x, z, y: Math.max(heightAt(x, z) + lift, ground(x, z) + 0.3, ground(x + sx, z + sz) + 0.3, ground(x - sx, z - sz) + 0.3) };
   });
-  // level through the mouth of the tunnel, and fill the sharpest dips: nothing
-  // lies far below the line between its neighbours
-  pts[0].y = pts[1].y = pts[2].y;
+  // fill the sharpest dips: nothing lies far below the line between its neighbours
   for (let pass = 0; pass < 3; pass++) for (let i = 1; i < pts.length - 1; i++) pts[i].y = Math.max(pts[i].y, (pts[i - 1].y + pts[i + 1].y) / 2 - 0.6);
   // A road is graded. Where it goes over a rise it is built up on either side, so that the top of
   // the rise is a curve and not a corner: at a corner a truck going at any speed leaves the ground,

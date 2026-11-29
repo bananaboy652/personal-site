@@ -32,7 +32,11 @@ export const PLAT_R = 22;
 export const platAz = (_r: number) => 27.5;
 /** the carriageway, in n */
 export const LANE: [number, number] = [-7.4, -1.0];
-const ROAD_T: [number, number] = [-70, 320];
+/** Where the shelf road ends at its far end. The notch it runs in, between the mountain and the
+ *  shoulder, is closed there by the hillside: `over` metres of it stand above the road from this t
+ *  on, and the road goes into it by the summit tunnel (tunnel.ts, which says where the mouth is). */
+export const SUMMIT = { t: 162, over: 14 };
+const ROAD_T: [number, number] = [-70, SUMMIT.t];
 
 /** The mountainside in profile: how high the ground is n metres out. */
 const APRON: [number, number][] = [
@@ -132,7 +136,9 @@ export function heightAt(x: number, z: number) {
   const n = nOf(x, z);
   const t = tOf(x, z);
   const sy = shelfY(clamp(t, ROAD_T[0], ROAD_T[1]));
-  if (n < LANE[0] - 0.2) return sy + cut(LANE[0] - 0.2 - n, x, z);
+  // (past the end of the road the hillside has closed over where it ran: nothing there lies lower than this)
+  const closed = t > SUMMIT.t ? sy + 0.3 + SUMMIT.over * smooth(SUMMIT.t, SUMMIT.t + 2, t) : -Infinity;
+  if (n < LANE[0] - 0.2) return Math.max(sy + cut(LANE[0] - 0.2 - n, x, z), closed);
   if (onShelf(x, z)) {
     // ploughed snow heaped along the rim, and soft lumps in the lay-by
     const d = inside(x, z);
@@ -142,7 +148,11 @@ export function heightAt(x: number, z: number) {
   }
   const e = outside(x, z, n);
   // below the rim it is all but a cliff
-  return lerp(sy + 0.3, land(x, z, n, t), smooth(0, 5, e));
+  const y = lerp(sy + 0.3, land(x, z, n, t), smooth(0, 5, e));
+  // (it gives way to the shoulder a few paces out from where the rail would be: no further, so that
+  // every pine out there stands on the ground it always stood on)
+  const fade = smooth(5.2, 6.1, n - EDGE);
+  return fade >= 1 || closed === -Infinity ? y : Math.max(y, lerp(closed, y, fade));
 }
 
 /* ---- colour ---- */
@@ -304,10 +314,29 @@ export function railLine(step = 2): [number, number][] {
   return out;
 }
 
-/** The road below, from the tunnel mouth down to the town: t, n. */
+/** The road below, down to the town: t, n. Its first two points are where it ran when it came out
+ *  from under the knoll; no road runs there now (see ROAD_HEAD), but the pines were planted clear of
+ *  this line and stand where they stood, so the line is kept as it was surveyed. */
 export const DESCENT: [number, number][] = [
   [9, 170], [22, 150], [72, 215], [-8, 300], [95, 430], [-15, 580], [160, 760], [-25, 980], [270, 1250], [120, 1700], [330, 2190],
 ];
+/** Where the road down begins now, in place of those two points: the bench road from the foot of the
+ *  loop bridge runs straight into it at the first, and at the second it sweeps round onto the old
+ *  line. The second lies on the old line, so from there down nothing has moved. */
+export const ROAD_HEAD: [number, number][] = [[46.3, 160], [47, 182.5]];
+/** How far above the lie of the land the road is laid: 1.4 m all the way down, but its head lies
+ *  low, level with the bench road it carries on from. `d` is metres from its first point. */
+export const roadLift = (d: number) => {
+  const [[t0, n0], [t1, n1]] = ROAD_HEAD;
+  const head = Math.hypot(t1 - t0, n1 - n0);
+  return d >= head ? 1.4 : lerp(0.55, 1.4, clamp(d / head));
+};
+/** How much shorter the road is for its new head: what was `s` metres down the old one is this much
+ *  less down the new. */
+export const HEAD_SHORTER = (() => {
+  const run = (p: [number, number][]) => p.slice(1).reduce((sum, q, i) => sum + Math.hypot(q[0] - p[i][0], q[1] - p[i][1]), 0);
+  return run(DESCENT.slice(0, 3)) - run([...ROAD_HEAD, DESCENT[2]]);
+})();
 
 export interface RoadPoint {
   x: number;
@@ -320,16 +349,17 @@ export interface RoadPoint {
 /** The descent sampled every few metres, lying on the ground. */
 export function descent(step = 12): RoadPoint[] {
   const out: RoadPoint[] = [];
+  const line = [...ROAD_HEAD, ...DESCENT.slice(2)];
   let s = 0;
-  for (let i = 0; i < DESCENT.length - 1; i++) {
-    const [ax, az] = at(DESCENT[i][0], DESCENT[i][1]);
-    const [bx, bz] = at(DESCENT[i + 1][0], DESCENT[i + 1][1]);
+  for (let i = 0; i < line.length - 1; i++) {
+    const [ax, az] = at(line[i][0], line[i][1]);
+    const [bx, bz] = at(line[i + 1][0], line[i + 1][1]);
     const len = Math.hypot(bx - ax, bz - az);
     const parts = Math.max(1, Math.round(len / step));
     for (let k = i === 0 ? 0 : 1; k <= parts; k++) {
       const x = lerp(ax, bx, k / parts);
       const z = lerp(az, bz, k / parts);
-      out.push({ x, z, y: heightAt(x, z) + 1.4, s: s + (len * k) / parts });
+      out.push({ x, z, y: heightAt(x, z) + roadLift(s + (len * k) / parts), s: s + (len * k) / parts });
     }
     s += len;
   }

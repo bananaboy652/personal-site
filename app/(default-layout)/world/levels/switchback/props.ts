@@ -428,22 +428,3 @@ export function buildPole(wood: Builder, body: Builder, x: number, y: number, z:
   const sign = new Vector3(x + Math.sin(signYaw) * 0.2, y + 2.84, z + Math.cos(signYaw) * 0.2);
   return { lamp, sign, top: new Vector3(x, y + 7.85, z) };
 }
-
-/** The mouth of the tunnel: two piers, a lintel with haunches, wing walls
- *  running back into the hillside, and darkness inside. Faces +z. */
-export function buildPortal(b: Builder, dark: Builder, snow: Builder, x: number, y: number, z: number, yaw: number) {
-  const cA: RGB = [0.8, 0.82, 0.9];
-  const cB: RGB = [1.05, 1.07, 1.15];
-  const at = (bd: Builder) => bd.reset().translate(x, y, z).rotateY(yaw);
-  for (const sx of [-1, 1]) {
-    at(b).translate(sx * 5.5, -3, -1.5).box(2, 12.2, 5, cA, cB, 0.2);
-    at(b).translate(sx * 4.1, 5.6, -1.5).rotateZ(sx * 0.78).box(1.5, 3.2, 5, cA, cB, 0.2);
-    at(b).translate(sx * 10.5, -3, -3).rotateY(-sx * 0.35).box(9, 9, 1.4, cA, cB, 0.2);
-    at(snow).translate(sx * 10.5, 6, -3).rotateY(-sx * 0.35).box(9, 0.3, 1.5, SNOW);
-  }
-  at(b).translate(0, 7.4, -1.5).box(13, 2.2, 5, cA, cB, 0.2);
-  at(snow).translate(0, 9.6, -1.5).box(13, 0.35, 5, SNOW);
-  // the bore
-  at(dark).translate(0, -1, -9).box(9.4, 9, 14, [0.02, 0.02, 0.03]);
-  at(b).translate(0, -0.9, 3).box(8.6, 1, 12, [0.34, 0.37, 0.46], [0.5, 0.54, 0.64], 0.2);
-}

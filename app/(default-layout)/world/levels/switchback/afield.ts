@@ -50,8 +50,10 @@ export interface Ctx {
   truck: Truck;
   drive: Drive;
   gate: Gate;
-  /** where the gate stands, and the way the tunnel's mouth faces */
+  /** where the gate stands (the middle of its threshold), and the way it faces */
   mouth: { x: number; y: number; z: number; fx: number; fz: number };
+  /** the plough's way round the yard in front of the lower shrine, on the yard's own snow (see gate.ts) */
+  loop: P3[];
   tower: FarTower;
   /** the lights of the far view: windows and street lamps, and the station yard's */
   sparks: Spark[];
@@ -93,8 +95,10 @@ const keep = (what: string) => store.note('switchback', what);
 export class Afield {
   readonly interactables: Interactable[] = [];
   readonly shrine: Shrine;
-  /** the old road, as it is driven: tunnel mouth to the foot of the bridge in the town */
+  /** the road down, as it is driven: from where the bench road runs into it to the foot of the bridge in the town */
   readonly road: P3[];
+  /** how far down it the plough turns off into the yard in front of the lower shrine, at the top of its beat */
+  top = 0;
   /** the loop bridge down from the lay-by, and the road from its foot to the old road */
   readonly loopWay: P3[];
   readonly benchWay: P3[];
@@ -134,8 +138,10 @@ export class Afield {
   private whistled = false;
   /** what has been done here on earlier visits (see `kept`) */
   private memory = kept();
-  /** how far along the road each of its points is */
+  /** how far along the road each of its points is; and how far round the yard each point of the plough's way there */
   private roadAt: number[] = [];
+  private loopAt: number[] = [];
+  private loop: P3[] = [];
   private plough: { mesh: Mesh; beacon: number; x: number; y: number; z: number; fx: number; fz: number; near: boolean; rumble: number };
   /** whoever is at the plough's wheel: made the first time it comes near enough to see into its cab */
   private ploughman: Figure | null = null;
@@ -174,7 +180,7 @@ export class Afield {
       const ends = smooth(6, 20, Math.min(Math.hypot(p.x - line[0].x, p.z - line[0].z), Math.hypot(p.x - line[line.length - 1].x, p.z - line[line.length - 1].z)));
       return meets * ends * (line === road ? ridgeBy(heaps, p) : 1);
     };
-    hull.add(snowB, () => banks(snowB, road, 7.6, BANK, floor, 3.8, windrow(road, () => this.benchWay)), true, false);
+    hull.add(snowB, () => banks(snowB, road, 7.6, BANK, floor, 3.8, windrow(road, () => c.loop)), true, false);
     poles(bits, road, 7.6, 58);
     // its lamps were only ever lights hanging in the air: give each a standard to hang from
     c.lamps.forEach((l, i) => {
@@ -247,24 +253,13 @@ export class Afield {
       board(0.05, 0.6, 0.7, 0.06, [1.1, 1.1, 1.15], 0.07);
       board(0.36, 0.52, 0.12, 0.2, [1.1, 1.1, 1.15], 0.07);
     }
-    let bench = benchPath(floor, loop.exit.y, (x, z) => nearest(road, x, z).y);
-    bench = bench.filter((p, i) => i < 4 || nearest(road, p.x, p.z).d > 3.0);
-    this.benchWay = bench;
+    // (it runs straight on into the road down: the two are one road, end to end)
+    const bench = (this.benchWay = benchPath(floor, loop.exit.y, (x, z) => nearest(road, x, z).y));
     hull.add(roadB, () => ribbon(roadB, bench, ROAD_W, ROAD));
     // (no ridge where the bath's nook opens off it: see bath.ts)
     const rowed = windrow(bench, () => road);
     hull.add(snowB, () => banks(snowB, bench, ROAD_W, BANK, floor, 3.2, (p) => rowed(p) * bathNook(p.x, p.z)), true, false);
     poles(bits, bench, ROAD_W, 15);
-
-    /* ---- the tunnel: far enough in to be in the gate's light, and no further ---- */
-
-    {
-      const m = c.mouth;
-      const [wx, wz] = [m.x - m.fx * 0.78, m.z - m.fz * 0.78];
-      const [px, pz] = [m.fz * 5.2, -m.fx * 5.2];
-      ground.triangle(wx - px, m.y - 4, wz - pz, wx + px, m.y - 4, wz + pz, wx + px, m.y + 9, wz + pz);
-      ground.triangle(wx - px, m.y - 4, wz - pz, wx + px, m.y + 9, wz + pz, wx - px, m.y + 9, wz - pz);
-    }
 
     /* ---- the valley floor: the river's banks, the town, the station ---- */
 
@@ -360,6 +355,15 @@ export class Afield {
     // on the road it is the plough, going up and down all night to keep it open.
     let along = 0;
     road.forEach((p, i) => this.roadAt.push((along += i ? Math.hypot(p.x - road[i - 1].x, p.z - road[i - 1].z) : 0)));
+    // At the top of its beat it turns round in the yard in front of the lower shrine: where on the
+    // road it leaves it for the yard, and its way round (which begins and ends on the road itself).
+    {
+      const n = nearest(road, c.loop[0].x, c.loop[0].z);
+      this.top = lerp(this.roadAt[n.i], this.roadAt[n.i + 1], n.k);
+      this.loop = c.loop.map((p) => ({ x: p.x, y: Math.max(p.y, floor(p.x, p.z)), z: p.z }));
+      let round = 0;
+      this.loop.forEach((p, i) => this.loopAt.push((round += i ? Math.hypot(p.x - this.loop[i - 1].x, p.z - this.loop[i - 1].z) : 0)));
+    }
     const pb = new Builder();
     const yellow: RGB = [1.0, 0.66, 0.2];
     const steel: RGB = [0.34, 0.36, 0.44];
@@ -419,8 +423,8 @@ export class Afield {
   /** What the ground is made of at a spot, for somebody whose feet or wheels are at height y there.
    *  The roads are kept open by the plough: grit on packed snow, which to a tyre and to the ear is
    *  nearer gravel than tarmac. The loop bridge, the bridge in the town and the platform are bare
-   *  concrete and stone, the river is ice, the shrine's stair is timber, the road is dry where the
-   *  tunnel covers it, and everything else is snow. */
+   *  concrete and stone, the river is ice, the shrine's stair is timber, and everything else is
+   *  snow. (The summit tunnel's floor is dry road: the level says so itself.) */
   surface(x: number, z: number, y: number): Surface {
     // (asked every frame by whatever is being driven: nearly the same spot has the same answer)
     const k = this.under;
@@ -448,9 +452,7 @@ export class Afield {
         const dx = b.x - a.x, dz = b.z - a.z;
         const k = clamp(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz));
         if (Math.hypot(x - a.x - dx * k, z - a.z - dz * k) > half) continue;
-        // under the tunnel's lintel the road is dry
-        const m = this.c.mouth;
-        return pts === this.road && Math.hypot(x - m.x, z - m.z) < 13 ? 'road' : is;
+        return is;
       }
     }
     return 'snow';
@@ -661,11 +663,12 @@ export class Afield {
     this.passage.tick(dt, pl);
     this.bath.tick(dt, pl, v);
 
-    // into the mouth of the tunnel: that is the gate, and it leads on to the next place round
+    // into the light between the gate's two posts, from either side: it leads on to the next place round
     const m = c.mouth;
     const gd = Math.hypot(x - m.x, z - m.z);
-    const inFront = (x - m.x) * m.fx + (z - m.z) * m.fz;
-    if (gd < 5.6 && inFront > -2.5 && Math.abs(y - m.y) < 6 && !this.atGate) {
+    const through = (x - m.x) * m.fx + (z - m.z) * m.fz;
+    const across = (x - m.x) * m.fz - (z - m.z) * m.fx;
+    if (Math.abs(through) < 1.3 && Math.abs(across) < 2.9 && Math.abs(y - m.y) < 4 && !this.atGate) {
       this.atGate = true;
       c.gate.open();
     } else if (gd > 11) this.atGate = false;
@@ -864,12 +867,16 @@ export class Afield {
     }
   }
 
-  /** Put the plough `s` metres down the road, heading down (dir 1) or back up.
+  /** Put the plough `s` metres down the road, heading down (dir 1) or back up; or, if `turn` is not
+   *  less than nothing, that many metres round the yard at the top of its beat.
    *  Returns where its lamps go, and whether somebody is in its way (it waits). */
-  ploughAt(s: number, dir: number, time: number, who: P3 | null): { head: P3; tail: P3; wait: boolean } {
-    const road = this.road;
-    const at0 = this.roadAt;
-    s = clamp(s, 2, at0[at0.length - 1] - 2);
+  ploughAt(s: number, dir: number, turn: number, time: number, who: P3 | null): { head: P3; tail: P3; wait: boolean } {
+    const yard = turn >= 0;
+    const road = yard ? this.loop : this.road;
+    const at0 = yard ? this.loopAt : this.roadAt;
+    const end = at0[at0.length - 1];
+    if (yard) dir = 1;
+    s = yard ? clamp(turn, 0.01, end) : clamp(s, 2, end - 2);
     let i = 1;
     while (i < road.length - 1 && at0[i] < s) i++;
     const a = road[i - 1];
@@ -879,10 +886,12 @@ export class Afield {
     const p = this.plough;
     p.fx = ((b.x - a.x) / len) * dir;
     p.fz = ((b.z - a.z) / len) * dir;
-    // it keeps to its own side of the road
-    p.x = lerp(a.x, b.x, k) - p.fz * 1.7;
+    // it keeps to its own side of the road (the yard it has to itself: it comes off its side as it
+    // turns in, and is back on it as it leaves)
+    const side = yard ? 1.7 * Math.max(0, 1 - s / 9, 1 - (end - s) / 9) : 1.7;
+    p.x = lerp(a.x, b.x, k) - p.fz * side;
     p.y = lerp(a.y, b.y, k);
-    p.z = lerp(a.z, b.z, k) + p.fx * 1.7;
+    p.z = lerp(a.z, b.z, k) + p.fx * side;
     const m = p.mesh;
     const cam = this.c.engine.camera.position;
     const d = Math.hypot(cam.x - p.x, cam.z - p.z);

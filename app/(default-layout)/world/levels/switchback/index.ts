@@ -52,10 +52,11 @@ import { Timeline, easeOut } from '../../engine/timeline';
 import { Afield } from './afield';
 import { SOCK, SOCK_H } from './airfield';
 import { Drive } from './drive';
-import { EMBER, type Fox, TRUCK, type Truck, buildFox, buildPole, buildPortal, buildShelter, buildTruck, buildVending } from './props';
-import { Ground, type P3, inGap } from './road';
+import { buildShrine, shrineCedars } from './gate';
+import { EMBER, type Fox, TRUCK, type Truck, buildFox, buildPole, buildShelter, buildTruck, buildVending } from './props';
+import { Ground, Hull, type P3, inGap } from './road';
 import { Emitters, lampBuzz, machineHum, sockFlap, wireSong } from './sound';
-import { FLOOR, type RoadPoint, TRACK_N, at, buildTerrain, descent, heightAt, plantPines, polar, railLine, riverN } from './terrain';
+import { FLOOR, HEAD_SHORTER, type RoadPoint, TRACK_N, at, buildTerrain, descent, heightAt, plantPines, polar, railLine, riverN } from './terrain';
 import { type LocalTextures, createLocalTextures } from './textures';
 import { type Spark, inCorridor } from './town';
 
@@ -175,6 +176,32 @@ const WILL: [number, number, number] = [-0.26, 0.02, 152];
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
+/** How high the land lies as it is drawn, near one place: a look-up over the triangles of its mesh
+ *  that come within `reach` of (cx, cz). Far from the bend those triangles are a dozen metres
+ *  across, and what is built out there has to stand on them, not on the rule they were sampled from. */
+function drawnLand(land: Mesh, cx: number, cz: number, reach: number): (x: number, z: number) => number {
+  const p = land.geometry.attributes.position.array as ArrayLike<number>;
+  const near: number[] = [];
+  for (let i = 0; i < p.length; i += 9) {
+    if (Math.max(p[i], p[i + 3], p[i + 6]) < cx - reach || Math.min(p[i], p[i + 3], p[i + 6]) > cx + reach) continue;
+    if (Math.max(p[i + 2], p[i + 5], p[i + 8]) < cz - reach || Math.min(p[i + 2], p[i + 5], p[i + 8]) > cz + reach) continue;
+    near.push(i);
+  }
+  return (x, z) => {
+    let best = -Infinity;
+    for (const i of near) {
+      const [ax, az, bx, bz, qx, qz] = [p[i], p[i + 2], p[i + 3], p[i + 5], p[i + 6], p[i + 8]];
+      const d = (bz - qz) * (ax - qx) + (qx - bx) * (az - qz);
+      if (d === 0) continue;
+      const u = ((bz - qz) * (x - qx) + (qx - bx) * (z - qz)) / d;
+      const v = ((qz - az) * (x - qx) + (ax - qx) * (z - qz)) / d;
+      if (u < -1e-4 || v < -1e-4 || u + v > 1 + 1e-4) continue;
+      best = Math.max(best, u * p[i + 1] + v * p[i + 4] + (1 - u - v) * p[i + 7]);
+    }
+    return best > -Infinity ? best : heightAt(x, z);
+  };
+}
+
 export default class Switchback extends BaseLevel<Hour> implements Level {
   readonly id = 'switchback';
   readonly title = 'Switchback';
@@ -265,6 +292,17 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   private sparks: Spark[] = [];
   private yard: P3[] = [];
   private mouth = { x: 0, y: 0, z: 0, fx: 0, fz: 1 };
+  /** how high the land lies, as it is drawn, round the lower shrine (see drawnLand) */
+  private drawn!: (x: number, z: number) => number;
+  /** what is made solid only once the roads are laid: they are laid on the land as they find it (see buildBeyond) */
+  private late: (() => void)[] = [];
+  /** the lower shrine's lanterns, what their light is worked into, and how brightly they burn */
+  private shrine = { lamps: [] as { id: number; seed: number }[], mats: [] as ShaderMaterial[], k: 1, halo: 0 };
+  private flameMat!: ShaderMaterial;
+  /** the plough's way round the yard in front of the shrine (gate.ts), how far round it each point is, and how far down the road it turns off */
+  private loop: P3[] = [];
+  private loopAt: number[] = [];
+  private top = 0;
   private afoot = { stride: 0, safe: { x: 0, y: 0, z: 0, t: 0 }, told: false, hazK: 0 };
   /** the fox, on foot: tagging along, leading the way up to the shrine, or settled there */
   private tag = { mode: 'home' as 'home' | 'tag' | 'lead' | 'shrine', leg: 0, wait: 0, moving: false, x: 0, y: 0, z: 0 };
@@ -317,13 +355,13 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   private snowAmt = 1;
   private train = { t: 9999, wait: 7, ids: [] as number[], pos: new Vector3(), flash: 0 };
   /** somebody else on the road below, going down to the town and coming back */
-  private car = { s: 700, dir: 1, ids: [0, 0] };
+  private car = { s: 700, dir: 1, turn: -1, ids: [0, 0] };
   private road: RoadPoint[] = [];
 
   // the fox
   private fox = { state: 'sit' as 'sit' | 'leave' | 'away' | 'return', s: 0, yaw: 0, want: 0, pitch: 0, hold: 2, away: 0, pos: new Vector3(), len: 0 };
 
-  private ids = { head: [0, 0], tail: [0, 0], blink: [0, 0, 0, 0], lamp: 0, bend: 0, machine: 0, sold: 0, portal: 0 };
+  private ids = { head: [0, 0], tail: [0, 0], blink: [0, 0, 0, 0], lamp: 0, bend: 0, machine: 0, sold: 0 };
   private lampPos = new Vector3();
   /** what goes on sounding where it stands: the machine, the lamp, the wires (see sound.ts) */
   private emitters!: Emitters;
@@ -443,6 +481,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       drive: this.drive,
       gate: this.gate,
       mouth: this.mouth,
+      loop: this.loop,
       tower: this.tower,
       sparks: this.sparks,
       station: this.yard,
@@ -452,6 +491,9 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       // (dice of its own: nothing out there may change what happens at the bend)
       rand: rng(907),
     });
+    // (the shrine and its yard: the yard lies against the road, which had to be laid first)
+    for (const add of this.late) add();
+    this.late = [];
     this.interactables.push(...this.afield.interactables);
     // the ski plane up at the airfield is something else that can be driven
     this.walk.vehicles?.push(this.afield.plane);
@@ -513,6 +555,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.lampK = 0;
     this.headK = 0;
     this.lampsOn = 0;
+    this.shrine.k = 0;
     this.townOn = 0;
     this.snowAmt = 0;
     this.trackCount = 0;
@@ -862,6 +905,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     const shared = this.engine.shared;
     const land = this.add(buildTerrain(), psxMaterial(shared, { map: this.local.snow, vertexColors: true, texFade: [50, 220] }));
     this.solids.push(() => this.ground.add(land));
+    this.drawn = drawnLand(land, ...at(32, 170), 70);
 
     // pines, heavy with snow: one small model drawn several hundred times
     const trunk = new Builder().prism(0.032, 0.012, 0.62, 5, { color: [0.75, 0.75, 0.75], colorTop: [1, 1, 1], uRepeat: 2, vRepeat: 5 }).build();
@@ -872,7 +916,8 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       crownB.prism(rr, 0, h, 7, { color: [1, 1, 1], colorTop: [0.72, 0.76, 0.86], uRepeat: 7, vRepeat: 1 });
       crownB.pop();
     });
-    const trees = plantPines().filter((_, i) => !FELLED.includes(i));
+    // (and the cedars round the lower shrine, which are planted by hand: see gate.ts)
+    const trees = [...plantPines().filter((_, i) => !FELLED.includes(i)), ...shrineCedars(this.drawn)];
     // (a trunk is something to walk into; the boughs are not)
     this.solids.push(() => {
       for (const t of trees) this.ground.circle(t.x, t.z, Math.max(0.3, t.h * t.w * 0.034), t.y - 1, t.y + t.h * 0.5);
@@ -898,7 +943,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.root.add(bark, crown);
   }
 
-  /** Everything below: the road down, its lamps, the tunnel, the river, the town, the railway. */
+  /** Everything below: the road down, its lamps, the shrine at its head, the river, the town, the railway. */
   private buildValley() {
     const shared = this.engine.shared;
     // the road, as a ribbon lying on the apron, with a lamp every so often
@@ -907,10 +952,12 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.car.ids = [this.glows.add(0, FLOOR - 60, 0, 2.1, [0, 0, 0]), this.glows.add(0, FLOOR - 60, 0, 1.4, [0, 0, 0])];
     const total = pts[pts.length - 1].s;
     const baked: BakedLight[] = [];
-    let next = 26;
+    // (The first stands where the road begins, by the yard. From the first hairpin down they are
+    // where they stood when the road was a little longer at its head: see HEAD_SHORTER.)
+    let next = 0;
     for (const p of pts) {
       if (p.s < next) continue;
-      next = p.s + 27 + (p.s > 1500 ? 22 : 0);
+      next = p.s + 27 + (p.s + HEAD_SHORTER > 1500 ? 22 : 0);
       baked.push({ pos: [p.x, p.y + 4, p.z], color: [2.2, 1.2, 0.5], range: 20 });
       // they come on from the bottom of the valley upward
       this.lamps.push({ id: this.glows.add(p.x, p.y + 6.5, p.z, 2.6, [0, 0, 0]), order: 1 + ((total - p.s) / total) * 40 });
@@ -931,27 +978,44 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.deck = this.add(deck, psxMaterial(shared, { map: this.local.snow, vertexColors: true, baked: true, texFade: [80, 300] }));
     this.baked = baked;
 
-    // the tunnel mouth: this world's gate
-    const [px, pz] = at(9, 170);
-    const py = heightAt(px, pz) + 0.7;
-    const yaw = Math.atan2(-px, -pz);
-    const conc = new Builder();
-    const bore = new Builder();
-    buildPortal(conc, bore, this.snowCaps, px, py, pz, yaw);
-    const face = new Vector3(Math.sin(yaw), 0, Math.cos(yaw));
-    conc.bake([
-      { pos: [px + face.x * 4, py + 9, pz + face.z * 4], color: [1.3, 0.75, 0.34], range: 20 },
-      { pos: [px + face.x * 2, py + 3, pz + face.z * 2], color: [0.25, 0.7, 0.85], range: 13 },
-    ]);
-    const mouth = this.add(conc, psxMaterial(shared, { map: this.local.concrete, vertexColors: true, baked: true, texFade: [200, 600], fogScale: 0.8 }));
-    this.solids.push(() => this.ground.add(mouth));
-    this.add(bore, psxMaterial(shared, { map: this.tex.white, lit: false, tint: [0.012, 0.014, 0.02] }));
-    this.ids.portal = this.glows.add(px + face.x * 1.5, py + 9.2, pz + face.z * 1.5, 2.6, [0, 0, 0]);
-    this.gate = new Gate(this.engine, this.root, this.glows, { x: px - face.x * 1.2, y: py, z: pz - face.z * 1.2, width: 9, height: 7.3, yaw, noise: this.tex.fogNoise });
+    // The lower shrine, which is this world's gate, and the yard in front of it where the plough
+    // turns round (gate.ts). Its lanterns and its own light show at any hour, from any distance.
+    const [stone, rock, wood, snow, flames] = [new Builder(), new Builder(), new Builder(), new Builder(), new Builder()];
+    const hull = new Hull();
+    const place = buildShrine({ stone, rock, wood, snow, flames, hull, land: this.drawn });
+    const made: [Builder, Mesh][] = [];
+    for (const [b, map] of [[stone, this.tex.stone], [rock, this.tex.rock], [wood, this.tex.wood], [snow, this.local.snow]] as const) {
+      const mat = psxMaterial(shared, { map, vertexColors: true, baked: true, fogScale: 0.8, texFade: [90, 320] });
+      b.bake(place.lights);
+      made.push([b, this.add(b, mat)]);
+      this.shrine.mats.push(mat);
+    }
+    this.flameMat = psxMaterial(shared, { map: this.tex.white, lit: false, vertexColors: true });
+    this.add(flames, this.flameMat);
+    this.late.push(() => {
+      for (const [b, mesh] of made) hull.commit(this.ground, b, mesh.geometry);
+      for (const q of place.floors) {
+        this.ground.triangle(...q[0], ...q[1], ...q[2], true, false);
+        this.ground.triangle(...q[0], ...q[2], ...q[3], true, false);
+      }
+    });
+    const g = place.gate;
+    this.gate = new Gate(this.engine, this.root, this.glows, { x: g.x, y: g.y, z: g.z, width: g.width, height: g.height, yaw: g.yaw, noise: this.tex.fogNoise });
     // on foot it can be hailed from the bend like the tower, or walked (or driven) into
     this.gate.interactable.reach = 260;
-    Object.assign(this.mouth, { x: px - face.x * 1.2, y: py, z: pz - face.z * 1.2, fx: face.x, fz: face.z });
-    this.glows.add(px - face.x * 0.5, py + 3.2, pz - face.z * 0.5, 5.5, [0.07, 0.3, 0.36]);
+    Object.assign(this.mouth, { x: g.x, y: g.y, z: g.z, fx: g.fx, fz: g.fz });
+    this.shrine.halo = this.glows.add(g.x, g.y + g.height * 0.5, g.z, 4.6, [0.07, 0.3, 0.36]);
+    for (const [x, y, z] of place.flames) this.shrine.lamps.push({ id: this.glows.add(x, y, z, 0.8, [0, 0, 0]), seed: x * 7 + z });
+    // the plough's way round the yard, and where on the road it turns off into it (see updateCar)
+    this.loop = place.loop;
+    let round = 0;
+    this.loop.forEach((q, i) => this.loopAt.push((round += i ? Math.hypot(q.x - this.loop[i - 1].x, q.z - this.loop[i - 1].z) : 0)));
+    for (let i = 0, best = Infinity; i < 6; i++) {
+      const [a, b, q] = [pts[i], pts[i + 1], this.loop[0]];
+      const kk = clamp(((q.x - a.x) * (b.x - a.x) + (q.z - a.z) * (b.z - a.z)) / ((b.x - a.x) ** 2 + (b.z - a.z) ** 2));
+      const d = Math.hypot(q.x - lerp(a.x, b.x, kk), q.z - lerp(a.z, b.z, kk));
+      if (d < best) [best, this.top] = [d, lerp(a.s, b.s, kk)];
+    }
 
     // the river, frozen: a pale band along the valley floor
     const ice = new Builder();
@@ -1351,8 +1415,22 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       const on = w.hide && beyond ? 0 : clamp((this.townOn - w.order * 0.8) * 5) * (0.9 + 0.1 * noise2(time * 0.7, w.order * 91, 3));
       this.glows.setColor(w.id, w.color[0] * on, w.color[1] * on, w.color[2] * on);
     }
-    const pk = this.lampsOn > 3 ? 1 : 0;
-    this.glows.setColor(this.ids.portal, 1.1 * pk, 0.55 * pk, 0.2 * pk);
+    // the lower shrine's lanterns are lit with the first of the valley's lamps
+    const sh = this.shrine;
+    sh.k = ease(sh.k, this.lampsOn > 3 ? 1 : 0, 2.5);
+    // (from the bend a flame is less than a pixel: its glow is drawn the larger, the further off it is
+    // seen from, and so is the gate's own light, the one cool thing at the end of a warm line)
+    const away = clamp(Math.hypot(e.camera.position.x - this.mouth.x, e.camera.position.z - this.mouth.z) / 170);
+    const far = 0.8 * (1 + 2.6 * away);
+    this.glows.setSize(sh.halo, 4.6 * (1 + 0.8 * away));
+    this.glows.setColor(sh.halo, 0.07 * (1 + 2.2 * away), 0.3 * (1 + 2.2 * away), 0.36 * (1 + 2.2 * away));
+    for (const l of sh.lamps) {
+      const f = sh.k * (0.82 + 0.18 * Math.sin(time * 9 + l.seed) * Math.sin(time * 5.3 + l.seed * 2));
+      this.glows.setColor(l.id, 1.5 * f, 0.85 * f, 0.36 * f);
+      this.glows.setSize(l.id, far);
+    }
+    for (const m of sh.mats) m.uniforms.uBaked.value = sh.k;
+    (this.flameMat.uniforms.uTint.value as Vector3).setScalar(0.05 + 0.95 * sh.k);
     this.updateTrain(dt);
     this.updateCar(dt, time);
     if (walking && this.tag.mode === 'home' && this.fox.state === 'sit') this.tag.mode = 'tag';
@@ -1483,41 +1561,55 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     tr.pos.set(mx, FLOOR + 5, mz);
   }
 
-  /** A pair of headlamps working its way down the zigzag, and back up again. */
+  /** A pair of headlamps working its way down the zigzag and back up again: the plough. At the top
+   *  of its beat it swings off the road into the yard in front of the lower shrine, comes round and
+   *  goes back down; at the bottom it turns in the town. It is never anywhere but on the road or in
+   *  the yard. */
   private updateCar(dt: number, time: number) {
     const c = this.car;
     const pts = this.road;
     const total = pts[pts.length - 1].s;
     const e = this.engine;
-    if (e.exploring || e.free.on) {
-      // Met on the road it is a thing with a shape (the plough: see afield.ts),
-      // which keeps to the road as it is driven and waits for anybody in its way.
-      const v = e.explore.vehicle;
-      const who = e.exploring ? (v ? v : e.player) : null;
-      const p = this.afield.ploughAt(c.s, c.dir, time, who);
-      if (!p.wait) c.s += dt * (e.exploring ? 15 : 21) * c.dir;
+    // Met on the road it is a thing with a shape (see afield.ts), which keeps to the road as it is
+    // driven and waits for anybody in its way.
+    const met = e.exploring || e.free.on;
+    const p = met ? this.afield.ploughAt(c.s, c.dir, c.turn, time, e.exploring ? (e.explore.vehicle ?? e.player) : null) : null;
+    const top = met ? this.afield.top : this.top;
+    const round = this.loopAt[this.loopAt.length - 1];
+    const step = p?.wait ? 0 : dt * (e.exploring ? 15 : 21);
+    if (c.turn >= 0) {
+      if ((c.turn += step) >= round) Object.assign(c, { turn: -1, dir: 1, s: top });
+    } else {
+      c.s += step * c.dir;
       if (c.s > total - 40) c.dir = -1;
-      if (c.s < 60) c.dir = 1;
+      if (c.dir < 0 && c.s <= top) Object.assign(c, { s: top, turn: 0 });
+    }
+    if (p) {
       this.glows.setPos(c.ids[0], p.head.x, p.head.y, p.head.z);
       this.glows.setColor(c.ids[0], 1.25, 1.2, 1.0);
       this.glows.setPos(c.ids[1], p.tail.x, p.tail.y, p.tail.z);
       this.glows.setColor(c.ids[1], 0.95, 0.1, 0.07);
       return;
     }
-    c.s += dt * 21 * c.dir;
-    if (c.s > total - 40) c.dir = -1;
-    if (c.s < 60) c.dir = 1;
-    const place = (s: number, id: number, r: number, g: number, b: number) => {
+    // From the bend it is two lamps. Where the one `back` metres behind its nose is: on the road, or
+    // (as it turns in, and as it leaves) still on its way round the yard.
+    const place = (back: number, id: number, r: number, g: number, b: number) => {
+      let line: P3[] = pts;
+      let s = c.s - back * c.dir;
+      if (c.turn >= 0) s = c.turn >= back ? c.turn - back : top + back - c.turn;
+      else if (c.dir > 0 && s < top) s = round - (top - s);
+      if (c.turn >= back || (c.turn < 0 && c.dir > 0 && c.s - back < top)) line = this.loop;
+      const at0 = (i: number) => (line === pts ? pts[i].s : this.loopAt[i]);
       let i = 1;
-      while (i < pts.length - 1 && pts[i].s < s) i++;
-      const a = pts[i - 1];
-      const q = pts[i];
-      const kk = clamp((s - a.s) / Math.max(q.s - a.s, 0.001));
+      while (i < line.length - 1 && at0(i) < s) i++;
+      const a = line[i - 1];
+      const q = line[i];
+      const kk = clamp((s - at0(i - 1)) / Math.max(at0(i) - at0(i - 1), 0.001));
       this.glows.setPos(id, lerp(a.x, q.x, kk), lerp(a.y, q.y, kk) + 1.2, lerp(a.z, q.z, kk));
       this.glows.setColor(id, r, g, b);
     };
-    place(c.s, c.ids[0], 1.25, 1.2, 1.0);
-    place(c.s - 7 * c.dir, c.ids[1], 0.95, 0.1, 0.07);
+    place(0, c.ids[0], 1.25, 1.2, 1.0);
+    place(7, c.ids[1], 0.95, 0.1, 0.07);
   }
 
   /** Put the fox back on its seat at the corner of the lay-by, looking out over the valley. */
