@@ -97,6 +97,16 @@ export class Solid {
 
   /** The highest floor at (x, z) that is not above maxY. -Infinity where there is none. */
   floor(x: number, z: number, maxY = Infinity): number {
+    return this.under(x, z, maxY, false);
+  }
+
+  /** The highest of anything at (x, z) that is not above maxY, however steep: floor, or the face of
+   *  a cliff (for something that hangs down it, which nobody stands on). */
+  surface(x: number, z: number, maxY = Infinity): number {
+    return this.under(x, z, maxY, true);
+  }
+
+  private under(x: number, z: number, maxY: number, steep: boolean): number {
     let best = -Infinity;
     const t = this.t;
     for (let l = 0; l < SIZES.length; l++) {
@@ -104,7 +114,7 @@ export class Solid {
       if (!list) continue;
       for (let n = 0; n < list.length; n++) {
         const i = list[n];
-        if (this.ny[i] < FLOOR) continue;
+        if (!steep && this.ny[i] < FLOOR) continue;
         const o = i * 9;
         const ax = t[o], az = t[o + 2], bx = t[o + 3], bz = t[o + 5], cx = t[o + 6], cz = t[o + 8];
         const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);

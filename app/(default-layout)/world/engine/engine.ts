@@ -231,7 +231,7 @@ export interface Where {
   world: string;
   view: string;
   /** what the visitor is doing: only the page is up, on foot, at a wheel, flying, lying down, at a telescope, or the debug camera */
-  mode: 'page' | 'walk' | 'drive' | 'fly' | 'lie' | 'sit' | 'scope' | 'free';
+  mode: 'page' | 'walk' | 'drive' | 'fly' | 'lie' | 'sit' | 'climb' | 'scope' | 'free';
   /** the eye: x, y, z, then yaw, pitch and the lens in degrees (the same six numbers ?cam= takes) */
   eye: number[];
   /** on foot or at a wheel: where the walker is (x, y, z, yaw, pitch) */
@@ -310,6 +310,8 @@ export class Engine {
   readonly controls: Controls = { f: 0, r: 0, run: false, jump: false, up: 0 };
   /** walking-about state: `t` runs 0..1 as the camera goes from the framed view to the eye */
   readonly explore = { on: false, t: 0, vehicle: null as Vehicle | null, orbit: 0, seat: false, hint: 0, idle: 0 };
+  /** something has hold of the walker and moves them itself (see hold) */
+  private carry: ((dt: number, pl: Player) => boolean) | null = null;
   /** lying on your back somewhere, looking at the sky (see rest), or sat on the ground (see sit): `t` runs 0..1 as you go down */
   private lying = { on: false, t: 0, x: 0, y: 0, z: 0, yaw: 0, sit: false, pitch: 0, use: null as (() => void) | null };
   onFirstFrame: (() => void) | null = null;
@@ -393,6 +395,7 @@ export class Engine {
     this.pose = this.resolve(this.to, this.aimFor(this.to));
     this.audio.setSpec(level.audio);
     this.talk.close();
+    this.carry = null;
     this.lying.on = false;
     this.lying.t = 0;
     this.people.setLevel(level);
@@ -610,7 +613,7 @@ export class Engine {
   private pick(): Interactable | null {
     const level = this.level;
     const walking = this.explore.on;
-    if (!level || (this.pointer.ui && !walking) || this.hud.menu || this.scope.on) return null;
+    if (!level || (this.pointer.ui && !walking) || this.hud.menu || this.scope.on || this.carry) return null;
     const cam = this.camera;
     const dir = walking ? cam.getWorldDirection(this.ray) : this.ray.set(this.pointer.nx, this.pointer.ny, 0.5).unproject(cam).sub(cam.position).normalize();
     // Of everything the pointer is over, take the one whose middle it is
@@ -949,6 +952,7 @@ export class Engine {
     this.talk.close();
     ex.on = false;
     ex.t = 0;
+    this.carry = null;
     this.lying.on = false;
     this.lying.t = 0;
     this.hud.menu = null;
@@ -1002,7 +1006,7 @@ export class Engine {
    *  in front of them. A level can tell by `resting`, and make the sky worth it. */
   rest(at: [number, number, number], yaw: number, use?: () => void) {
     const ex = this.explore;
-    if (!ex.on || ex.vehicle || this.lying.on) return;
+    if (!ex.on || ex.vehicle || this.lying.on || this.carry) return;
     Object.assign(this.lying, { on: true, x: at[0], y: at[1], z: at[2], yaw, sit: false, use: use ?? null });
     Object.assign(this.controls, { f: 0, r: 0, run: false, jump: false, up: 0 });
     Object.assign(this.player, { vx: 0, vy: 0, vz: 0 });
@@ -1014,7 +1018,7 @@ export class Engine {
    *  they can look where they like, and use whatever is in reach; any wish to move gets them up again. */
   sit(at: [number, number, number], yaw: number, pitch = -6) {
     const ex = this.explore;
-    if (!ex.on || ex.vehicle || this.lying.on) return;
+    if (!ex.on || ex.vehicle || this.lying.on || this.carry) return;
     Object.assign(this.lying, { on: true, x: at[0], y: at[1], z: at[2], yaw, sit: true, pitch, use: null });
     Object.assign(this.controls, { f: 0, r: 0, run: false, jump: false, up: 0 });
     Object.assign(this.player, { vx: 0, vy: 0, vz: 0 });
@@ -1024,6 +1028,26 @@ export class Engine {
   /** Get up again. */
   rise() {
     this.lying.on = false;
+  }
+
+  /** Something takes hold of whoever is walking about: a rope they are climbing. While it has them the
+   *  keys move nobody and nothing can be used. `carry` is called every frame in place of the walker's
+   *  own stepping, to put them where they should be (they can still look about), and lets go of them
+   *  by returning false. False if they are in no state to be taken hold of. */
+  hold(carry: (dt: number, pl: Player) => boolean): boolean {
+    const ex = this.explore;
+    if (!ex.on || ex.vehicle || this.lying.on || this.carry) return false;
+    this.carry = carry;
+    Object.assign(this.controls, { f: 0, r: 0, run: false, jump: false, up: 0 });
+    Object.assign(this.player, { vx: 0, vy: 0, vz: 0 });
+    ex.hint = 0;
+    this.hovered = null;
+    return true;
+  }
+
+  /** Something has hold of the walker. */
+  get carried() {
+    return !!this.carry;
   }
 
   /** Somebody is lying on their back looking at the sky. */
@@ -1083,6 +1107,7 @@ export class Engine {
       this.lying.use();
       return true;
     }
+    if (this.carry) return true;
     const hit = this.hovered ?? this.pick();
     if (!hit) return false;
     hit.onClick();
@@ -1121,6 +1146,8 @@ export class Engine {
       // left alone, the camera swings back round behind
       ex.idle += dt;
       if (ex.idle > 1.6 && Math.abs(v.speed) > 1.5) ex.orbit *= Math.exp(-dt * 2.2);
+    } else if (this.carry) {
+      if (!this.carry(dt, pl)) this.carry = null;
     } else if (!this.lieAbout(dt, c)) pl.update(dt, c, w.solid, water);
     w.tick?.(dt, pl, v);
     // the horn, if the level did not take it for something of its own
@@ -1219,7 +1246,7 @@ export class Engine {
     // (what their feet sound like; a vehicle has its own voice)
     const w = this.level?.walk;
     if (this.explore.on && w && !this.explore.vehicle) this.steps.update(real, this.player, w, this.audio);
-    this.fall.update(real, this.player, this.explore.on && !this.explore.vehicle && this.lying.t <= 0, this.audio);
+    this.fall.update(real, this.player, this.explore.on && !this.explore.vehicle && this.lying.t <= 0 && !this.carry, this.audio);
     this.updateCamera(dt, real);
     // scrolling the page changes the scene (the level decides how), not the view
     const sc = this.scroll;
@@ -1310,7 +1337,7 @@ export class Engine {
     return {
       world: this.level?.id ?? '',
       view: this.shotName,
-      mode: this.free.on ? 'free' : this.scope.on ? 'scope' : !ex.on ? 'page' : v ? (v.o.kind === 'plane' ? 'fly' : 'drive') : this.lying.on ? (this.lying.sit ? 'sit' : 'lie') : 'walk',
+      mode: this.free.on ? 'free' : this.scope.on ? 'scope' : !ex.on ? 'page' : v ? (v.o.kind === 'plane' ? 'fly' : 'drive') : this.carry ? 'climb' : this.lying.on ? (this.lying.sit ? 'sit' : 'lie') : 'walk',
       eye: [n(c.position.x), n(c.position.y), n(c.position.z), n(-deg(c.rotation.y), 1), n(deg(c.rotation.x), 1), n(c.fov, 1)],
       feet: ex.on ? [n(pl.x), n(pl.y), n(pl.z), n(pl.yaw, 1), n(pl.pitch, 1)] : undefined,
       riding: v ? { kind: v.o.kind, at: [n(v.x), n(v.y), n(v.z)], heading: n(v.heading, 1), speed: n(v.speed, 1), seat: ex.seat } : undefined,

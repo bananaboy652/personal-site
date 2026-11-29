@@ -5,8 +5,8 @@
 // cairn and a second telescope on the far headland, a jetty at the foot of the
 // tower with somebody's boat tied to it, the tower's door and what is behind
 // it (keep.ts), a floatplane kept round the point from the pier (dock.ts),
-// boards to jump from by the telescope (edge.ts), and a blanket by the fire to
-// sit on.
+// boards to jump from by the telescope and a rope back up the cliff (edge.ts),
+// and a blanket by the fire to sit on.
 //
 // The camp's own framed view is not to change. So: nothing here stands on the
 // cliff top where that view could see it (the stair hangs below the lip of
@@ -299,7 +299,7 @@ export class Explore {
   readonly boards: number[][] = [];
   /** where the floatplane is kept (dock.ts) */
   readonly dock: Dock;
-  /** the boards to jump from, and what they have to say (edge.ts) */
+  /** the boards to jump from, what they have to say, and the rope back up (edge.ts) */
   readonly edge: Edge;
   /** the tower's door and what is behind it (keep.ts) */
   keep!: Keep;
@@ -344,6 +344,7 @@ export class Explore {
       boards: this.boards,
     });
     this.edge = new Edge({ engine: c.engine, root: c.root, tex: c.tex, solid: c.solid, boards: this.boards });
+    this.interactables.push(...this.edge.interactables);
     // (the sign at the head of the pickup's ramp: the ramp itself is built the first time somebody steps in)
     {
       const [tx, tz] = TRESTLE.top;

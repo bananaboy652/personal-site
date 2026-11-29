@@ -48,7 +48,7 @@ interface Kept extends Note {
 const INK = '#edebe6';
 const MUTED = '#9999ab';
 const EMBER = '#eb7a40';
-const MODES: Record<Where['mode'], string> = { page: 'from the page', walk: 'on foot', drive: 'driving', fly: 'flying', lie: 'lying down', sit: 'sitting down', scope: 'at the telescope', free: 'free camera' };
+const MODES: Record<Where['mode'], string> = { page: 'from the page', walk: 'on foot', drive: 'driving', fly: 'flying', lie: 'lying down', sit: 'sitting down', climb: 'climbing', scope: 'at the telescope', free: 'free camera' };
 
 /* ---- what is kept in this browser until it has been sent ---- */
 
