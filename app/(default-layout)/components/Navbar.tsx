@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation"
 import { useState, useEffect } from 'react'
 import Link from "next/link"
+import HomeLink from "./HomeLink"
 import styles from "./Navbar.module.css"
 
 export default function Navbar(){
@@ -63,18 +64,18 @@ export default function Navbar(){
     return(
         <div className={styles.main}>
             <nav className={styles.nav}>
-                <a href="/" className={styles.home}>
+                <HomeLink className={styles.home}>
                     <img className={styles.logo}
                         src = "/images/logo.png"
                         alt = "Main logo"
                         width={22}
                         height={22}
                     />
-                </a>
+                </HomeLink>
                 <div className={`${styles.group} ${styles.portfolio}`}>
-                    <a href="/" className={sectionClass('hero')}>
+                    <HomeLink className={sectionClass('hero')}>
                         ✨ About me
-                    </a>
+                    </HomeLink>
                     <Link href="/#project" className={sectionClass('project')}>
                         💻 Projects
                     </Link>
