@@ -3,8 +3,8 @@
 // leave where they work. Each function adds triangles to a set of Builders
 // (one per material); the level bakes them into meshes.
 import { Builder, type V3 } from '../../engine/builder';
-import { type RGB, TAU, hash2, lerp, rad, rng } from '../../engine/math';
-import { DOOR, FENCE, GATEWAY, HUT, MAST, MAST_H, WALL_GAP, WALL_Z, YARD } from './land';
+import { type RGB, TAU, clamp, hash2, lerp, rad, rng } from '../../engine/math';
+import { BACKGATE, DOOR, FENCE, GATEWAY, HUT, MAST, MAST_H, WALL_GAP, WALL_Z, YARD } from './land';
 import { SIGN } from './textures';
 
 export interface Builders {
@@ -37,10 +37,13 @@ export const makeBuilders = (): Builders => ({
 
 export const RED: RGB = [0.8, 0.2, 0.15];
 export const WHITE: RGB = [0.88, 0.88, 0.85];
-const STEEL: RGB = [0.62, 0.65, 0.7];
-const GALV: RGB = [0.7, 0.73, 0.76];
-const DARK: RGB = [0.22, 0.23, 0.26];
-const CONC: RGB = [0.9, 0.9, 0.9];
+export const STEEL: RGB = [0.62, 0.65, 0.7];
+export const GALV: RGB = [0.7, 0.73, 0.76];
+export const DARK: RGB = [0.22, 0.23, 0.26];
+export const CONC: RGB = [0.9, 0.9, 0.9];
+/** a feeder cable's jacket (on the felt), and a steel conduit */
+export const CABLE: RGB = [0.5, 0.5, 0.5];
+export const CONDUIT: RGB = [0.5, 0.52, 0.56];
 
 /** A straight member from one point to another. */
 export function strut(b: Builder, a: V3, c: V3, w: number, col: RGB, d = w) {
@@ -51,8 +54,29 @@ export function strut(b: Builder, a: V3, c: V3, w: number, col: RGB, d = w) {
 }
 
 /** A flat panel facing +z in the builder's frame, textured from part of a sheet. */
-function panel(b: Builder, w: number, h: number, uv: [number, number, number, number], col: RGB = [1, 1, 1]) {
+export function panel(b: Builder, w: number, h: number, uv: [number, number, number, number], col: RGB = [1, 1, 1]) {
   b.quad([-w / 2, 0, 0], [w / 2, 0, 0], [w / 2, h, 0], [-w / 2, h, 0], uv, col);
+}
+
+/** A notice bolted to something: the sheet of notices is cut out and seen from both sides, so each has a
+ *  steel plate behind it, and from behind it is that plate that is seen. Both builders must be in the frame
+ *  of whatever it is fixed to, with +z out of its face and the origin at the middle of the notice's foot. */
+export function plate(b: Builders, w: number, h: number, uv: [number, number, number, number], back: RGB = DARK) {
+  b.paint.push().translate(0, -0.02, 0.008).box(w + 0.04, h + 0.04, 0.016, back).pop();
+  b.sign.push().translate(0, 0, 0.03);
+  panel(b.sign, w, h, uv);
+  b.sign.pop();
+}
+
+/** A run of cable or pipe through a string of points: each piece a little long, so no bend has a gap in it. */
+export function run(b: Builder, pts: V3[], w: number, col: RGB) {
+  b.reset();
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], c = pts[i + 1];
+    const l = Math.hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2]) || 1;
+    const k0 = i === 0 ? 0 : (w * 0.5) / l, k1 = i === pts.length - 2 ? 0 : (w * 0.5) / l;
+    strut(b, [a[0] - (c[0] - a[0]) * k0, a[1] - (c[1] - a[1]) * k0, a[2] - (c[2] - a[2]) * k0], [c[0] + (c[0] - a[0]) * k1, c[1] + (c[1] - a[1]) * k1, c[2] + (c[2] - a[2]) * k1], w, col);
+  }
 }
 
 /* ---- the mast ------------------------------------------------------------- */
@@ -83,7 +107,8 @@ export function mastFaces(b: Builder) {
   for (let y = PLINTH; y < top - 0.01; y += BAY) {
     const c = bandColour(y - PLINTH);
     b.reset().translate(MAST[0], YARD + y, MAST[1]);
-    b.quad([-hw, 0, hw], [hw, 0, hw], [hw, BAY, hw], [-hw, BAY, hw], [0, 0, 1, 1], c);
+    // (the south face has no cross in its lowest bay: that is the way in, see mastCage)
+    if (y > PLINTH + 0.01) b.quad([-hw, 0, hw], [hw, 0, hw], [hw, BAY, hw], [-hw, BAY, hw], [0, 0, 1, 1], c);
     b.quad([hw, 0, hw], [hw, 0, -hw], [hw, BAY, -hw], [hw, BAY, hw], [0, 0, 1, 1], c);
     b.quad([hw, 0, -hw], [-hw, 0, -hw], [-hw, BAY, -hw], [hw, BAY, -hw], [0, 0, 1, 1], c);
     b.quad([-hw, 0, -hw], [-hw, 0, hw], [-hw, BAY, hw], [-hw, BAY, -hw], [0, 0, 1, 1], c);
@@ -102,8 +127,37 @@ export function mastFaces(b: Builder) {
 /** height of the beacon above the yard */
 export const BEACON_Y = PLINTH + MAST_H + 1.9;
 
+/** the dishes: how far up the mast (above its plinth), which way each looks, how big */
+export const DISHES = [{ y: 30, az: -34, r: 1.3 }, { y: 40.5, az: 21, r: 1.1 }, { y: 47, az: -104, r: 1.2 }, { y: 26, az: 165, r: 0.9 }];
+/** Where the feeders go up: a cable ladder on the inside of the east face (the hut's side), a little north
+ *  of its middle. `x` is where the cables themselves are, `z` the middle of the ladder, `half` half its width. */
+export const RISER = { x: MAST[0] + MAST_HW - 0.145, z: MAST[1] - 0.3, half: 0.34 };
+/** What comes over from the hut on the rack and goes up the riser, side by side: how far each lies to the
+ *  left of the rack's middle going from the hut to the mast (which, on the riser, is to the south). From the
+ *  north: one feeder to each of three dishes, one to the aerials at the head, one to the dipoles, one to the
+ *  fourth dish, and a conduit for the lamps and the horns. (What each ends at: see mastDetail.) */
+export const FEEDERS = [-0.27, -0.18, -0.09, 0, 0.09, 0.18, 0.27];
+/** The cage round the mast's foot: how far out from its middle it stands, how tall it is above the plinth,
+ *  and half the width of its door (which is in the south side, the side people come from). */
+export const CAGE = { r: MAST_HW + 0.12, h: 2.2, door: 0.65 };
+/** the middle of that door, at the height of the plinth; and the lamp over it */
+export const MAST_DOOR: V3 = [MAST[0], YARD + PLINTH, MAST[1] + CAGE.r];
+export const DOOR_LAMP: V3 = [MAST[0], YARD + PLINTH + CAGE.h + 0.125, MAST[1] + CAGE.r + 0.13];
+/** how far the door stands open, radians */
+const DOOR_OPEN = 1.78;
+/** below this (above the plinth) the feeders are drawn with the rack they come in on, at any distance; above
+ *  it they are part of the mast seen from near by */
+export const RISER_FROM = CAGE.h + 0.1;
+
+/** where the steady red lamps are: two corners, a little above each set of guys */
+export function sideLamps(): V3[] {
+  const out: V3[] = [];
+  for (const h of GUY_AT) for (const [sx, sz] of [[-1, 1], [1, -1]] as const) out.push([MAST[0] + sx * (MAST_HW + 0.15), YARD + PLINTH + h + 1.4, MAST[1] + sz * (MAST_HW + 0.15)]);
+  return out;
+}
+
 /** What stays on the mast at any distance: the plinth, the galleries, the
- *  dishes, the aerials at its head, the horns. */
+ *  dishes, the aerials at its head, the horns, the red lamps. */
 export function mastFittings(b: Builders, dishes: { y: number; az: number; r: number }[]) {
   const [mx, mz] = MAST;
   // plinth, with the feet of the legs bolted to it
@@ -173,13 +227,124 @@ export function mastFittings(b: Builders, dishes: { y: number; az: number; r: nu
   }
   strut(b.paint.reset(), [mx - MAST_HW, hy - 0.1, mz + MAST_HW], [mx - 0.2, hy - 0.1, mz + 2.0], 0.08, STEEL);
   strut(b.paint, [mx + MAST_HW, hy - 0.1, mz + MAST_HW], [mx - 0.2, hy - 0.1, mz + 2.0], 0.08, STEEL);
+  // the steady red lamps: a glass on a short arm off the leg, where each one's glow is
+  for (const [x, y, z] of sideLamps()) {
+    strut(b.paint.reset(), [mx + Math.sign(x - mx) * MAST_HW, y - 0.11, mz + Math.sign(z - mz) * MAST_HW], [x, y - 0.11, z], 0.05, DARK);
+    b.paint.reset().translate(x, y - 0.14, z).prism(0.075, 0.075, 0.07, 6, { color: DARK, capBottom: true });
+    b.paint.reset().translate(x, y - 0.07, z).prism(0.06, 0.04, 0.13, 6, { color: [3.0, 0.32, 0.22], capTop: true });
+  }
 }
 
 /** where the horns are, for pointing at */
 export const HORN: V3 = [MAST[0] - 0.3, YARD + PLINTH + 9, MAST[1] + 1.9];
 
+/** The cage round the foot of the mast, there at any distance: chain-link on steel frames, as tall as a
+ *  bay and a bit, fixed to the outside of the legs so that nobody goes up the lattice or gets at the ladder
+ *  except by its door. The door is in the south side and stands open, its notice on it; a lamp burns over
+ *  it and there is a step up to it. The rack that brings the feeders over comes in through a slot low in
+ *  the east side. */
+export function mastCage(b: Builders) {
+  const [mx, mz] = MAST;
+  const y0 = YARD + PLINTH;
+  const { r: R, h: H, door: D } = CAGE;
+  const lo: RGB = [0.72, 0.75, 0.8];
+  const hi: RGB = [0.95, 0.97, 1];
+  // a piece of mesh in a side's own frame: x along it, y up from the plinth, facing out
+  const mesh = (x0: number, x1: number, v0: number, v1: number) => b.link.quad([x0, v0, 0], [x1, v0, 0], [x1, v1, 0], [x0, v1, 0], [x0 * 1.2, v0 * 1.2, x1 * 1.2, v1 * 1.2], lo, lo, hi, hi);
+  // (where the rack comes through the east side: its own middle is north of the face's)
+  const s0 = mz - RISER.z - RISER.half - 0.06, s1 = mz - RISER.z + RISER.half + 0.06, sh = 0.42;
+  for (let k = 0; k < 4; k++) {
+    // south, east, north, west
+    const p = b.paint.reset().translate(mx, y0, mz).rotateY((k * Math.PI) / 2).translate(0, 0, R);
+    b.link.reset().translate(mx, y0, mz).rotateY((k * Math.PI) / 2).translate(0, 0, R);
+    p.push().translate(R, 0, 0).box(0.07, H, 0.07, GALV).pop();
+    strut(p, [-R, H - 0.025, 0], [R, H - 0.025, 0], 0.05, GALV);
+    if (k === 0) {
+      // the door's posts, and the mesh either side of it
+      for (const s of [-1, 1]) {
+        p.push().translate(s * (D + 0.035), 0, 0).box(0.07, H, 0.07, GALV).pop();
+        strut(p, [s * R, 0.06, 0], [s * D, 0.06, 0], 0.05, GALV);
+        mesh(Math.min(s * R, s * D), Math.max(s * R, s * D), 0.06, H);
+      }
+      // the lamp over it: a bulkhead fitting under a little hood
+      p.push().translate(0, H + 0.03, 0.05).box(0.26, 0.15, 0.1, DARK, [0.34, 0.36, 0.4]).pop();
+      p.push().translate(0, H + 0.065, 0.1).box(0.19, 0.08, 0.035, [3.2, 2.7, 1.9]).pop();
+      p.push().translate(0, H + 0.18, 0.06).box(0.32, 0.02, 0.16, GALV).pop();
+    } else if (k === 1) {
+      strut(p, [-R, 0.06, 0], [s0, 0.06, 0], 0.05, GALV);
+      strut(p, [s1, 0.06, 0], [R, 0.06, 0], 0.05, GALV);
+      strut(p, [s0, sh, 0], [s1, sh, 0], 0.04, GALV);
+      for (const x of [s0, s1]) p.push().translate(x, 0, 0).box(0.04, H, 0.04, GALV).pop();
+      mesh(-R, s0, 0.06, H);
+      mesh(s1, R, 0.06, H);
+      mesh(s0, s1, sh, H);
+    } else {
+      strut(p, [-R, 0.06, 0], [R, 0.06, 0], 0.05, GALV);
+      p.push().box(0.04, H, 0.04, GALV).pop();
+      mesh(-R, R, 0.06, H);
+    }
+  }
+  // the door: a steel frame with mesh in it and a brace across, hung on the west post and swung right out
+  const W = 2 * D - 0.05;
+  const leaf = (q: Builder) => q.reset().translate(mx - D, y0, mz + R).rotateY(-DOOR_OPEN);
+  const p = leaf(b.paint);
+  for (const x of [0.025, W - 0.025]) p.push().translate(x, 0.06, 0).box(0.05, H - 0.14, 0.04, GALV).pop();
+  for (const v of [0.085, 1.05, H - 0.105]) strut(p, [0, v, 0], [W, v, 0], 0.05, GALV);
+  strut(p, [0.04, 0.1, 0], [W - 0.04, 1.03, 0], 0.035, GALV);
+  for (const v of [0.4, 1.7]) p.push().translate(-0.02, v, 0).box(0.07, 0.14, 0.06, DARK).pop();
+  p.push().translate(W - 0.07, 0.98, 0.03).box(0.09, 0.13, 0.03, DARK).pop();
+  leaf(b.link).quad([0.03, 0.09, 0], [W - 0.03, 0.09, 0], [W - 0.03, H - 0.1, 0], [0.03, H - 0.1, 0], [0, 0, W * 1.2, H * 1.2], lo, lo, hi, hi);
+  // its notice, on the face that is outward when it is shut
+  leaf(b.paint).translate(W / 2, 1.2, 0.02);
+  leaf(b.sign).translate(W / 2, 1.2, 0.02);
+  plate(b, 0.72, 0.54, SIGN.climb);
+  // the step up to it from the yard
+  b.conc.reset().translate(mx, YARD - 0.1, mz + 1.7 + 0.23).box(2 * D, 0.33, 0.46, [0.7, 0.7, 0.7], CONC, 0.5);
+}
+
+/** What stops anybody walking through the mast: its four faces from the yard to the top gallery, never
+ *  drawn, with the doorway left out of the south one; and the door's leaf as it stands. */
+export function mastWalls(w: Builder) {
+  const [mx, mz] = MAST;
+  const { r: R, door: D } = CAGE;
+  const y1 = YARD + PLINTH + MAST_H - 2;
+  const head = YARD + PLINTH + CAGE.h - 0.1;
+  const wall = (ax: number, az: number, cx: number, cz: number, lo: number, hi: number) => w.quad([ax, lo, az], [cx, lo, cz], [cx, hi, cz], [ax, hi, az]);
+  w.reset();
+  wall(mx + R, mz + R, mx + R, mz - R, YARD, y1);
+  wall(mx + R, mz - R, mx - R, mz - R, YARD, y1);
+  wall(mx - R, mz - R, mx - R, mz + R, YARD, y1);
+  wall(mx - R, mz + R, mx - D, mz + R, YARD, head);
+  wall(mx + D, mz + R, mx + R, mz + R, YARD, head);
+  wall(mx - R, mz + R, mx + R, mz + R, head, y1);
+  const W = 2 * D - 0.05;
+  wall(mx - D, mz + R, mx - D + Math.cos(DOOR_OPEN) * W, mz + R + Math.sin(DOOR_OPEN) * W, YARD + PLINTH + 0.06, head);
+}
+
+/** A feeder leaving the riser `y` above the plinth: round the inside of the mast (in front of the other
+ *  cables on the riser's own side, behind the ladder on the north) to the face nearest what it feeds, and
+ *  out to it. `zs` is where across the riser it comes from. */
+function takeOff(b: Builder, zs: number, y: number, to: V3, w: number, col: RGB) {
+  const [mx, mz] = MAST;
+  const Y = YARD + PLINTH + y;
+  const E = RISER.x - mx - 0.055, N = -(MAST_HW - 0.09), W = -(MAST_HW - 0.15), S = MAST_HW - 0.15;
+  const tx = to[0] - mx, tz = to[2] - mz;
+  // which side of that ring it leaves by (0 east, 1 north, 2 west, 3 south), and where
+  const side = Math.abs(tx) > Math.abs(tz) ? (tx > 0 ? 0 : 2) : tz < 0 ? 1 : 3;
+  const exit: [number, number] = side === 0 ? [E, clamp(tz, N, S)] : side === 1 ? [clamp(tx, W, E), N] : side === 2 ? [W, clamp(tz, N, S)] : [clamp(tx, W, E), S];
+  // the ring's corners, north-east first and on round by the west; and the two ways round to that side
+  const ring: [number, number][] = [[E, N], [W, N], [W, S], [E, S]];
+  const ways = [[[], [0], [0, 1], [0, 1, 2]][side], [[], [3, 2, 1], [3, 2], [3]][side]];
+  const from: [number, number] = [E, zs - mz];
+  const through = (via: number[]) => [from, ...via.map((i) => ring[i]), exit];
+  const length = (via: number[]) => through(via).reduce((l, q, i, all) => (i ? l + Math.hypot(q[0] - all[i - 1][0], q[1] - all[i - 1][1]) : 0), 0);
+  const via = length(ways[0]) <= length(ways[1]) ? ways[0] : ways[1];
+  run(b, [[RISER.x, Y, zs], ...through(via).map(([x, z]): V3 => [mx + x, Y, mz + z]), to], w, col);
+}
+
 /** The mast for somebody standing at it: legs, the ladder up the inside of its
- *  north face, the cables down the south face, rails round the galleries. */
+ *  north face, the feeders up the inside of its east face and out to what they
+ *  feed, rails round the galleries. */
 export function mastDetail(b: Builders) {
   const [mx, mz] = MAST;
   const y0 = YARD + PLINTH;
@@ -192,7 +357,8 @@ export function mastDetail(b: Builders) {
     // foot plate and bolts
     b.paint.reset().translate(mx + sx * hw, y0, mz + sz * hw).box(0.5, 0.05, 0.5, DARK);
   }
-  // the bracing: a rail and a cross to every bay of every face, in angle iron
+  // the bracing: a rail and a cross to every bay of every face, in angle iron. (The lowest bay of the south
+  // face is the way in to the ladder: no cross there, but a post either side of the opening and a stay to each.)
   const corners: [number, number][] = [[-hw, hw], [hw, hw], [hw, -hw], [-hw, -hw]];
   const top = MAST_H - 2;
   for (let y = 0; y < top - 0.01; y += BAY) {
@@ -200,6 +366,16 @@ export function mastDetail(b: Builders) {
     const p = b.paint.reset();
     corners.forEach(([ax, az], i) => {
       const [cx, cz] = corners[(i + 1) % 4];
+      if (y === 0 && i === 0) {
+        const D = CAGE.door + 0.1;
+        for (const s of [-1, 1]) {
+          strut(p, [mx + s * hw, y0, mz + hw], [mx + s * D, y0, mz + hw], 0.09, c);
+          strut(p, [mx + s * D, y0, mz + hw], [mx + s * D, y0 + BAY, mz + hw], 0.09, c);
+          strut(p, [mx + s * hw, y0, mz + hw], [mx + s * D, y0 + BAY, mz + hw], 0.07, c);
+          strut(p, [mx + s * hw, y0 + BAY / 2, mz + hw], [mx + s * D, y0 + BAY / 2, mz + hw], 0.07, c);
+        }
+        return;
+      }
       strut(p, [mx + ax, y0 + y, mz + az], [mx + cx, y0 + y, mz + cz], 0.09, c);
       strut(p, [mx + ax, y0 + y, mz + az], [mx + cx, y0 + y + BAY, mz + cz], 0.08, c);
       strut(p, [mx + cx, y0 + y, mz + cz], [mx + ax, y0 + y + BAY, mz + az], 0.08, c);
@@ -219,12 +395,50 @@ export function mastDetail(b: Builders) {
     for (let y = 0; y < MAST_H - 2; y += 8) b.paint.reset().translate(mx + sx, y0 + y, lz).box(0.05, Math.min(8, MAST_H - 2 - y), 0.05, GALV);
   }
   for (let y = 0.3; y < MAST_H - 2; y += 0.3) b.paint.reset().translate(mx, y0 + y, lz).box(0.48, 0.035, 0.035, GALV);
-  // feeder cables in a tray down the inside of the south face
-  const cz = mz + hw - 0.1;
-  for (let y = 0; y < MAST_H - 6; y += 8) {
-    b.paint.reset().translate(mx - 0.3, y0 + 0.5 + y, cz).box(0.4, Math.min(8, MAST_H - 6 - y), 0.03, STEEL);
-    for (const cx of [-0.42, -0.34, -0.25, -0.17]) b.felt.reset().translate(mx + cx, y0 + 0.5 + y, cz - 0.05).box(0.05, Math.min(8, MAST_H - 6 - y), 0.05, [0.5, 0.5, 0.5]);
+  // (its stiles go on a metre past the top gallery, for something to hold stepping off)
+  for (const sx of [-0.24, 0.24]) b.paint.reset().translate(mx + sx, y0 + top, lz).box(0.05, 1.05, 0.05, GALV);
+
+  // The feeders: up a cable ladder on the inside of the east face, a clamp bar across them at every bay,
+  // each as far as what it feeds and then round the inside of the mast and out to it.
+  const piece = (q: Builder, x: number, z: number, from: number, to: number, w: number, d: number, col: RGB) => {
+    for (let y = from; y < to - 0.01; y += 8) q.reset().translate(x, y0 + y, z).box(w, Math.min(8, to - y), d, col);
+  };
+  const riserTop = 59.6;
+  for (const s of [-1, 1]) piece(b.paint, RISER.x + 0.045, RISER.z + s * RISER.half, RISER_FROM, riserTop, 0.04, 0.04, GALV);
+  for (let y = 3.4; y < riserTop; y += BAY) b.paint.reset().translate(RISER.x - 0.035, y0 + y - 0.02, RISER.z).box(0.025, 0.04, 2 * RISER.half, GALV);
+  const at = (i: number) => RISER.z + FEEDERS[i];
+  const dish = (i: number): V3 => {
+    const a = rad(DISHES[i].az);
+    return [mx + Math.sin(a) * (hw + 0.5), y0 + DISHES[i].y, mz - Math.cos(a) * (hw + 0.5)];
+  };
+  // one to each dish
+  for (const [i, d] of [[0, 0], [1, 1], [2, 2], [5, 3]] as const) {
+    piece(b.felt, RISER.x, at(i), RISER_FROM, DISHES[d].y, 0.05, 0.05, CABLE);
+    takeOff(b.felt, at(i), DISHES[d].y, dish(d), 0.05, CABLE);
   }
+  // one to the two dipoles: the lower is on this side, the upper is round the far side
+  piece(b.felt, RISER.x, at(4), RISER_FROM, 37.07, 0.05, 0.05, CABLE);
+  takeOff(b.felt, at(4), 33.07, [mx + hw + 1.56, y0 + 33.07, mz], 0.045, CABLE);
+  takeOff(b.felt, at(4), 37.07, [mx - hw - 1.56, y0 + 37.07, mz], 0.045, CABLE);
+  // one to the aerials at the head: a box where it divides, and from there round the inside of the mast at
+  // each tier of them, with a tail out to the back of each. (Each aerial stands off its leg on two brackets.)
+  piece(b.felt, RISER.x, at(3), RISER_FROM, 59.3, 0.05, 0.05, CABLE);
+  b.paint.reset().translate(RISER.x - 0.07, y0 + 49.4, at(3)).box(0.12, 0.34, 0.3, [0.5, 0.52, 0.56], [0.62, 0.64, 0.68]);
+  const pr = hw * 1.414 + 0.45;
+  for (const tier of [50.5, 54.5, 58]) {
+    const y = tier + 1.3;
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * TAU + 0.785;
+      const out: V3 = [mx + Math.sin(a) * (pr - 0.06), y0 + y, mz + Math.cos(a) * (pr - 0.06)];
+      takeOff(b.felt, at(3), y, out, 0.04, CABLE);
+      for (const dy of [-0.8, 0.8]) strut(b.paint.reset(), [mx + Math.sin(a) * hw * 1.414, y0 + y + dy, mz + Math.cos(a) * hw * 1.414], [out[0], y0 + y + dy, out[2]], 0.06, STEEL);
+    }
+  }
+  // and a conduit for everything that wants power: the horns, the red lamps at each tier, the beacon
+  piece(b.paint, RISER.x, at(6), RISER_FROM, top + 0.31, 0.04, 0.04, CONDUIT);
+  takeOff(b.paint, at(6), 8.5, [mx - 0.1, y0 + 8.96, mz + 1.95], 0.035, CONDUIT);
+  for (const l of sideLamps()) takeOff(b.paint, at(6), l[1] - y0 - 0.11, [l[0], l[1] - 0.11, l[2]], 0.035, CONDUIT);
+  run(b.paint, [[RISER.x, y0 + top + 0.3, at(6)], [mx + 0.3, y0 + top + 2.6, mz - 0.06], [mx + 0.11, y0 + top + 2.9, mz]], 0.04, CONDUIT);
   // rails round each gallery: posts, a top rail and a knee rail
   for (const dy of DECKS) {
     const y = y0 + dy;
@@ -239,11 +453,11 @@ export function mastDetail(b: Builders) {
       }
     });
   }
-  // the anti-climb door at the foot, left hanging open
-  b.paint.reset().translate(mx - hw, y0, mz - hw).rotateY(-2.1).translate(1.1, 0, 0).box(2.1, 2.2, 0.04, [0.5, 0.52, 0.55]);
-  // a plate at the head
-  b.sign.reset().translate(mx, y0 + DECKS[2] + 1.2, mz + hw + 0.03);
-  panel(b.sign, 0.7, 0.45, SIGN.door);
+  // the station's plate at the head: bolted across the rail that ties the south pair of legs, half way up them
+  const ty = (hw + t) / 2;
+  b.paint.reset().translate(mx, y0 + top + 1.36, mz + ty + 0.035);
+  b.sign.reset().translate(mx, y0 + top + 1.36, mz + ty + 0.035);
+  plate(b, 0.7, 0.45, SIGN.door);
 }
 
 /** A relay of the chain, seen from near by: a slimmer mast than this
@@ -342,35 +556,46 @@ function fenceRun(b: Builders, ax: number, az: number, cx: number, cz: number, y
   strut(b.paint.reset(), [ax, y + H, az], [cx, y + H, cz], 0.045, GALV);
 }
 
-/** The fence, with its two gates standing open. */
+/** how far the back gate's one leaf stands open, radians (it is hung on the east post and opens outward) */
+export const BACKGATE_OPEN = 1.68;
+
+/** The fence, with its gates standing open: the pair on the road, and the one at the back that the way down
+ *  to the airstrip leaves by. */
 export function fence(b: Builders) {
   const [x0, z0, x1, z1] = FENCE;
   const y = YARD;
-  fenceRun(b, x0, z0, x1, z0, y);
+  fenceRun(b, x0, z0, BACKGATE[0], z0, y);
+  fenceRun(b, BACKGATE[1], z0, x1, z0, y);
   fenceRun(b, x1, z0, x1, z1, y);
   fenceRun(b, x0, z1, x0, z0, y);
   fenceRun(b, x0, z1, GATEWAY[0], z1, y);
   fenceRun(b, GATEWAY[1], z1, x1, z1, y);
   // gateposts, heavier
   for (const gx of GATEWAY) b.paint.reset().translate(gx, y - 0.2, z1).box(0.16, 2.5, 0.16, DARK);
-  // the leaves: steel frames with mesh in them, swung into the yard
-  const leaf = (hx: number, sign: number, open: number) => {
-    const w = (GATEWAY[1] - GATEWAY[0]) / 2 - 0.08;
-    const p = b.paint.reset().translate(hx, y + 0.1, z1).rotateY(sign * open);
+  for (const gx of BACKGATE) b.paint.reset().translate(gx, y - 0.2, z0).box(0.16, 2.5, 0.16, DARK);
+  // A leaf: a steel frame with mesh in it and a brace across, hung at (hx, hz) and reaching `sign` along x
+  // when it is shut. A notice, if it has one, is on the face that is outward (south) when it is shut.
+  const leaf = (hx: number, hz: number, w: number, sign: number, open: number, notice: boolean) => {
+    const p = b.paint.reset().translate(hx, y + 0.1, hz).rotateY(sign * open);
     for (const [px, py, pw, ph] of [[w / 2, 0, w, 0.06], [w / 2, 1.9, w, 0.06], [0.03, 0, 0.06, 1.96], [w - 0.03, 0, 0.06, 1.96]] as const) {
       p.push().translate(sign * px, py, 0).box(pw, ph, 0.05, DARK).pop();
     }
     strut(p, [0, 0.05, 0], [sign * w, 1.9, 0], 0.04, DARK);
-    const l = b.link.reset().translate(hx, y + 0.1, z1).rotateY(sign * open);
+    const l = b.link.reset().translate(hx, y + 0.1, hz).rotateY(sign * open);
     l.quad([0, 0.06, 0], [sign * w, 0.06, 0], [sign * w, 1.9, 0], [0, 1.9, 0], [0, 0, w * 1.2, 2.2], [0.8, 0.83, 0.88]);
+    if (!notice) return;
+    p.translate((sign * w) / 2, 0.86, 0.026);
+    b.sign.reset().translate(hx, y + 0.1, hz).rotateY(sign * open).translate((sign * w) / 2, 0.86, 0.026);
+    plate(b, 0.75, 0.56, SIGN.danger);
   };
-  leaf(GATEWAY[0], 1, 1.75);
-  leaf(GATEWAY[1], -1, 1.25);
-  // notices
-  b.sign.reset().translate(GATEWAY[1] + 1.7, y + 1.05, z1 + 0.04);
-  panel(b.sign, 0.75, 0.56, SIGN.danger);
-  b.sign.reset().translate(x0 + 5, y + 1.05, z1 + 0.04);
-  panel(b.sign, 0.75, 0.56, SIGN.danger);
+  const half = (GATEWAY[1] - GATEWAY[0]) / 2 - 0.08;
+  leaf(GATEWAY[0], z1, half, 1, 1.75, true);
+  leaf(GATEWAY[1], z1, half, -1, 1.25, true);
+  leaf(BACKGATE[1], z0, BACKGATE[1] - BACKGATE[0] - 0.12, -1, BACKGATE_OPEN, false);
+  // and a notice on the fence beside the road gate, for when that one is open
+  b.paint.reset().translate(GATEWAY[1] + 1.7, y + 1.05, z1 + 0.012);
+  b.sign.reset().translate(GATEWAY[1] + 1.7, y + 1.05, z1 + 0.012);
+  plate(b, 0.75, 0.56, SIGN.danger);
 }
 
 /** The sodium lamp on its pole. Returns where the light is. */
@@ -397,6 +622,8 @@ export const HUT_DOOR = { z0: HUT.z - 0.1, z1: HUT.z + 0.82, h: 2.05 };
 export const HUT_WIN = { x0: HUT.x - 1.5, x1: HUT.x - 0.1, y0: 0.95, y1: 1.95 };
 /** the roof, and the lamp that stands on its east end */
 export const ROOF_Y = YARD + HUT.h;
+/** how far the roof ladder stands off the hut's north wall */
+const LADDER_OFF = 0.32;
 export const LAMP_PIVOT: V3 = [HUT.x + HUT.hw - 0.85, ROOF_Y + 1.35, HUT.z + 0.3];
 
 /** where things are inside the hut */
@@ -497,13 +724,22 @@ export function hutShell(b: Builders) {
   b.paint.reset().translate(x - 1.6, ROOF_Y, z - 0.6).prism(0.16, 0.16, 0.5, 8, { color: [0.5, 0.52, 0.56], colorTop: [0.66, 0.68, 0.72] });
   b.paint.reset().translate(x - 1.6, ROOF_Y + 0.5, z - 0.6).prism(0.3, 0.08, 0.16, 8, { color: [0.55, 0.57, 0.6], capBottom: true });
   b.paint.reset().translate(x - 2.7, ROOF_Y, z + 1.6).prism(0.025, 0.012, 3.4, 4, { color: [0.8, 0.82, 0.86] });
-  // rungs up the north wall to the roof
-  for (const sx of [-0.24, 0.24]) b.paint.reset().translate(x + 1.2 + sx, YARD, z - hd - 0.12).box(0.05, h + 1.0, 0.05, GALV);
-  for (let ry = 0.3; ry < h + 0.9; ry += 0.3) b.paint.reset().translate(x + 1.2, YARD + ry, z - hd - 0.12).box(0.48, 0.035, 0.035, GALV);
+  // The ladder up the north wall to the roof: stood off the wall on brackets, far enough to clear the eave;
+  // its last rung is level with the roof, and its stiles go on a metre past that and are turned over and
+  // brought down onto the felt, for something to hold stepping off.
+  const lz = z - hd - LADDER_OFF;
+  for (const sx of [-0.24, 0.24]) {
+    const lx = x + 1.2 + sx;
+    b.paint.reset().translate(lx, YARD - 0.02, lz).box(0.05, h + 0.96, 0.05, GALV);
+    run(b.paint, [[lx, ROOF_Y + 0.92, lz], [lx, ROOF_Y + 1.08, lz + 0.16], [lx, ROOF_Y + 1.08, lz + 0.5], [lx, ROOF_Y + 0.94, lz + 0.64], [lx, ROOF_Y, lz + 0.64]], 0.05, GALV);
+    b.paint.reset().translate(lx, YARD - 0.02, lz).box(0.12, 0.03, 0.12, DARK);
+    for (const by of [0.5, 1.45, 2.4]) strut(b.paint.reset(), [lx, YARD + by, lz], [lx, YARD + by, z - hd], 0.04, GALV);
+  }
+  for (let ry = 0.3; ry < h + 0.05; ry += 0.3) b.paint.reset().translate(x + 1.2, YARD + ry, lz).box(0.48, 0.035, 0.035, GALV);
 }
 
 /** foot and head of the rungs to the roof, and of the mast's ladder */
-export const ROOF_LADDER = { x: HUT.x + 1.2, z: HUT.z - HUT.hd - 0.42, y0: YARD, y1: ROOF_Y, face: 180 };
+export const ROOF_LADDER = { x: HUT.x + 1.2, z: HUT.z - HUT.hd - LADDER_OFF - 0.34, y0: YARD, y1: ROOF_Y, face: 180 };
 export const MAST_LADDER = { x: MAST[0], z: MAST[1] - MAST_HW + 0.5, y0: YARD + PLINTH, y1: YARD + PLINTH + DECKS[2], face: 0 };
 
 /** What is in the hut, for somebody close enough to look in. (Where each thing is: INSIDE.) */
@@ -665,8 +901,19 @@ export function rocks(b: Builders, ground: (x: number, z: number) => number, kee
   }
 }
 
-/** Three crates stacked by the hut, each stencilled with one station's sign. */
-export function crates(b: Builder, x: number, y: number, z: number) {
+/** where the crates are: the west end of the packing case they are stacked about, against the hut's south
+ *  wall between its window and its meter; and the one of them that stands nearest the yard */
+export const CRATES = { x: HUT.x - 0.02, z: HUT.z + HUT.hd + 0.04 };
+export const CRATE_AT: V3 = [CRATES.x + 1.1, YARD + 0.4, CRATES.z + 1.2];
+
+/** Three crates by the hut, each stencilled with one station's sign, and the packing case they are stacked
+ *  about (which goes in `wood`). They are stacked the way things are that get climbed on: from the yard it
+ *  is a step up at a time to the roof, by a crate, the case, and the crate that stands on the case. */
+export function crates(b: Builder, wood: Builder) {
+  const { x, z } = CRATES;
+  const y = YARD;
+  wood.reset().translate(x + 0.72, y - 0.02, z + 0.37).box(1.44, 1.46, 0.74, [0.46, 0.41, 0.34], [0.66, 0.6, 0.5], 1);
+  for (const dx of [0.07, 0.72, 1.37]) wood.reset().translate(x + dx, y - 0.02, z + 0.755).box(0.11, 1.46, 0.03, [0.4, 0.36, 0.3], [0.58, 0.52, 0.44], 1);
   const one = (cx: number, cy: number, cz: number, n: number, yaw: number) => {
     b.reset().translate(cx, cy, cz).rotateY(yaw);
     const s = 0.36;
@@ -677,9 +924,9 @@ export function crates(b: Builder, x: number, y: number, z: number) {
     b.quad([-s, 0, -s], [-s, 0, s], [-s, 2 * s, s], [-s, 2 * s, -s], [u0, 0, u1, 1], [0.8, 0.8, 0.8]);
     b.quad([-s, 2 * s, s], [s, 2 * s, s], [s, 2 * s, -s], [-s, 2 * s, -s], [u0 + 0.02, 0.05, u0 + 0.06, 0.2], [0.9, 0.9, 0.9]);
   };
-  one(x, y, z, 0, 0.1);
-  one(x + 0.8, y, z + 0.05, 2, -0.12);
-  one(x + 0.38, y + 0.72, z, 1, 0.3);
+  one(x + 0.26, y, z + 1.2, 0, 0.12);
+  one(x + 1.1, y, z + 1.2, 2, -0.1);
+  one(x + 0.38, y + 1.44, z + 0.39, 1, 0.05);
 }
 
 /* ---- the signal lamp ------------------------------------------------------ */

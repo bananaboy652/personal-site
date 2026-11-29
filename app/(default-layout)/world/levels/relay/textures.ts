@@ -162,7 +162,7 @@ interface Board {
 
 /** The sheet of notices is this big; where each one is on it, and what it says: */
 const SHEET_W = 128;
-const SHEET_H = 96;
+const SHEET_H = 128;
 const BOARDS = {
   // the plate on the lamp's post
   plate: { x: 0, y: 0, w: 48, h: 30, lines: ['LIGHT', 'ANSWERS', 'LIGHT'], ink: hex('#e0cf9c'), ground: hex('#1c2026'), border: hex('#8f8363') },
@@ -184,6 +184,12 @@ const BOARDS = {
   fuel: { x: 0, y: 82, w: 40, h: 14, lines: ['FUEL'], ink: hex('#f0eee6'), ground: hex('#9c2a22') },
   // the board at the top of the strip
   strip: { x: 48, y: 66, w: 48, h: 30, lines: ['RELAY 7', 'AIRSTRIP', 'ONE WAY'], ink: hex('#e8e6de'), ground: hex('#274a66'), border: hex('#e8e6de') },
+  // (the yard's own, along the foot of the sheet) on the door of the cage round the mast's foot
+  climb: { x: 0, y: 98, w: 40, h: 30, lines: ['DANGER', 'DO NOT', 'CLIMB'], ink: hex('#1a1a1c'), ground: hex('#d8b23a'), border: hex('#1a1a1c') },
+  // on the generator
+  volts: { x: 40, y: 98, w: 40, h: 30, lines: ['DANGER', '415', 'VOLTS'], ink: hex('#f0eee6'), ground: hex('#9c2a22'), border: hex('#f0eee6') },
+  // on the cage the gas bottles are kept in
+  gas: { x: 80, y: 98, w: 48, h: 30, lines: ['GAS', 'NO', 'SMOKING'], ink: hex('#9c2a22'), ground: hex('#e6e3d8'), border: hex('#9c2a22') },
 } satisfies Record<string, Board>;
 
 /** One sheet of notices. Where each is: see SIGN below. */

@@ -26,6 +26,8 @@ export const MAST_H = 64;
 export const FENCE: [number, number, number, number] = [MAST[0] - 13, MAST[1] - 12, MAST[0] + 15, MAST[1] + 11.5];
 /** the opening in its south side: [x0, x1] */
 export const GATEWAY: [number, number] = [MAST[0] - 11.6, MAST[0] - 7.4];
+/** and the one in its north side, behind the mast, where the way down to the airstrip starts: [x0, x1] */
+export const BACKGATE: [number, number] = [MAST[0], MAST[0] + 2.4];
 /** the hut: centre x, centre z, half width (x), half depth (z), wall height */
 export const HUT = { x: MAST[0] + 8.4, z: MAST[1] + 4.2, hw: 3.2, hd: 2.1, h: 2.7, floor: YARD + 0.16 };
 /** the old wall across the saddle, and the doorway left standing in it */

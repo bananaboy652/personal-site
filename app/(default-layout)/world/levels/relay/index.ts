@@ -62,6 +62,8 @@ import {
   anchors, bench, bicycle, buggy, crates, fence, hang, hutInside, hutShell, lampPost, makeBuilders, mastDetail, mastFaces, mastFittings, oldWall, picnicTable,
   pole, rocks, signalLamp, smallMast, strut, trigPoint, yardGround,
 } from './station';
+import { CAGE, CRATE_AT, DISHES, DOOR_LAMP, MAST_DOOR, mastCage, mastWalls } from './station';
+import { feederRack, makeHull, yardLamps } from './yard';
 import { FINGER, PLANE_AT, PLANE_HEADING, SHELTER, SOCK, SOCK_H, WIND_TO, fingerpost, pathStones, stripGround, stripLamps, stripMarkers, stripPath, stripYard, windsock } from './strip';
 import { relayTextures } from './textures';
 
@@ -450,6 +452,15 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   private cat!: Cat;
   private sock = new Group();
   private stripGlows: { id: number; col: RGB }[] = [];
+  private yardGlows: { id: number; col: RGB }[] = [];
+  /** On the mast's ladder: which way they are going (1 up, -1 down), how high their feet are, and whether
+   *  they are taking hold, climbing or stepping off (and how long they have been at it). */
+  private ride: { dir: 1 | -1; y: number; stage: 'on' | 'climb' | 'off'; t: number; from: Vector3; to: [number, number, number, number, number] } | null = null;
+  private rideHint = false;
+  private rideSway = 0;
+  /** the words over the mast's door: how much longer they are up, and whether they have been said */
+  private shoutT = 0;
+  private toldClimb = false;
   private inGate = false;
   /** when the station next passes a light down the chain without being asked */
   private nextRound = 1e9;
@@ -521,7 +532,8 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.interactables.push(
       this.radio.interactable,
       this.gate.interactable,
-      { id: 'horn', label: 'Sound the horn', center: new Vector3(HORN[0], HORN[1], HORN[2]), radius: 2.4, reach: 26, hidden: () => this.inside, onClick: () => this.horn() },
+      // (the horn is the page's to sound: on foot it is not something to use)
+      { id: 'horn', label: 'Sound the horn', center: new Vector3(HORN[0], HORN[1], HORN[2]), radius: 2.4, reach: 26, frameOnly: true, hidden: () => this.inside, onClick: () => this.horn() },
       { id: 'beacon', label: 'The beacon', center: new Vector3(MAST[0], YARD + BEACON_Y, MAST[1]), radius: 3.2, reach: 95, hidden: () => this.inside, onClick: () => this.ripple(0) },
       ...this.relays.map((rl, i): Interactable => ({
         id: `relay-${i}`,
@@ -943,7 +955,8 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
 
     yardGround(b);
     fence(b);
-    mastFittings(b, [{ y: 30, az: -34, r: 1.3 }, { y: 40.5, az: 21, r: 1.1 }, { y: 47, az: -104, r: 1.2 }, { y: 26, az: 165, r: 0.9 }]);
+    mastFittings(b, DISHES);
+    mastCage(b);
     const faces = new Builder();
     mastFaces(faces);
     this.latticeMesh = this.mesh(faces, psxMaterial(shared, { map: this.rt.latticeFar, vertexColors: true, cut: true, twoSided: true }));
@@ -960,13 +973,12 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     const benchY = ground(BENCH[0], BENCH[1]);
     bench(b, BENCH[0], benchY, BENCH[1], 0);
     bench(b, BROW[0], ground(BROW[0], BROW[1]), BROW[1], rad(-BROW_YAW));
-    // the cable from the hut to the foot of the mast, on short legs
-    for (let i = 0; i <= 5; i++) {
-      const cx = lerp(HUT.x - HUT.hw, mx + MAST_HW, i / 5);
-      b.paint.reset().translate(cx, YARD, mz + MAST_HW - 0.1).box(0.06, 0.55, 0.06, [0.5, 0.52, 0.56]);
-    }
-    strut(b.paint.reset(), [HUT.x - HUT.hw, YARD + 0.55, mz + MAST_HW - 0.1], [mx + MAST_HW - 0.2, YARD + 0.55, mz + MAST_HW - 0.1], 0.36, [0.56, 0.58, 0.62], 0.05);
-    strut(b.felt.reset(), [HUT.x - HUT.hw, YARD + 0.62, mz + MAST_HW - 0.1], [mx + MAST_HW - 0.2, YARD + 0.62, mz + MAST_HW - 0.1], 0.22, [0.5, 0.5, 0.5], 0.07);
+    // What the yard's crew has stood about it (yard.ts): drawn from builders of its own, and solid by way of
+    // a hull that is never drawn, so that no cable or louvre is a wall by itself.
+    const works = makeBuilders();
+    const hull = makeHull();
+    feederRack(works, hull);
+    mastWalls(hull.wall);
 
     // the road: gravel as far as the cattle grid, tarmac under the cloud, and a verge either side
     const tar = new Builder();
@@ -1093,12 +1105,21 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     lines.frustumCulled = false;
     this.root.add(lines);
 
-    // three crates by the hut: one for each station round the tower
+    // three crates by the hut: one for each station round the tower. They are stacked as steps to its roof.
     const cr = new Builder();
-    crates(cr, HUT.x + 0.9, YARD, HUT.z + HUT.hd + 0.55);
-    this.mesh(cr, psxMaterial(shared, { map: this.rt.cargo, vertexColors: true }));
+    crates(cr, b.wood);
+    const stack = this.mesh(cr, psxMaterial(shared, { map: this.rt.cargo, vertexColors: true }));
+    if (stack) this.solid.add(stack);
 
     this.bakeAll(b, this.root, ['conc', 'wall', 'inner', 'felt', 'wood', 'stone', 'gravel', 'link', 'rock']);
+    this.bakeAll(works, this.root);
+    // (what cannot be walked through, and what can be stood on, of all that: collided with, never drawn)
+    const walls = new Mesh(hull.wall.build());
+    this.solid.add(walls, { floor: false });
+    walls.geometry.dispose();
+    const floors = new Mesh(hull.floor.build());
+    this.solid.add(floors, { wall: false });
+    floors.geometry.dispose();
     // (the galleries are stood on, but are open flooring: a slab each, by hand)
     for (const dy of DECKS) {
       const y = YARD + PLINTH + dy;
@@ -1177,6 +1198,8 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.glows.add(INSIDE.heater[0], INSIDE.heater[1] + 0.05, INSIDE.heater[2], 0.32, [0.9, 0.36, 0.1]);
     // the lamps down either side of the airstrip (on the yard lamp's time switch)
     for (const l of stripLamps()) this.stripGlows.push({ id: this.glows.add(l.p[0], l.p[1], l.p[2], 0.3, [0, 0, 0]), col: l.col });
+    // the yard's own small lamps, each a glow where its glass is (they are on the yard lamp's time switch too)
+    for (const l of yardLamps()) this.yardGlows.push({ id: this.glows.add(l.p[0], l.p[1], l.p[2], l.size, [0, 0, 0]), col: l.col });
     // moths at the yard lamp
     for (let i = 0; i < 6; i++) this.moths.push({ id: this.glows.add(0, -999, 0, 0.05, [0, 0, 0]), a: this.r() * TAU, r: 0.3 + this.r() * 0.7, h: this.r() * 0.8 - 0.5, w: 1.6 + this.r() * 2.6 });
   }
@@ -1401,6 +1424,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     const halo = lampOn * 0.16;
     this.glows.setColor(this.lampHalo, SODIUM[0] * halo, SODIUM[1] * halo, SODIUM[2] * halo);
     for (const s of this.stripGlows) this.glows.setColor(s.id, s.col[0] * lampOn * 0.85, s.col[1] * lampOn * 0.85, s.col[2] * lampOn * 0.85);
+    for (const s of this.yardGlows) this.glows.setColor(s.id, s.col[0] * lampOn, s.col[1] * lampOn, s.col[2] * lampOn);
     // the hut's inside is as bright as its bulb, and so is its window
     const bulb = this.lamps[1].on();
     this.innerMat.uniforms.uTint.value.set(1.05, 1, 0.92).multiplyScalar(0.55 + 0.45 * bulb);
@@ -1715,24 +1739,14 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.plane = new Plane(e, { parent: this.root, gear: 'wheels', at: PLANE_AT, heading: PLANE_HEADING, body: '#e4dfd0', trim: '#b3271e', label: 'Pilot', range: 6400 });
     this.plane.o.object.visible = false;
 
-    // ladders: up the inside of the mast, and up the back of the hut
-    const m = MAST_LADDER;
-    this.ladders.push(
-      {
-        x: m.x, z: m.z, y0: m.y0, y1: m.y1, face: m.face,
-        stops: [
-          { y: m.y0, off: [[mx, mz + 0.35], [mx, mz + 0.35]] },
-          ...DECKS.map((dy) => ({ y: YARD + PLINTH + dy, off: [[mx - MAST_HW - 0.8, mz - 0.4], [mx + MAST_HW + 0.8, mz - 0.4]] as [number, number][] })),
-        ],
-      },
-      {
-        x: ROOF_LADDER.x, z: ROOF_LADDER.z, y0: ROOF_LADDER.y0, y1: ROOF_LADDER.y1, face: ROOF_LADDER.face,
-        stops: [
-          { y: ROOF_LADDER.y0, off: [[ROOF_LADDER.x, ROOF_LADDER.z - 0.5], [ROOF_LADDER.x, ROOF_LADDER.z - 0.5]] },
-          { y: ROOF_LADDER.y1, off: [[ROOF_LADDER.x, HUT.z - HUT.hd + 0.7], [ROOF_LADDER.x, HUT.z - HUT.hd + 0.7]] },
-        ],
-      },
-    );
+    // the ladder up the back of the hut. (The one up the inside of the mast is a different thing: see takeMast.)
+    this.ladders.push({
+      x: ROOF_LADDER.x, z: ROOF_LADDER.z, y0: ROOF_LADDER.y0, y1: ROOF_LADDER.y1, face: ROOF_LADDER.face,
+      stops: [
+        { y: ROOF_LADDER.y0, off: [[ROOF_LADDER.x, ROOF_LADDER.z - 0.5], [ROOF_LADDER.x, ROOF_LADDER.z - 0.5]] },
+        { y: ROOF_LADDER.y1, off: [[ROOF_LADDER.x, HUT.z - HUT.hd + 0.95], [ROOF_LADDER.x, HUT.z - HUT.hd + 0.95]] },
+      ],
+    });
 
     // the buggy, left on the grass outside the gate with its nose to the road
     const b = makeBuilders();
@@ -1774,7 +1788,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       foot('bench', () => (this.sitting ? 'Get up' : 'Sit a while'), new Vector3(BENCH[0] - 0.58, this.land.ground(BENCH[0], BENCH[1]) + 0.5, BENCH[1]), 0.55, () => this.sit(BENCH[0] - 0.56, BENCH[1] + 0.05, 0), { reach: 3 }),
       foot('brow', () => (this.sitting ? 'Get up' : 'Sit a while'), new Vector3(BROW[0], this.land.ground(BROW[0], BROW[1]) + 0.5, BROW[1]), 0.9, () => this.sit(BROW[0], BROW[1], BROW_YAW), { reach: 3 }),
       foot('bell', 'Ring the bell', new Vector3(BIKE[0] + 0.3, YARD + 0.95, BIKE[1]), 0.5, () => this.bell(), { reach: 2.6 }),
-      foot('crates', 'Three crates', new Vector3(HUT.x + 1.3, YARD + 0.6, HUT.z + HUT.hd + 0.55), 0.7, () => this.readCrates(), { reach: 3 }),
+      foot('crates', 'Three crates', v(CRATE_AT), 0.5, () => this.readCrates(), { reach: 3 }),
       // inside the hut
       foot('set', () => `The set: ${STATIONS[this.station]}`, v(INSIDE.set), 0.36, () => this.tune(), { reach: 2.6 }),
       foot('log', 'The station log', v(INSIDE.log), 0.28, () => this.readLog(), { reach: 2.4 }),
@@ -1789,15 +1803,116 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       const x = mx + Math.sin(a) * ANCHOR_R, z = mz + Math.cos(a) * ANCHOR_R;
       out.push(foot(`stay-${i}`, 'Pluck the stay', new Vector3(x, this.land.ground(x, z) + 1.3, z), 0.9, () => this.twang(i), { reach: 3.4 }));
     }
-    // ladders: one thing to take hold of at the foot, and one at each place you can get off
-    const mount = (id: string, l: Ladder, y: number, label: string) =>
-      out.push(foot(id, label, new Vector3(l.x, y + 1.25, l.z - (l.face === 0 ? 0.3 : -0.3)), 0.55, () => this.mount(l, y), { reach: 2.7, hidden: () => !!this.climbing }));
-    const [mast, roof] = this.ladders;
-    mount('mast-0', mast, mast.y0, 'Climb the mast');
-    DECKS.forEach((dy, i) => mount(`mast-${i + 1}`, mast, YARD + PLINTH + dy, i === DECKS.length - 1 ? 'Climb down' : 'The ladder'));
-    mount('roof-0', roof, roof.y0, 'Climb to the roof');
-    out.push(foot('roof-1', 'Climb down', new Vector3(roof.x, roof.y1 + 0.6, HUT.z - HUT.hd + 0.25), 0.5, () => this.mount(roof, roof.y1), { reach: 2.4, hidden: () => !!this.climbing }));
+    // The mast's ladder is taken hold of at its foot, to go up, or at its head, to come down: nowhere between.
+    // At the foot it is only there for somebody who has come in by the cage's door: not through the lattice.
+    const m = MAST_LADDER;
+    const pl = this.engine.player;
+    const atFoot = () => Math.abs(pl.x - mx) < CAGE.r && pl.z > mz - CAGE.r && pl.z < MAST_DOOR[2] + 0.5 && Math.abs(pl.y - m.y0) < 1;
+    out.push(
+      foot('mast-0', 'Climb the mast', new Vector3(m.x, m.y0 + 1.25, m.z - 0.3), 0.55, () => this.takeMast(1), { reach: 2.7, hidden: () => !atFoot() }),
+      foot('mast-top', 'Climb down', new Vector3(m.x, m.y1 + 0.9, m.z - 0.3), 0.6, () => this.takeMast(-1), { reach: 3.2, hidden: () => pl.y < m.y1 - 1 }),
+    );
+    // the hut's: one thing to take hold of at its foot, and one on the roof
+    const [roof] = this.ladders;
+    out.push(
+      foot('roof-0', 'Climb to the roof', new Vector3(roof.x, roof.y0 + 1.25, roof.z + 0.3), 0.55, () => this.mount(roof, roof.y0), { reach: 2.7, hidden: () => !!this.climbing }),
+      foot('roof-1', 'Climb down', new Vector3(roof.x, roof.y1 + 0.6, HUT.z - HUT.hd + 0.1), 0.5, () => this.mount(roof, roof.y1), { reach: 2.4, hidden: () => !!this.climbing }),
+    );
     return out;
+  }
+
+  /** Take hold of the mast's ladder: at its foot to go up, at its head to come down. From then until the other
+   *  end there is nothing but the ladder: the view is held up the inside of the mast (or down it), nothing
+   *  else can be used, and nobody gets off part way. Forward goes on, back goes back the way they came,
+   *  and letting go is letting go. */
+  private takeMast(dir: 1 | -1) {
+    const e = this.engine;
+    const p = e.player;
+    const c = e.controls;
+    if (this.ride) return;
+    const held = { f: c.f, run: c.run };
+    if (!e.hold((dt, pl) => this.rideMast(dt, pl))) return;
+    // (a key that was down is still down)
+    Object.assign(c, held);
+    this.climbing = null;
+    this.manned = false;
+    this.sitting = null;
+    this.rideSway = 0;
+    this.ride = { dir, y: dir > 0 ? MAST_LADDER.y0 : MAST_LADDER.y1, stage: 'on', t: 0, from: new Vector3(p.x, p.y + p.eye, p.z), to: [0, 0, 0, 0, 0] };
+    this.rungSound(dir > 0);
+    if (!this.rideHint) {
+      this.rideHint = true;
+      e.hud.toast(e.touch ? 'Push up to climb on. Pull back to go back.' : 'W climbs on    S goes back    Space lets go', 6);
+    }
+  }
+
+  /** Every frame on the mast's ladder. False when they are off it. */
+  private rideMast(dt: number, p: Player): boolean {
+    const r = this.ride;
+    const e = this.engine;
+    if (!r) return false;
+    const l = MAST_LADDER;
+    const c = e.controls;
+    r.t += dt;
+    Object.assign(p, { vx: 0, vy: 0, vz: 0, onGround: true });
+    // (straight up the inside of the mast, or straight down it)
+    const look = r.dir > 0 ? 86 : -84;
+    const turn = (to: number, by: number) => {
+      let d = (to - p.yaw) % 360;
+      if (d > 180) d -= 360;
+      if (d < -180) d += 360;
+      p.yaw += d * Math.min(1, by);
+    };
+    if (r.stage === 'on') {
+      // onto it, turning to face it
+      const k = smooth(0, 1, r.t / 0.45);
+      Object.assign(p, { x: lerp(r.from.x, l.x, k), y: lerp(r.from.y - p.eye, r.y, k), z: lerp(r.from.z, l.z, k), bob: 0 });
+      turn(l.face, dt * 9);
+      p.pitch += (look - p.pitch) * Math.min(1, dt * 6);
+      if (r.t >= 0.45) Object.assign(r, { stage: 'climb', t: 0 });
+      return true;
+    }
+    if (r.stage === 'climb') {
+      const before = r.y;
+      r.y = clamp(r.y + c.f * r.dir * (c.run ? 5.2 : 3.2) * dt, l.y0, l.y1);
+      if (Math.floor(r.y / 0.3) !== Math.floor(before / 0.3)) this.rungSound(r.y > before);
+      // hand over hand: the head goes a little from side to side, and nods at each rung
+      this.rideSway += ((r.y !== before ? 1 : 0) - this.rideSway) * Math.min(1, dt * 6);
+      const ph = (r.y / 0.6) * Math.PI;
+      const s = this.rideSway;
+      Object.assign(p, { x: l.x, y: r.y, z: l.z, bob: Math.abs(Math.sin(ph)) * 0.035 * s });
+      turn(l.face + Math.sin(ph) * 1.5 * s, dt * 12);
+      p.pitch += (look + Math.sin(ph * 2) * 0.7 * s - p.pitch) * Math.min(1, dt * 10);
+      p.lean += (Math.sin(ph) * 1.3 * s - p.lean) * Math.min(1, dt * 9);
+      const top = r.y >= l.y1 - 0.02, foot = r.y <= l.y0 + 0.02;
+      if (c.jump) {
+        // let go
+        this.ride = null;
+        p.onGround = false;
+        return false;
+      }
+      // off at the far end; or, having gone back to where they got on, off again there
+      const ended = r.dir > 0 ? top : foot, backed = (r.dir > 0 ? foot : top) && c.f < -0.3;
+      if (ended || backed) {
+        const [mx, mz] = MAST;
+        // (at the head, onto the north side of the gallery, facing out over the strip; at the foot, facing the door)
+        Object.assign(r, { stage: 'off', t: 0, to: top ? [mx, l.y1 + 0.03, mz - 1.9, 0, -26] : [mx, l.y0 + 0.03, mz + 0.35, 180, 0] });
+        r.from.set(p.x, p.y + p.eye, p.z);
+      }
+      return true;
+    }
+    // stepping off: over the top of it and onto the gallery, or back onto the plinth
+    const k = smooth(0, 1, r.t / 0.6);
+    const [tx, ty, tz, yaw, pitch] = r.to;
+    Object.assign(p, { x: lerp(r.from.x, tx, k), y: lerp(r.from.y, ty + p.eye, k) + 0.22 * Math.sin(k * Math.PI) - p.eye, z: lerp(r.from.z, tz, k), bob: 0 });
+    turn(yaw, dt * 5);
+    p.pitch += (pitch - p.pitch) * Math.min(1, dt * 4.5);
+    p.lean += (0 - p.lean) * Math.min(1, dt * 8);
+    if (r.t < 0.6) return true;
+    Object.assign(p, { x: tx, y: ty, z: tz, lean: 0, onGround: true });
+    e.audio.noise({ dur: 0.06, gain: 0.32, type: 'lowpass', f: 500, send: 0.2 });
+    this.ride = null;
+    return false;
   }
 
   private tap() {
@@ -2008,6 +2123,15 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       }
     }
 
+    // the first time anybody comes up to the mast's door on foot, they are told what it is for
+    this.shoutT = Math.max(0, this.shoutT - dt);
+    if (!v && !this.toldClimb && !this.ride && !pl.flying && Math.abs(pl.y - YARD) < 1.2 && Math.hypot(pl.x - MAST_DOOR[0], pl.z - MAST_DOOR[2] - 1.5) < 5.5) {
+      this.toldClimb = true;
+      this.shoutT = 2.4;
+      a.tone({ f: 660, dur: 0.05, type: 'square', gain: 0.05, lp: 2400 });
+      a.tone({ f: 990, dur: 0.07, type: 'square', gain: 0.05, lp: 2400, at: 0.055 });
+    }
+
     // sat on the bench: you stay put until you move
     const s = this.sitting;
     if (s) {
@@ -2072,6 +2196,9 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     if (on) return;
     // stepped back out to the page: the place is put back as the page shows it
     this.climbing = null;
+    this.ride = null;
+    this.shoutT = 0;
+    this.toldClimb = false;
     this.manned = false;
     this.sitting = null;
     this.inGate = false;
@@ -2098,6 +2225,8 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   }
 
   hud(hud: Hud) {
+    // (the frame's loud type, see Hud.shout: there at once and gone at once)
+    if (this.shoutT > 0 && this.engine.exploring && !this.engine.inScope) hud.shout('CLIMB THE TOWER');
     // (the radio's own sign is for people near it, not for somebody in the hut a hundred metres off)
     const cam = this.engine.camera.position;
     if (!this.inside && this.under < 0.2 && Math.hypot(cam.x - this.radio.pos.x, cam.z - this.radio.pos.z) < 40) this.radio.hud(hud);
