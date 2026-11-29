@@ -84,6 +84,19 @@ export class Runtime {
   private wanted: string | null = null;
   /** the click that stepped into the world is still being handed round: it is not also a click on the world */
   private stepping = false;
+  /** What somebody walking about had when they began a note: the mouse held, the screen filled. */
+  private before = { mouse: false, screen: false };
+  /** What the note cost them of that. A browser lets go of the mouse when another window comes to the
+   *  front (whatever is typing the note for them, say), and of both at Escape. Only a key press or a
+   *  click can take them back, so the very next one does (retake). */
+  private owed = { mouse: false, screen: false };
+  /** when the browser last let go in the middle of a note; when taking back was last tried; and the
+   *  earliest it is worth trying again (a browser refuses the mouse for a moment after Escape) */
+  private letGo = -1e9;
+  private retook = -1e9;
+  private notBefore = 0;
+  /** Escape has been asked of the browser for as long as the screen is filled (keys) */
+  private escape = false;
   private touches = new Map<number, { role: 'move' | 'look' | 'jump' | 'button' | 'lever'; spot: TouchSpot | null; x0: number; y0: number; x: number; y: number; t0: number; far: number }>();
   /** reads the phone's notch and home-bar margins (see insets()) */
   private probe: HTMLElement | null = null;
@@ -123,7 +136,16 @@ export class Runtime {
     e.touch = window.matchMedia('(pointer: coarse)').matches && !window.matchMedia('(any-pointer: fine)').matches;
     this.notes = new Notes(e);
     this.notes.onChange = () => this.onChange?.();
+    this.notes.onClosed = (by) => {
+      this.owed = { mouse: this.before.mouse && !document.pointerLockElement, screen: this.before.screen && !document.fullscreenElement };
+      // (a browser that has just let go of the mouse at Escape refuses to give it back for a moment)
+      if (by === 'Escape' && performance.now() - this.letGo < 1300) this.notBefore = this.letGo + 1300;
+      // (kept or dropped by a key: this is still that key press, and may take back what the note cost)
+      this.retake();
+    };
     this.listen();
+    // (somebody who clicked on the page before the world had loaded need not click again to hear it)
+    e.audio.ready();
   }
 
   /* ---- worlds ---- */
@@ -231,6 +253,10 @@ export class Runtime {
 
   /** Sound on or off: the page's own button, the M key, the debug menu. (The radio in the scene does the same.) */
   setSound(on: boolean) {
+    // Sound that was wanted all along, and that the browser was holding back, has just been let out
+    // by this very click or key press. That is what pressing a sound button in the silence is for: it
+    // is not also a wish to switch the sound off.
+    if (!on && this.engine.audio.wanted && this.engine.audio.justWoken) return;
     this.engine.setSound(on);
     this.engine.hud.toast(on ? 'Sound on' : 'Sound off', 1.8);
   }
@@ -258,8 +284,10 @@ export class Runtime {
     document.documentElement.style.cursor = '';
     // (looking about by dragging must not select the text of the page that is out of sight)
     this.selectable(false);
+    this.owed = { mouse: false, screen: false };
     if (!e.touch) this.lock();
     if (fullscreen) this.fullscreen(true);
+    this.keys();
     // (the frame's own interface now has the whole of it, not just what the page left clear)
     this.frame();
   }
@@ -277,6 +305,8 @@ export class Runtime {
     if (!e.exploring) return;
     e.exitExplore();
     this.locked = false;
+    this.owed = { mouse: false, screen: false };
+    this.keys();
     this.touches.clear();
     Object.assign(e.hud.stick, { held: false, at: null, dx: 0, dy: 0 });
     e.hud.jumpHeld = e.hud.leverHeld = e.hud.leverBrake = false;
@@ -302,6 +332,50 @@ export class Runtime {
     if (!document.fullscreenEnabled) return;
     if (on && !document.fullscreenElement) void document.documentElement.requestFullscreen().catch(() => undefined);
     else if (!on && document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+  }
+
+  /** In a full screen a browser keeps Escape for itself: it leaves the full screen and lets go of the
+   *  mouse, whatever the page wanted of the key. Chrome and Edge will hand the key over if asked, and
+   *  are asked for as long as somebody is walking about with the screen filled. Escape then does only
+   *  what it does here (drops a note; steps back out). Held down it still leaves, which is theirs to keep. */
+  private keys() {
+    const board = (window.navigator as Navigator & { keyboard?: { lock?: (keys: string[]) => Promise<void>; unlock?: () => void } }).keyboard;
+    if (!board?.lock) return;
+    const want = this.engine.exploring && !!document.fullscreenElement;
+    if (want === this.escape) return;
+    this.escape = want;
+    try {
+      if (want) board.lock(['Escape']).catch(() => (this.escape = false));
+      else board.unlock?.();
+    } catch {
+      this.escape = false;
+    }
+  }
+
+  /** Begin a note about what is on the screen (N; by thumb, the Note button). */
+  private note() {
+    const e = this.engine;
+    const had = { mouse: !!document.pointerLockElement || this.owed.mouse, screen: !!document.fullscreenElement || this.owed.screen };
+    if (!this.notes.open()) return;
+    this.before = e.exploring && !e.touch ? had : { mouse: false, screen: false };
+  }
+
+  /** Take back the mouse and the full screen that a note cost (owed). A browser allows it only from
+   *  a key press or a click, and not for a moment after Escape: so every key and click tries, until it has them. */
+  private retake() {
+    const o = this.owed;
+    if (!o.mouse && !o.screen) return;
+    const e = this.engine;
+    if (!e.exploring || e.touch) {
+      o.mouse = o.screen = false;
+      return;
+    }
+    const acting = (window.navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation;
+    const now = performance.now();
+    if (this.notes.writing || (acting && !acting.isActive) || now < this.notBefore || now - this.retook < 250) return;
+    this.retook = now;
+    if (o.mouse && !document.pointerLockElement) this.lock();
+    if (o.screen && !document.fullscreenElement) this.fullscreen(true);
   }
 
   /** Keys while walking. Returns true if the key was one of ours. */
@@ -443,10 +517,13 @@ export class Runtime {
       this.undo.push(() => target.removeEventListener(type, fn as EventListener, opts));
     };
     // Sound is on unless it has been switched off, but a browser will not let it start by itself: it
-    // starts at the visitor's first click, tap or key press, wherever on the page that is.
+    // starts at the visitor's first click, tap or key press, wherever on the page that is. A browser does
+    // not count every one of those (audio.wake), so all of them ask, before anything on the page can
+    // keep the event to itself, until the sound is out.
     const wake = () => {
-      if (e.audio.wanted && !e.audio.enabled) e.audio.enable();
+      e.audio.wake();
     };
+    for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) on(window, type, wake, { capture: true, passive: true });
     /** The stick, pushed to a place on the frame: work out what it is asking for. */
     const pushStick = (fx: number, fy: number) => {
       const st = e.hud.stick;
@@ -509,7 +586,6 @@ export class Runtime {
 
     on(window, 'pointerdown', (ev: PointerEvent) => {
       e.touch = ev.pointerType === 'touch';
-      wake();
       // (while a note is being written the world is held: nothing in it is touched, pressed or looked round)
       if (this.notes.writing) return;
       if (e.exploring && e.touch) {
@@ -570,7 +646,7 @@ export class Runtime {
         e.audio.ui('pick');
         if (t.spot === 'back') this.exitExplore();
         else if (t.spot === 'full') this.fullscreen();
-        else if (t.spot === 'note') this.notes.open();
+        else if (t.spot === 'note') this.note();
         else if (t.spot === 'out') {
           if (e.resting) e.rise();
           else e.leave();
@@ -615,24 +691,42 @@ export class Runtime {
       if (this.drag) e.freeLook(ev.movementX, ev.movementY);
       else e.setPointer(ev.clientX, ev.clientY, overUi(ev.target));
     }, { passive: true });
+    /** The browser has let go of the mouse or of the full screen in the middle of a note. If that was
+     *  Escape, it is the note that Escape drops (notes.letGo hears the key come up): the visitor stays
+     *  where they are, and what the browser took is taken back at their next key (retake). If it was
+     *  another window coming to the front (whatever is typing the note for them), nothing is dropped,
+     *  and the Enter that keeps the note takes it back. */
+    const taken = () => {
+      this.letGo = performance.now();
+      this.notes.letGo();
+    };
     on(document, 'pointerlockchange', () => {
       const had = this.locked;
       this.locked = !!document.pointerLockElement;
-      // Escape lets go of the mouse; take that as stepping back out. (In the middle of a note it is
-      // the note that Escape drops, and the visitor stays where they are: the next click takes the
-      // mouse again. Losing the mouse to another window drops nothing.)
-      if (had && !this.locked && e.exploring) {
-        if (!this.notes.writing) this.exitExplore();
-        else if (document.hasFocus()) this.notes.drop();
-      }
+      if (this.locked) this.owed.mouse = false;
+      if (!had || this.locked || !e.exploring) return;
+      if (this.notes.writing) taken();
+      // (the same Escape that has just dropped a note, letting go of the second of the two)
+      else if (performance.now() - this.letGo < 700) this.owed.mouse = this.before.mouse;
+      // Escape lets go of the mouse; take that as stepping back out.
+      else this.exitExplore();
     });
-    on(document, 'fullscreenchange', () => this.later(() => this.frame(), 80));
+    on(document, 'fullscreenchange', () => {
+      if (document.fullscreenElement) this.owed.screen = false;
+      else if (e.exploring && this.before.screen) {
+        if (this.notes.writing) taken();
+        else if (performance.now() - this.letGo < 700) this.owed.screen = true;
+      }
+      this.keys();
+      this.later(() => this.frame(), 80);
+    });
     on(document.documentElement, 'pointerleave', () => e.clearPointer());
     on(window, 'click', (ev: MouseEvent) => {
       if (this.stepping || this.notes.writing) return;
       if (e.exploring) {
         if (e.touch) return;                          // taps are handled as touches
         if (!this.locked && !document.pointerLockElement) this.lock();
+        this.retake();
         e.click();
         return;
       }
@@ -658,15 +752,22 @@ export class Runtime {
     if (window.visualViewport) on(window.visualViewport as unknown as Window, 'resize', () => this.frame());
     on(window, 'keydown', (ev: KeyboardEvent) => {
       if (ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement || ev.metaKey || ev.ctrlKey || ev.altKey) return;
-      wake();
       const f = e.free;
+      // (whatever a note cost of the mouse and the full screen comes back with the next key that is pressed)
+      if (ev.key !== 'Escape') this.retake();
       if (this.notes.swallows(ev)) ev.preventDefault();
       // N, anywhere: a note about what is on the screen this moment (where notes can be left: notes.ts)
       else if ((ev.key === 'n' || ev.key === 'N') && this.notes.on) {
         // (the key is not also the first letter of the note)
         ev.preventDefault();
-        if (!ev.repeat) this.notes.open();
+        if (!ev.repeat) this.note();
       } else if (ev.key === '`') this.onDebugKey?.();
+      // Walking about, Escape steps back out, whatever else is up: it is the one thing a browser makes of
+      // the key when it keeps it for itself, so it is all the key does when it is handed over (keys).
+      else if (ev.key === 'Escape' && e.exploring && this.escape) {
+        ev.preventDefault();
+        if (!ev.repeat) this.exitExplore();
+      }
       else if (f.on && this.flyKey(ev.key, true)) ev.preventDefault();
       else if (e.key(ev.key)) ev.preventDefault();
       else if (e.exploring) {

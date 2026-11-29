@@ -129,7 +129,10 @@ export default function WorldControls() {
       )}
       {world.live && (
         <button type="button" className={`${styles.key} ${styles.round}`} onClick={() => world.setSound(!world.sound)} aria-pressed={world.sound}
-          title={world.sound ? 'Sound is on (M)' : 'Sound is off (M)'} aria-keyshortcuts="M" aria-label="Music and sound">
+          // (wanted, and held back by the browser until the page is first clicked or a key is pressed: pressing this starts it)
+          data-waiting={world.sound && world.soundWaiting ? '' : undefined}
+          title={!world.sound ? 'Sound is off (M)' : world.soundWaiting ? 'Sound is on: it starts with your first click or key press' : 'Sound is on (M)'}
+          aria-keyshortcuts="M" aria-label="Music and sound">
           <Face of={ROUND}>
             <path className={styles.ink} d={MARKS.speaker} />
             <path className={world.sound ? styles.mark : styles.ink} d={world.sound ? MARKS.waves : MARKS.mute} />

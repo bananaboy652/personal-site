@@ -1,9 +1,13 @@
 // Notes left from inside the world, for whoever is building it. Press N (by
 // thumb: the Note button) and the moment is held still, a picture of the frame
 // is taken, and a line opens along the foot of it to say what is wrong. Enter
-// keeps the note and the world goes on from where it stopped; Escape, or Enter
+// keeps the note and the world goes on from where it stopped; Tab, or Enter
 // on nothing, drops it. That is all that happens: the mouse stays held, the
-// page stays out of the way, nobody is taken out of the world.
+// page stays out of the way, nobody is taken out of the world. (Escape drops
+// it too, but a browser makes something of Escape before a page hears of it:
+// it lets go of the mouse, and leaves a full screen. runtime.ts takes both
+// back at the next key, and asks the browsers that will hand Escape over to
+// do so. Tab is the key no browser has a use for.)
 //
 // The line is a real text box, so anything that types for you (dictation) can
 // write in it. While it is open the sound is turned down, so that nobody has to
@@ -95,6 +99,8 @@ export class Notes {
   refused = false;
   /** something here changed that whoever shows it should re-read */
   onChange: (() => void) | null = null;
+  /** a note has just been kept or dropped, and the world goes on (`by`: the key that did it, if a key did) */
+  onClosed: ((by: string) => void) | null = null;
 
   private allowed = false;
   private off = false;
@@ -110,8 +116,10 @@ export class Notes {
   private sending = false;
   /** keys first pressed inside the box (anything still held from the game is not to be typed into it) */
   private pressed = new Set<string>();
-  /** the key that closed the box (Enter, Escape), until it is let go: held a moment too long, it is not also a key of the game's */
+  /** the key that closed the box (Enter, Tab, Escape), until it is let go: held a moment too long, it is not also a key of the game's */
   private closedBy = '';
+  /** the browser has let go of the mouse, or left a full screen, while this note was open (letGo) */
+  private freed = false;
   private undo: (() => void)[] = [];
 
   constructor(private engine: Engine, private endpoint = '/api/world-notes') {
@@ -174,6 +182,7 @@ export class Notes {
     const shot = e.capture().catch(() => null);
     this.draft = { where, shot, at: new Date() };
     this.writing = true;
+    this.freed = false;
     e.held = true;
     e.audio.ui('open');
     e.audio.hush(true);
@@ -211,7 +220,16 @@ export class Notes {
       .then(() => this.flush(n));
   }
 
-  /** Drop it (Escape). `say` is what to tell them, if anything. */
+  /** The browser has just let go of the mouse, or left a full screen, in the middle of this note. That
+   *  is what a browser does with Escape before any page hears of the key. All the page hears of it is
+   *  the key coming up again, and when that is heard the note is dropped, as Escape was asking. Let go
+   *  for any other reason (another window coming to the front: whatever types the note, say) no key
+   *  comes up, and nothing is dropped. */
+  letGo() {
+    if (this.writing) this.freed = true;
+  }
+
+  /** Drop it (Tab, Escape). `say` is what to tell them, if anything. */
   drop(say = 'Note dropped') {
     if (!this.writing) return;
     this.close();
@@ -229,6 +247,7 @@ export class Notes {
     this.area?.blur();
     this.pressed.clear();
     this.onChange?.();
+    this.onClosed?.(this.closedBy);
   }
 
   /** A key of the game's that is really the tail of a key of the note's: the Enter that kept it, still held. */
@@ -298,9 +317,10 @@ export class Notes {
         if (ev.repeat) return;
         this.closedBy = 'Enter';
         this.keep();
-      } else if (ev.key === 'Escape') {
+      } else if (ev.key === 'Escape' || (ev.key === 'Tab' && !ev.altKey && !ev.ctrlKey && !ev.metaKey)) {
         ev.preventDefault();
-        this.closedBy = 'Escape';
+        if (ev.repeat) return;
+        this.closedBy = ev.key;
         this.drop();
       } else if (ev.repeat && !this.pressed.has(ev.code)) {
         // a key that was already down when the box opened (W, held to walk) is not to be typed into it
@@ -308,6 +328,12 @@ export class Notes {
       } else this.pressed.add(ev.code);
     });
     on(area, 'input', () => this.fit());
+    // (the Escape a browser kept for itself: see letGo)
+    on(window, 'keyup', (ev) => {
+      if (!this.writing || !this.freed || ev.key !== 'Escape') return;
+      this.closedBy = 'Escape';
+      this.drop();
+    }, true);
     // the box keeps the keys for as long as it is open, whatever is clicked
     on(area, 'blur', () => {
       if (this.writing) window.setTimeout(() => this.writing && document.hasFocus() && area.focus({ preventScroll: true }), 0);
@@ -346,11 +372,11 @@ export class Notes {
       hint.textContent = 'The world is held';
       const keys = document.createElement('span');
       keys.style.cssText = 'display:flex;gap:8px';
-      keys.append(this.button('Drop', () => this.drop()), this.button('Keep', () => this.keep()));
+      keys.append(this.button('Drop', () => ((this.closedBy = ''), this.drop())), this.button('Keep', () => ((this.closedBy = ''), this.keep())));
       this.foot.append(hint, keys);
     } else {
       const a = document.createElement('span');
-      a.innerHTML = `<b style="color:${INK};font-weight:inherit">Enter</b> keeps it · <b style="color:${INK};font-weight:inherit">Esc</b> drops it`;
+      a.innerHTML = `<b style="color:${INK};font-weight:inherit">Enter</b> keeps it · <b style="color:${INK};font-weight:inherit">Tab</b> drops it`;
       const b = document.createElement('span');
       b.textContent = 'The world is held';
       this.foot.append(a, b);

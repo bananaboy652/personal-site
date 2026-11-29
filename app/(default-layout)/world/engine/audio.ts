@@ -103,9 +103,10 @@ type Ctx = BaseAudioContext;
 
 export class AudioEngine {
   /** The visitor wants sound. It is on unless they have switched it off, but a browser lets none
-   *  start before their first click, tap or key press: until then this is true and `enabled` is not. */
+   *  start before their first click, tap or key press: until then this is true and `waiting` is too. */
   wanted = true;
-  /** sound is running */
+  /** Sound is switched on: there is something to play it through, and the music is written into it.
+   *  Whether the browser is yet letting any of it out is another matter (`waiting`). */
   enabled = false;
   onChange: ((enabled: boolean) => void) | null = null;
   /** 0..1; a world can pull the music back and let it swell */
@@ -128,6 +129,11 @@ export class AudioEngine {
   private irSeconds = 0;
   private lastUi = 0;
   private since = 0;
+  /** when the browser was last asked to let the sound out, and when a click, a tap or a key last had to ask (wake) */
+  private asked = -1e9;
+  private woke = -1e9;
+  /** rendering into a buffer, not playing (render) */
+  private offline = false;
 
   /** Somebody has stepped into the world (or back out): bring the effects forward and let the music
    *  sit back, so that their own footsteps and whatever they touch are what they hear first. */
@@ -144,7 +150,68 @@ export class AudioEngine {
 
   /** Sound is on and there is something to play it through. */
   get running() {
-    return !!this.ctx && this.enabled;
+    // (A browser that has been asked from a click lets the sound out a moment later: what that same
+    // click wants to play is played then. Anything else asked for while it is held back is not saved up.)
+    return !!this.ctx && this.enabled && (this.out || performance.now() - this.asked < 300);
+  }
+
+  /** The browser is letting it out. */
+  private get out() {
+    return this.offline || this.ctx?.state === 'running';
+  }
+
+  /** Sound is wanted and cannot be heard yet: the browser is holding it back until the visitor
+   *  clicks, taps or presses a key. */
+  get waiting() {
+    return this.wanted && !(this.enabled && this.out);
+  }
+
+  /** The page has just opened. Sound that is wanted starts at once where the browser will let it:
+   *  somebody who has already clicked on the page, or a browser told to let sites play. Anywhere else
+   *  nothing is made yet, and the first click, tap or key starts it (wake). */
+  ready() {
+    if (!this.wanted || this.enabled) return;
+    const nav = window.navigator as Navigator & { getAutoplayPolicy?: (of: string) => string; userActivation?: { hasBeenActive: boolean } };
+    let may = false;
+    try {
+      may = nav.getAutoplayPolicy ? nav.getAutoplayPolicy('audiocontext') === 'allowed' : !!nav.userActivation?.hasBeenActive;
+    } catch {
+      may = false;
+    }
+    if (may) this.enable();
+  }
+
+  /** Every click, tap and key press while sound is wanted comes here. The first of them starts it;
+   *  but a browser does not count every one of them (a finger going down is not a tap yet), and
+   *  one it does not count starts nothing, so each asks again until the sound is really out.
+   *  True if this one had to ask. */
+  wake(): boolean {
+    if (!this.wanted) return false;
+    if (!this.enabled) {
+      this.woke = performance.now();
+      this.enable();
+      return true;
+    }
+    const ctx = this.ctx as AudioContext | null;
+    if (!ctx || this.out || document.hidden) return false;
+    const now = performance.now();
+    // Asked before, and a second later there is still nothing: it may be stuck and not merely refused.
+    // Stopping it and starting it again in the one breath is all that switching the sound off and on
+    // does, and that is known to shift it.
+    const stuck = now - this.woke > 1000 && now - this.woke < 600_000;
+    this.asked = this.woke = now;
+    try {
+      if (stuck && ctx.suspend) ctx.suspend().catch(() => undefined);
+      ctx.resume?.().catch(() => undefined);
+    } catch {
+      /* it stays held back, and the next one asks again */
+    }
+    return true;
+  }
+
+  /** A click, tap or key press has just had to ask for the sound (so it is not also a wish to switch it off). */
+  get justWoken() {
+    return performance.now() - this.woke < 700;
   }
 
   get now() {
@@ -174,9 +241,12 @@ export class AudioEngine {
         return;
       }
       this.build(this.ctx);
+      // (the browser lets the sound out, or takes it back: whoever shows whether it can be heard should look again)
+      this.ctx.addEventListener('statechange', () => this.onChange?.(this.enabled));
     }
     const ctx = this.ctx as AudioContext;
-    if (ctx.resume && ctx.state === 'suspended') void ctx.resume();
+    if (!this.out) this.asked = performance.now();
+    if (ctx.resume && ctx.state === 'suspended') ctx.resume().catch(() => undefined);
     const t = this.ctx.currentTime;
     this.master.gain.cancelScheduledValues(t);
     this.master.gain.setValueAtTime(this.master.gain.value, t);
@@ -229,7 +299,8 @@ export class AudioEngine {
 
   /** Called every frame: keeps the music written a little way ahead. */
   update() {
-    if (!this.ctx || !this.enabled || !this.voice) return;
+    // (nothing is written while the browser holds the sound back: its clock is stopped, and it would all pile up at one moment)
+    if (!this.ctx || !this.enabled || !this.voice || !this.out) return;
     this.scheduleUntil(this.ctx.currentTime + 0.7);
     this.music.gain.setTargetAtTime(0.9 * this.swell, this.ctx.currentTime, 1.2);
   }
@@ -971,6 +1042,7 @@ export class AudioEngine {
     const ctx = new OfflineAudioContext(2, Math.floor(seconds * sampleRate), sampleRate);
     const a = new AudioEngine();
     a.enabled = true;
+    a.offline = true;
     a.inside = !!o.inside;
     a.ctx = ctx;
     a.build(ctx);

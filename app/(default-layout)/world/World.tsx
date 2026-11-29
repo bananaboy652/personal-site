@@ -52,7 +52,7 @@ export default function World() {
         root.dataset.world = rt.live ? 'live' : 'still';
         // (what the page's own buttons go by: see controls.ts)
         publishWorld(
-          { live: rt.live, canPlay: !!rt.level?.walk, canFullscreen: rt.canFullscreen, sound: rt.engine.audio.wanted, playing: rt.exploring, title: rt.level?.title ?? '' },
+          { live: rt.live, canPlay: !!rt.level?.walk, canFullscreen: rt.canFullscreen, sound: rt.engine.audio.wanted, soundWaiting: rt.engine.audio.waiting, playing: rt.exploring, title: rt.level?.title ?? '' },
           { play: (fullscreen) => rt.enterExplore(!!fullscreen), setSound: (on) => rt.setSound(on) },
         );
         redraw();

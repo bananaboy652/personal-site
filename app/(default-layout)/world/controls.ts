@@ -15,6 +15,8 @@ export interface WorldState {
   /** The visitor wants sound. It is on unless they have switched it off; nothing can actually be
    *  heard until their first click, tap or key press, which is a browser's rule and not ours. */
   sound: boolean;
+  /** sound is wanted and the browser is still holding it back: it starts with the next click, tap or key press */
+  soundWaiting: boolean;
   /** somebody is in the world right now, and the page is out of the way */
   playing: boolean;
   /** the world's name, e.g. "The Overlook" (empty until it has loaded) */
@@ -28,7 +30,7 @@ export interface WorldActions {
   setSound(on: boolean): void;
 }
 
-const NONE: WorldState = { live: false, canPlay: false, canFullscreen: false, sound: true, playing: false, title: '' };
+const NONE: WorldState = { live: false, canPlay: false, canFullscreen: false, sound: true, soundWaiting: false, playing: false, title: '' };
 const IDLE: WorldActions = { play: () => undefined, setSound: () => undefined };
 
 let state = NONE;
