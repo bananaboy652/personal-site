@@ -31,7 +31,7 @@ import { WORLDS, nextWorld } from '../../engine/worlds';
 import { Dock } from './dock';
 import { Edge } from './edge';
 import { Keep } from './keep';
-import { SEA, brinkZ, heightAt } from './terrain';
+import { SEA, TOP_WAY, brinkZ, heightAt } from './terrain';
 
 /** The cabin by the shore. Its shell is built with the valley's other
  *  woodwork (from the camp it is the dark hut with a light on that it always
@@ -226,6 +226,14 @@ const WOOD_A: RGB = [0.62, 0.56, 0.5];
 const WOOD_B: RGB = [0.92, 0.85, 0.77];
 const DARK: RGB = [0.42, 0.38, 0.36];
 
+/** A length of timber from one point to another. */
+function strut(b: Builder, p: V3, q: V3, w: number, d: number, c: RGB, c2: RGB = c) {
+  const dx = q[0] - p[0], dy = q[1] - p[1], dz = q[2] - p[2];
+  const len = Math.hypot(dx, dy, dz);
+  b.reset().translate(p[0], p[1], p[2]).rotateY(Math.atan2(dx, dz)).rotateX(Math.acos(dy / len)).box(w, len, d, c, c2, 1);
+  b.reset();
+}
+
 /** The blanket by the fire: where it lies, and the way whoever sits on it is turned to look (across
  *  the fire to the tent and the telescope, with the tower under the moon beyond). */
 const SEAT = { at: [5.07, -7.46] as [number, number], yaw: 5, pitch: -9 };
@@ -289,7 +297,8 @@ export class Explore {
   private float = 0;
   private stones: { pos: Vector3; world: number }[] = [];
   private doorPos = new Vector3();
-  private stairLamps: Vector3[] = [];
+  /** the small flames in the stair's lanterns */
+  private lampFlames: number[] = [];
   private flies: { glow: number; at: Vector3; ph: number }[] = [];
   private haul: { t: number; from: Vector3; to: Vector3 } | null = null;
   /** the middle of the head and foot of each flight of the stair, top to bottom (handy for checking it can be walked) */
@@ -323,7 +332,8 @@ export class Explore {
     const runes = new Builder();
     const ground = (x: number, z: number) => c.solid.floor(x, z, 1e9);
 
-    this.buildStair(wood, walk);
+    const rails = new Builder();         // what keeps somebody on the stair: collided with, never drawn, and never stood on
+    this.buildStair(wood, walk, rails);
     this.buildTent(tent);
     this.buildSeat(tent);
     this.buildCabin(wood, walk, inside, cloth, ground);
@@ -389,18 +399,26 @@ export class Explore {
     const ghost = new Mesh(walk.build());
     c.solid.add(ghost);
     ghost.geometry.dispose();
+    const fence = new Mesh(rails.build());
+    c.solid.add(fence, { floor: false });
+    fence.geometry.dispose();
     this.paintRunes();
   }
 
   /* ---- building ---- */
 
   /** A wooden stair down the cliff face to the valley floor, from the shoulder
-   *  a few steps west of the lantern post. It hangs just off the rock, below
-   *  the line of sight from the camp; fireflies show the way to it. */
-  private buildStair(wood: Builder, walk: Builder) {
+   *  a few steps west of the lantern post. It hangs just off the rock; fireflies
+   *  show the way to it. There is a rail down both sides of every flight and
+   *  round every landing, and nobody goes over one by walking or by jumping. */
+  private buildStair(wood: Builder, walk: Builder, rails: Builder) {
     const RISE = 0.24;
     const RUN = 0.32;
     const N = 15;
+    /** half the width of a flight */
+    const HALF = 0.6;
+    /** how far a landing runs on past the foot of a flight */
+    const LAND = 1.7;
     // (well along the shoulder from the lantern: nearer the notch, the camp looks straight across at the rock face)
     const xA = -14;
     // where the cliff's surface is, at a given height
@@ -414,89 +432,143 @@ export class Explore {
       }
       return (lo + hi) / 2;
     };
-    const slab = (x: number, y: number, z: number, w: number, d: number, h = 0.09) => {
-      wood.reset().translate(x, y - h, z).box(w, h, d, WOOD_A, WOOD_B, 0.7);
-      walk.reset().translate(x, y - h, z).box(w, h, d);
-      this.boards.push([x, z, 0, w / 2 + 0.1, d / 2 + 0.1, y - 0.5, y + 0.6]);
+    /** Boards to stand on: one rectangle, from x to x and from z to z, with its top at y. */
+    const slab = (xa: number, xb: number, za: number, zb: number, y: number, h = 0.09) => {
+      const [cx, cz, w, d] = [(xa + xb) / 2, (za + zb) / 2, Math.abs(xb - xa), Math.abs(zb - za)];
+      wood.reset().translate(cx, y - h, cz).box(w, h, d, WOOD_A, WOOD_B, 0.7);
+      walk.reset().translate(cx, y - h, cz).box(w, h, d);
+      this.boards.push([cx, cz, 0, w / 2 + 0.1, d / 2 + 0.1, y - 0.5, y + 0.6]);
     };
     const post = (x: number, y: number, z: number) => {
       const g = heightAt(x, z) - 0.3;
       if (y - g > 0.2) wood.reset().translate(x, g, z).box(0.13, y - g, 0.13, DARK, WOOD_A, 0.7);
     };
-    let y = heightAt(xA, brinkZ(xA) + 0.6) - 0.5;
-    let x = xA;
-    let dir = -1;
-    let z = face(xA, y - 0.35) - 0.85;
-    // the head of the stair: a small landing, a step down from the grass
-    slab(xA - 0.2, y, z, 1.7, 1.5);
-    // boards laid back into the turf, so that the way on is from the flat top, clear of the low boughs of the pine that hides it
-    slab(xA - 0.25, y, z + 1.3, 2.7, 1.4);
+    /** A rail from one place on the boards to another: a bar at the hand and one at the knee, an upright
+     *  every stride or so, and (never drawn) something solid that stands a good deal taller than the rail
+     *  looks, so that a jump does not clear it. */
+    const rail = (ax: number, ay: number, az: number, bx: number, by: number, bz: number) => {
+      const flat = Math.hypot(bx - ax, bz - az);
+      if (flat < 0.15) return;
+      strut(wood, [ax, ay + 0.95, az], [bx, by + 0.95, bz], 0.07, 0.07, WOOD_A, WOOD_B);
+      strut(wood, [ax, ay + 0.5, az], [bx, by + 0.5, bz], 0.05, 0.05, DARK, WOOD_A);
+      const ups = Math.max(1, Math.round(flat / 1.45));
+      for (let k = 0; k <= ups; k++) {
+        const u = k / ups;
+        wood.reset().translate(lerp(ax, bx, u), lerp(ay, by, u) - 0.1, lerp(az, bz, u)).box(0.07, 1.08, 0.07, WOOD_A, WOOD_B, 0.7);
+      }
+      rails.reset().quad([ax, ay - 0.3, az], [bx, by - 0.3, bz], [bx, by + 2.2, bz], [ax, ay + 2.2, az]);
+    };
+    /** A lantern standing on the corner of a landing, at the height of the rail: a short post, a cage, a
+     *  cap, and a small flame in it. Lit only while somebody is walking about. */
+    const lantern = (x: number, y: number, z: number, near: number) => {
+      wood.reset().translate(x, y - 0.1, z).box(0.1, 1.08, 0.1, DARK, WOOD_A, 0.7);
+      const iron: RGB = [0.32, 0.3, 0.32];
+      const top = y + 0.98;
+      wood.reset().translate(x, top, z).box(0.19, 0.03, 0.19, iron);
+      for (const [cx, cz] of [[-0.075, -0.075], [0.075, -0.075], [-0.075, 0.075], [0.075, 0.075]]) wood.reset().translate(x + cx, top + 0.03, z + cz).box(0.02, 0.23, 0.02, iron);
+      wood.reset().translate(x, top + 0.26, z).rotateY(Math.PI / 4).prism(0.17, 0.025, 0.11, 4, { color: iron, colorTop: [0.5, 0.47, 0.48], capBottom: true });
+      const at = new Vector3(x, top + 0.14, z);
+      this.lamp(at, [1.1, 0.7, 0.34], 0.36, near, 6);
+      this.lampFlames.push(this.c.flames.add(x, top + 0.045, z, 0.07, 0.13, 0));
+    };
+
+    // -- where it goes: each flight runs along the face, keeping clear of the rock all the way, and the next comes back under it, a little further out
+    interface Flight { x: number; y: number; dir: number; z: number; n: number; x1: number; y1: number }
+    const flights: Flight[] = [];
+    const y0 = heightAt(xA, brinkZ(xA) + 0.6) - 0.5;
+    const z0 = face(xA, y0 - 0.35) - 0.85;
+    {
+      let [x, y, z, dir] = [xA, y0, z0, -1];
+      for (let f = 0; f < 12; f++) {
+        let zf = z;
+        for (let i = 1; i <= N; i++) zf = Math.min(zf, face(x + dir * (i - 0.5) * RUN, y - i * RISE - 0.35) - 0.8);
+        zf = Math.max(zf, z - 2.6);
+        let n = 0;
+        for (let i = 1; i <= N; i++) {
+          if (y - i * RISE <= heightAt(x + dir * (i - 0.5) * RUN, zf) + 0.1) break;
+          n = i;
+        }
+        flights.push({ x, y, dir, z: zf, n, x1: x + dir * n * RUN, y1: y - n * RISE });
+        // (it has reached the ground)
+        if (n < N) break;
+        x += dir * n * RUN;
+        y -= n * RISE;
+        z = zf - 1.3;
+        dir = -dir;
+      }
+    }
+
+    // -- the head of it: a landing a step down from the grass, on the side the first flight does not go
+    // down, and boards laid back into the turf so that the way on is from the flat top
+    const first = flights[0];
+    const [hx0, hx1] = [xA, xA - first.dir * LAND];
+    const [hz0, hz1] = [first.z - HALF, z0 + 0.75];
+    slab(hx0, hx1, hz0, hz1, y0);
+    slab(Math.min(hx0, hx1) - 0.45, Math.max(hx0, hx1) + 0.45, hz1, hz1 + 1.4, y0);
+    post(hx1 - Math.sign(hx1 - hx0) * 0.1, y0 - 0.09, hz0 + 0.1);
+    rail(hx1, y0, hz0, hx1, y0, hz1);
+    rail(hx0, y0, hz0, hx1, y0, hz0);
+    rail(hx0, y0, first.z + HALF, hx0, y0, hz1);
+    lantern(hx1 - Math.sign(hx1 - hx0) * 0.12, y0, hz0 + 0.12, 70);
     // fireflies keep to the way from the lantern to the boards (only for somebody on foot)
-    const way: [number, number][] = [[-8, -8.2], [-9.6, -8.3], [-11.1, -9.1], [-12.4, -10.1], [-13.5, -11.1], [-14.2, z + 0.7], [-14.2, z - 1.2]];
+    const mid = (hx0 + hx1) / 2;
+    const way: [number, number][] = [[-8, -8.2], [-9.6, -8.3], [-11.1, -9.1], [-12.2, -10.2], [-12.9, -11.6], [mid, hz1 + 0.8], [mid, hz1 - 0.9]];
     way.forEach(([fx, fz], i) => {
-      const at = new Vector3(fx, Math.max(heightAt(fx, fz), y) + 0.75 + (i % 3) * 0.22, fz);
+      const at = new Vector3(fx, Math.max(heightAt(fx, fz), y0) + 0.75 + (i % 3) * 0.22, fz);
       this.flies.push({ glow: this.c.glows.add(fx, -1e4, fz, 0.24, [0, 0, 0]), at, ph: i * 1.9 });
     });
-    post(xA + 0.55, y - 0.09, z - 0.65);
-    // a stub of a post with a lamp on it marks the head of the stair (it sits below the lip of the cliff)
-    wood.reset().translate(xA + 0.55, y, z - 0.65).box(0.1, 0.5, 0.1, DARK, WOOD_A, 0.7);
-    this.lamp(new Vector3(xA + 0.55, y + 0.62, z - 0.65), [1.1, 0.7, 0.34], 0.42, 70, 6);
-    for (let f = 0; f < 12; f++) {
-      // each flight keeps clear of the rock all the way along
-      let zf = z;
-      for (let i = 1; i <= N; i++) zf = Math.min(zf, face(x + dir * (i - 0.5) * RUN, y - i * RISE - 0.35) - 0.8);
-      zf = Math.max(zf, z - 2.6);
-      if (zf < z - 0.02) slab(x - dir * 0.05, y, (z + zf) / 2, 1.5, Math.abs(z - zf) + 1.2);       // widen the landing out to where the flight starts
-      let n = 0;
-      for (let i = 1; i <= N; i++) {
-        const tx = x + dir * (i - 0.5) * RUN;
-        const ty = y - i * RISE;
-        if (ty <= heightAt(tx, zf) + 0.1) break;
-        slab(tx, ty, zf, RUN + 0.05, 1.2, 0.07);
-        n = i;
+    // and from the boards up onto the field, a few planks set in the slope as steps, each on the ground where it is
+    TOP_WAY.slice(0, 3).forEach(([ax, az], i, all) => {
+      const [bx, bz] = all[Math.min(i + 1, all.length - 1)];
+      const [qx, qz] = i ? [(ax + all[i - 1][0]) / 2, (az + all[i - 1][1]) / 2] : [ax, az];
+      for (const [px, pz] of i ? [[qx, qz], [ax, az]] : [[ax, az]]) {
+        const turn = Math.atan2(bx - ax, bz - az) + ((i * 7) % 3 - 1) * 0.07;
+        const g = this.c.solid.floor(px, pz, heightAt(px, pz) + 0.8);
+        wood.reset().translate(px, g - 0.03, pz).rotateY(turn).box(1.05, 0.08, 0.3, WOOD_A, WOOD_B, 1.2);
+        this.boards.push([px, pz, turn, 0.6, 0.22, g - 0.4, g + 0.5]);
       }
-      const x1 = x + dir * n * RUN;
-      const y1 = y - n * RISE;
-      this.stairPath.push(new Vector3(x - dir * 0.4, y, zf), new Vector3(x1 + dir * 0.5, y1, zf));
+    });
+
+    // -- the flights, and a landing at the foot of each but the last
+    flights.forEach((f, k) => {
+      const { x, y, dir, z, n, x1, y1 } = f;
+      for (let i = 1; i <= n; i++) {
+        const tx = x + dir * (i - 0.5) * RUN;
+        slab(tx - (RUN + 0.05) / 2, tx + (RUN + 0.05) / 2, z - HALF, z + HALF, y - i * RISE, 0.07);
+      }
+      this.stairPath.push(new Vector3(x - dir * 0.4, y, z), new Vector3(x1 + dir * 0.5, y1, z));
+      // two beams under the treads, and a rail down each side
       const len = Math.hypot(x1 - x, y1 - y);
       const tilt = Math.atan2(y1 - y, x1 - x);
-      // two beams under the treads, and a rail on the outer side (not on the top flight, where it would show from the camp)
-      for (const side of [-0.45, 0.45]) wood.reset().translate(x, y - 0.24, zf + side).rotateZ(tilt).translate(len / 2, 0, 0).box(len, 0.14, 0.08, DARK, DARK, 0.7);
-      if (f > 0 && n > 3) {
-        wood.reset().translate(x, y + 0.92, zf - 0.6).rotateZ(tilt).translate(len / 2, 0, 0).box(len, 0.07, 0.07, WOOD_A, WOOD_B, 0.7);
-        for (const k of [0, 0.5, 1]) wood.reset().translate(lerp(x, x1, k), lerp(y, y1, k) - 0.1, zf - 0.6).box(0.07, 1.06, 0.07, WOOD_A, WOOD_B, 0.7);
-      }
-      if (n < N) {
-        // it has reached the ground
-        this.last.set(x1, y1, zf);
-        break;
-      }
-      // a landing, and back the other way
-      x = x1;
-      y = y1;
-      slab(x + dir * 0.8, y, zf, 1.7, 1.3);
-      post(x + dir * 1.45, y - 0.09, zf - 0.55);
-      post(x + dir * 1.45, y - 0.09, zf + 0.55);
-      if (f === 1 || f === 4) this.stairLamps.push(new Vector3(x + dir * 1.45, y + 1.5, zf - 0.55));
-      z = zf - 1.3;
-      slab(x + dir * 0.8, y, (zf + z) / 2, 1.7, 2.5);
-      dir = -dir;
-    }
-    const foot = this.last.clone();
-    // small lamps on two of the landings, lit only while somebody is on the stair
-    for (const p of this.stairLamps) {
-      wood.reset().translate(p.x, p.y - 1.6, p.z).box(0.09, 1.6, 0.09, DARK, WOOD_A, 0.7);
-      this.lamp(p, [1.1, 0.7, 0.34], 0.5, 60, 7);
-    }
-    // a signpost where the stair meets the valley floor
-    const sx = foot.x - dir * 1.2;
-    const sz = foot.z - 2.2;
+      for (const side of [-0.45, 0.45]) wood.reset().translate(x, y - 0.24, z + side).rotateZ(tilt).translate(len / 2, 0, 0).box(len, 0.14, 0.08, DARK, DARK, 0.7);
+      if (n > 1) for (const side of [-1, 1]) rail(x, y, z + side * (HALF + 0.02), x1, y1, z + side * (HALF + 0.02));
+      const next = flights[k + 1];
+      if (!next) return;
+      // One rectangle, as wide as both flights that meet at it: the one that comes down onto it and the one that goes on down from it.
+      const [lx0, lx1] = [x1, x1 + dir * LAND];
+      const [lz0, lz1] = [next.z - HALF, z + HALF];
+      slab(lx0, lx1, lz0, lz1, y1);
+      post(lx1 - dir * 0.1, y1 - 0.09, lz0 + 0.1);
+      post(lx1 - dir * 0.1, y1 - 0.09, lz1 - 0.1);
+      rail(lx1, y1, lz0, lx1, y1, lz1);
+      rail(lx0, y1, lz0, lx1, y1, lz0);
+      rail(lx0, y1, lz1, lx1, y1, lz1);
+      // (and across whatever of its near side is between the two flights)
+      rail(lx0, y1, next.z + HALF, lx0, y1, z - HALF);
+      // a lantern on the outer corner of every other one
+      if (k % 2 === 1) lantern(lx1 - dir * 0.12, y1, lz0 + 0.12, 60);
+    });
+
+    // a signpost where the stair meets the valley floor, and the ways part
+    const last = flights[flights.length - 1];
+    const sx = last.x1 - last.dir * 1.2;
+    const sz = last.z - 2.2;
     const sy = heightAt(sx, sz) - 0.1;
     wood.reset().translate(sx, sy, sz).box(0.12, 2, 0.12, DARK, WOOD_A, 0.7);
     wood.reset().translate(sx, sy + 1.55, sz).rotateY(0.5).translate(0.4, 0, 0).box(0.9, 0.22, 0.05, WOOD_A, WOOD_B, 1.5);
     wood.reset().translate(sx, sy + 1.2, sz).rotateY(-1.1).translate(0.4, 0, 0).box(0.9, 0.22, 0.05, WOOD_A, WOOD_B, 1.5);
     this.thing('sign', 'Read the sign', new Vector3(sx, sy + 1.4, sz), 0.5, () =>
-      this.read('sign', [['UP: THE CAMP.', 'ON: THE CABIN, THE PIER,', 'AND WHATEVER IS OUT THERE.']], new Vector3(sx, sy, sz)),
+      this.read('sign', [['UP: THE CAMP.', 'ALONG THE CLIFF: A ROPE,', 'FOR THOSE IN A HURRY.'], ['ON: THE CABIN, THE PIER,', 'AND WHATEVER IS OUT THERE.']], new Vector3(sx, sy, sz)),
     );
   }
 
@@ -1155,6 +1227,7 @@ export class Explore {
     this.stoveHeat = Math.max(0, this.stoveHeat - dt * 0.4);
     c.flames.setPower(this.stoveFlame, walking ? 0.85 + this.stoveHeat * 0.5 : 0.85);
     c.flames.setPower(this.cairnFlame, walking ? 0.8 : 0);
+    for (const f of this.lampFlames) c.flames.setPower(f, walking ? 0.75 : 0);
     // the swing: a pendulum that comes slowly to rest
     if (dt > 0 && (this.seated || Math.abs(this.swingA) > 0.002 || Math.abs(this.swingV) > 0.002)) {
       // (leaning into it does less the higher this swing is already going to go, so it tops out short of the beam)

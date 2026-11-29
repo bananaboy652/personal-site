@@ -51,7 +51,8 @@ import { TOWER, TOWER_BASE, TOWER_H, buildCollar, buildShaft, keepLevels, shaftH
 import { MOODS, MOOD_ORDER, type Mood } from './moods';
 import { Pickup } from './pickup';
 import { TIERS, boughTexture, buildPine } from './pines';
-import { PATH, SEA, type Tree, brinkZ, brinkZ0, buildSea, buildTerrain, groundAt, heightAt, plantPines } from './terrain';
+import { PATH, ROAD, ROPE_WAY, SEA, TOP_WAY, type Tree, brinkZ, brinkZ0, buildSea, buildTerrain, groundAt, heightAt, plantPines } from './terrain';
+import { layWay, offWay } from './ways';
 
 // The fire stands a good two metres back from the edge of the cliff (it used to sit right on the lip).
 const FIRE: [number, number] = [4.25, -8.95];
@@ -288,7 +289,7 @@ export default class Overlook implements Level {
     const shared = engine.shared;
     this.tex = createTextures();
     this.glows = new GlowBatch(shared, 190);
-    this.flames = new FlameBatch(shared, this.tex.waterNoise, 10);
+    this.flames = new FlameBatch(shared, this.tex.waterNoise, 16);
     this.embers = new Particles(shared, 200, 'add', 3, 0.5);
     this.smoke = new Particles(shared, 40, 'alpha', 44, 1);
     this.motes = new Particles(shared, 40, 'add', 3, 0.5);
@@ -741,9 +742,13 @@ export default class Overlook implements Level {
     const stoneA: RGB = [0.8, 0.78, 0.8];
     const stoneB: RGB = [1.05, 1.03, 1.03];
     const boulder = (x: number, z: number, size: number, sink = 0.35, squash: [number, number, number] = [1, 0.7, 1]) => {
+      const turn = r() * TAU;
+      const seed = Math.floor(r() * 1e6);
+      // (none lies in the road or in a path: its dice are thrown all the same, so the rest are where they were)
+      if (Math.min(offWay(ROAD, x, z), offWay(ROPE_WAY, x, z)) < size * 1.25 + 1.3 || offWay(TOP_WAY, x, z) < size * 1.25 + 0.7) return;
       this.boulders.push([x, z, size]);
-      rock.reset().translate(x, heightAt(x, z) - size * sink, z).rotateY(r() * TAU);
-      rock.blob(size, { seed: Math.floor(r() * 1e6), jitter: 0.28, detail: size > 2 ? 1 : 0, squash, color: stoneA, colorTop: stoneB, uvScale: 0.4 });
+      rock.reset().translate(x, heightAt(x, z) - size * sink, z).rotateY(turn);
+      rock.blob(size, { seed, jitter: 0.28, detail: size > 2 ? 1 : 0, squash, color: stoneA, colorTop: stoneB, uvScale: 0.4 });
     };
     for (let i = 0; i < 26; i++) {
       const x = -22 + r() * 54;
@@ -806,6 +811,8 @@ export default class Overlook implements Level {
       if (Math.hypot(x - WILL[0], z - WILL[1]) < 1.7) continue;
       // (nor up through a boulder)
       if (this.boulders.some(([bx, bz, size]) => Math.hypot(x - bx, z - bz) < size * 1.25 + s * 0.6)) continue;
+      // (nor in the path at the head of the stair)
+      if (offWay(TOP_WAY, x, z) < 1) continue;
       for (let j = 0; j < 2; j++) {
         tuft.rotateY(Math.PI / 2);
         tuft.quad([-s, 0, 0], [s, 0, 0], [s, s * 1.3, 0], [-s, s * 1.3, 0], [0, 0, 1, 1], [k, k, k * 0.9]);
@@ -954,18 +961,47 @@ export default class Overlook implements Level {
     const wood = new Builder();
     const lamp = scaleRGB(hex('#ffb060'), 1.3);
     const addLamp = (x: number, y: number, z: number, size: number, color: RGB) => this.lamps.push({ id: this.glows.add(x, y, z, size, [0, 0, 0]), color, order: this.lamps.length + 1 });
-    // (each lamp is a lantern on the head of its post: a cage, a cap, and the light inside)
-    const lantern = (x: number, y: number, z: number) => {
-      wood.reset().translate(x, y - 0.26, z).box(0.34, 0.05, 0.34, [0.34, 0.32, 0.34]);
-      for (const [cx, cz] of [[-0.13, -0.13], [0.13, -0.13], [-0.13, 0.13], [0.13, 0.13]]) wood.reset().translate(x + cx, y - 0.22, z + cz).box(0.035, 0.42, 0.035, [0.3, 0.28, 0.3]);
-      wood.reset().translate(x, y + 0.2, z).rotateY(Math.PI / 4).prism(0.3, 0.04, 0.2, 4, { color: [0.34, 0.32, 0.34], colorTop: [0.5, 0.47, 0.48], capBottom: true });
+    // (each lamp is a lantern on the head of its post: a cage, a cap, and the light inside. `k` is its size: 1 on the road)
+    const lantern = (x: number, y: number, z: number, k = 1) => {
+      wood.reset().translate(x, y - 0.26 * k, z).box(0.34 * k, 0.05 * k, 0.34 * k, [0.34, 0.32, 0.34]);
+      for (const [cx, cz] of [[-0.13, -0.13], [0.13, -0.13], [-0.13, 0.13], [0.13, 0.13]]) wood.reset().translate(x + cx * k, y - 0.22 * k, z + cz * k).box(0.035 * k, 0.42 * k, 0.035 * k, [0.3, 0.28, 0.3]);
+      wood.reset().translate(x, y + 0.2 * k, z).rotateY(Math.PI / 4).prism(0.3 * k, 0.04 * k, 0.2 * k, 4, { color: [0.34, 0.32, 0.34], colorTop: [0.5, 0.47, 0.48], capBottom: true });
     };
-    PATH.slice(2).forEach(([x, z]) => {
-      const y = heightAt(x + 1.6, z);
-      wood.reset().translate(x + 1.6, y, z).box(0.2, 2.86, 0.2, [0.6, 0.55, 0.5]);
-      lantern(x + 1.6, y + 3.1, z);
-      addLamp(x + 1.6, y + 3.1, z, 2.3, lamp);
-    });
+    const post = (x: number, z: number) => {
+      const y = heightAt(x, z);
+      wood.reset().translate(x, y, z).box(0.2, 2.86, 0.2, [0.6, 0.55, 0.5]);
+      lantern(x, y + 3.1, z);
+      addLamp(x, y + 3.1, z, 2.3, lamp);
+    };
+    // The ways about the valley, worn into the land (ways.ts): the road from the foot of the stair to
+    // the pier, and a way along the foot of the cliff to the rope. And at the head of the stair, a few
+    // yards of path toward the lantern.
+    {
+      const ways = new Builder();
+      const ground = (x: number, z: number) => {
+        const g = this.solid.floor(x, z, heightAt(x, z) + 1.5);
+        return g > -1e8 ? g : heightAt(x, z);
+      };
+      layWay(ways, ROAD, { half: 1.15, ground, fire: FIRE, seed: 1, fadeOut: 4 });
+      layWay(ways, ROPE_WAY, { half: 0.62, ground, fire: FIRE, seed: 2, fadeIn: 1.5, fadeOut: 1 });
+      layWay(ways, TOP_WAY, { half: 0.55, ground, fire: FIRE, seed: 3, fadeOut: 3 });
+      const mesh = new Mesh(ways.build(), psxMaterial(shared, { map: this.tex.ground, vertexColors: true, twoSided: true, texFade: [70, 300] }));
+      mesh.frustumCulled = false;
+      this.root.add(mesh);
+    }
+    // The road is lit from the foot of the stair: a lamp where the ways part, and on down it. (They come
+    // on in the order they are made, so the first to light are these, nearest the cliff.)
+    post(-12.9, -34.2);
+    post(-16.6, -45.6);
+    post(PATH[1][0] + 1.6, PATH[1][1]);
+    PATH.slice(2).forEach(([x, z]) => post(x + 1.6, z));
+    // and the way to the rope by two low lanterns on stakes: one half way along it, one at the rope's foot
+    for (const [x, z] of [[-8.4, -25.2], [-3.5, -19.6]] as const) {
+      const y = heightAt(x, z);
+      wood.reset().translate(x, y - 0.15, z).box(0.11, 1.2, 0.11, [0.6, 0.55, 0.5]);
+      lantern(x, y + 1.19, z, 0.62);
+      addLamp(x, y + 1.19, z, 1.25, lamp);
+    }
     // a cabin by the shore with a light left on
     const [hx, hz] = [-5, -183];
     const hy = heightAt(hx, hz) - 0.3;

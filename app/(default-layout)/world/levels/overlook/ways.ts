@@ -1,0 +1,106 @@
+// THE OVERLOOK: THE WAYS ABOUT IT
+// Where feet (and a truck) have gone often enough, the grass has given up and
+// there is beaten earth: a road down the valley from the foot of the stair to
+// the pier, a way along the foot of the cliff to the rope, and a few yards of
+// path at the head of the stair. Each is a ribbon laid on the land, textured
+// as the land is and coloured into it at its edges, so that it is the ground
+// worn, not something put down on it.
+import type { Builder, V3 } from '../../engine/builder';
+import { type RGB, hex, mixRGB, noise2, smooth } from '../../engine/math';
+import { biome, heightAt } from './terrain';
+
+/** A line through some points, rounded off, as points about `step` metres apart. */
+export function rounded(line: [number, number][], step = 1.1): [number, number][] {
+  const out: [number, number][] = [];
+  const at = (i: number) => line[Math.max(0, Math.min(line.length - 1, i))];
+  for (let i = 0; i < line.length - 1; i++) {
+    const [p0, p1, p2, p3] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+    const n = Math.max(1, Math.round(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / step));
+    for (let k = i ? 1 : 0; k <= n; k++) {
+      const t = k / n;
+      // (a spline through the points: it turns at each of them without a corner)
+      const f = (a: number, b: number, c: number, d: number) => 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
+      out.push([f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])]);
+    }
+  }
+  return out;
+}
+
+export interface Way {
+  /** half the width of the worn part, metres (it wanders a little either side of this) */
+  half: number;
+  /** the land as it is drawn, at a spot */
+  ground(x: number, z: number): number;
+  /** where the camp's fire is (the land is coloured by it) */
+  fire: [number, number];
+  /** metres over which it comes out of the grass at its start, and goes back into it at its end */
+  fadeIn?: number;
+  fadeOut?: number;
+  seed?: number;
+}
+
+const DIRT = hex('#7a6753');
+/** the texture's own scale on the land (terrain.ts), and how much brighter than its colour the land is drawn */
+const US = 0.22;
+const LIT = 1.22;
+
+/** Lay a way along a line: bare in the middle, thinning to the colour of the land at its edges. */
+export function layWay(b: Builder, line: [number, number][], o: Way) {
+  const pts = rounded(line);
+  let total = 0;
+  const far = pts.map((p, i) => (i ? (total += Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1])) : 0));
+  const land = (x: number, z: number): RGB => {
+    const r = Math.hypot(x, z);
+    const d = Math.max(0.4, r * 0.04);
+    const sx = (heightAt(x + d, z) - heightAt(x - d, z)) / (2 * d);
+    const sz = (heightAt(x, z + d) - heightAt(x, z - d)) / (2 * d);
+    const c = biome(x, z, heightAt(x, z), 1 - 1 / Math.sqrt(1 + sx * sx + sz * sz), r, o.fire);
+    return [c[0] * LIT, c[1] * LIT, c[2] * LIT];
+  };
+  let prev: { p: V3; c: RGB; uv: [number, number] }[] | null = null;
+  pts.forEach(([x, z], i) => {
+    const [ax, az] = pts[Math.max(0, i - 1)];
+    const [bx, bz] = pts[Math.min(pts.length - 1, i + 1)];
+    const l = Math.hypot(bx - ax, bz - az) || 1;
+    // (to the right of the way it is going)
+    const rx = -(bz - az) / l;
+    const rz = (bx - ax) / l;
+    const s = far[i];
+    const there = smooth(0, o.fadeIn ?? 0.01, s) * (1 - smooth(total - (o.fadeOut ?? 0.01), total, s));
+    const wide = o.half * (0.8 + 0.4 * noise2(s * 0.3, 1.7, 40 + (o.seed ?? 0)));
+    // how worn it is here: never quite the same two paces running
+    const worn = (0.72 + 0.28 * noise2(s * 0.55, 4.1, 50 + (o.seed ?? 0))) * there;
+    const row = [-(wide + 0.8), -wide * 0.6, 0, wide * 0.6, wide + 0.8].map((off, k) => {
+      // (the edges wander independently of each other, so that it has no straight sides)
+      const wob = k === 0 || k === 4 ? 0.3 * (noise2(s * 0.5, k * 3.3, 60 + (o.seed ?? 0)) - 0.5) : 0;
+      const px = x + rx * (off + Math.sign(off) * wob);
+      const pz = z + rz * (off + Math.sign(off) * wob);
+      const grass = land(px, pz);
+      const bare: RGB = [DIRT[0] * LIT * (k === 2 ? 1.06 : 0.96), DIRT[1] * LIT * (k === 2 ? 1.05 : 0.96), DIRT[2] * LIT * (k === 2 ? 1.02 : 0.96)];
+      const c = k === 0 || k === 4 ? grass : mixRGB(grass, bare, worn * (k === 2 ? 0.95 : 0.8));
+      return { p: [px, o.ground(px, pz) + 0.045, pz] as V3, c, uv: [px * US, pz * US] as [number, number] };
+    });
+    if (prev) {
+      for (let k = 0; k < 4; k++) {
+        const [a, b2, c2, d] = [prev[k], prev[k + 1], row[k + 1], row[k]];
+        b.tri(a.p, b2.p, c2.p, a.uv, b2.uv, c2.uv, a.c, b2.c, c2.c);
+        b.tri(a.p, c2.p, d.p, a.uv, c2.uv, d.uv, a.c, c2.c, d.c);
+      }
+    }
+    prev = row;
+  });
+}
+
+/** How far a point is from a line through some points (as it is laid: rounded off). */
+export function offWay(line: [number, number][], x: number, z: number) {
+  let best = Infinity;
+  for (let i = 0; i < line.length - 1; i++) {
+    const [ax, az] = line[i];
+    const [bx, bz] = line[i + 1];
+    const dx = bx - ax;
+    const dz = bz - az;
+    const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+    best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t));
+  }
+  return best;
+}

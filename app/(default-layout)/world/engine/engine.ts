@@ -1194,8 +1194,16 @@ export class Engine {
     // (tipped up to follow a climb, it also drops below what it follows, so that stays in the picture)
     const tip = rad(v.camPitch * cs);
     const back = v.o.chase[0] * v.camBack;
-    const dist = back * Math.cos(tip) + v.o.chase[1] * Math.sin(tip);
-    const height = v.o.chase[1] * Math.cos(tip) - back * Math.sin(tip);
+    let dist = back * Math.cos(tip) + v.o.chase[1] * Math.sin(tip);
+    let height = v.o.chase[1] * Math.cos(tip) - back * Math.sin(tip);
+    // Looking up and down swings the camera over the top of what is driven, or down behind it, the way
+    // looking left and right swings it round: it stays the same way off and goes on looking at the same
+    // place. (It stops just short of straight overhead, and just short of the ground.)
+    const reach = Math.hypot(dist, height);
+    const rest = Math.atan2(height, dist);
+    const lift = clamp(rest - rad(pl.pitch), rad(-4), rad(82));
+    dist = reach * Math.cos(lift);
+    height = reach * Math.sin(lift);
     const x = v.x - Math.sin(yr) * dist;
     const z = v.z + Math.cos(yr) * dist;
     let y = v.camY + height + v.jolt;
@@ -1212,7 +1220,7 @@ export class Engine {
       }
       if (y < g + 0.5) y = g + 0.5;
     }
-    return { x, y, z, yaw, pitch: pl.pitch - 9 + v.camPitch * cs, fov: 62 + v.camFov, roll: v.camRoll * cs };
+    return { x, y, z, yaw, pitch: deg(rest - lift) - 9 + v.camPitch * cs, fov: 62 + v.camFov, roll: v.camRoll * cs };
   }
 
   /* ---- the loop ---- */

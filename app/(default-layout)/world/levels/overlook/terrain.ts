@@ -16,6 +16,14 @@ export const PATH: [number, number][] = [
   [-14, -36], [-21, -58], [-17, -86], [-7, -112], [3, -138], [9, -164], [12, -188], [13, -203],
 ];
 
+/** The road down the valley as it is trodden (ways.ts lays it): from the foot of the stair, between the
+ *  pines, onto the line of the trail, and down that to the pier. */
+export const ROAD: [number, number][] = [[-15.3, -31], [-14.5, -33.8], [-15.3, -38.4], [-18.4, -44.8], [-20.7, -52], ...PATH.slice(1)];
+/** A way along the foot of the cliff, from the foot of the stair to the rope that goes back up. */
+export const ROPE_WAY: [number, number][] = [[-14.2, -32.6], [-11.2, -29.6], [-7.6, -26.2], [-4.4, -22.8], [-2.5, -20.2]];
+/** A few yards of path at the head of the stair, toward the lantern, before it is only the field. */
+export const TOP_WAY: [number, number][] = [[-13.15, -13.1], [-12.75, -11.9], [-12.0, -10.6], [-11.1, -9.3], [-10.3, -8.0], [-9.7, -6.4]];
+
 /** z of the cliff edge for a given x. (The west flank of the spur was carried out
  *  the best part of a metre, to give the camp's fire some ledge to stand on.) */
 export function brinkZ(x: number) {
@@ -87,17 +95,22 @@ function heightWith(x: number, z: number, edge: (x: number) => number) {
   return y;
 }
 
-function distToPath(x: number, z: number) {
+function distTo(line: [number, number][], x: number, z: number) {
   let best = Infinity;
-  for (let i = 0; i < PATH.length - 1; i++) {
-    const [ax, az] = PATH[i];
-    const [bx, bz] = PATH[i + 1];
+  for (let i = 0; i < line.length - 1; i++) {
+    const [ax, az] = line[i];
+    const [bx, bz] = line[i + 1];
     const dx = bx - ax;
     const dz = bz - az;
     const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
     best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t));
   }
   return best;
+}
+
+/** How far a spot is from the nearest of the ways down in the valley: the trail, the road, the way to the rope. */
+function distToPath(x: number, z: number) {
+  return Math.min(distTo(PATH, x, z), distTo(ROAD.slice(0, 6), x, z), distTo(ROPE_WAY, x, z));
 }
 
 /** What the land is made of at a spot, for whoever is walking or driving over it. (The same rules as
@@ -113,6 +126,7 @@ export function groundAt(x: number, z: number, fire: [number, number]): 'sand' |
   const r = Math.hypot(x, z);
   if (Math.hypot(x - fire[0], z - fire[1]) < 2.6) return 'dirt';
   if (r > 20 && r < 260 && distToPath(x, z) < 1.7) return 'dirt';
+  if (distTo(TOP_WAY, x, z) < 0.8) return 'dirt';
   return 'grass';
 }
 
@@ -336,5 +350,9 @@ export function plantPines(): Tree[] {
     const z = -Math.cos(az) * d;
     tryAdd(x, z, 13 + r() * 9, SEA + 6);
   }
-  return out;
+  // No pine stands in the road, or in the way to the rope. (They were all planted first and these taken
+  // out afterwards, so that every other tree is the one it was. None of them is one of the first few,
+  // placed by hand, which the camp's view is framed by.)
+  const byHand = framing.filter((f) => f[2]).length;
+  return out.filter((t, i) => i < byHand || Math.min(distTo(ROAD, t.x, t.z), distTo(ROPE_WAY, t.x, t.z)) > 2.4);
 }

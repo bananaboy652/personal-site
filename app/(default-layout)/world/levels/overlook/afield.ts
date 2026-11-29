@@ -14,7 +14,7 @@ import { psxMaterial } from '../../engine/shaders';
 import type { Solid } from '../../engine/solid';
 import type { Textures } from '../../engine/textures';
 import { CABIN, TRACK_TOP, TRACK_VALLEY, TRESTLE, cabinPoint } from './explore';
-import { PATH, SEA, groundAt, heightAt } from './terrain';
+import { PATH, ROAD, ROPE_WAY, SEA, TOP_WAY, groundAt, heightAt } from './terrain';
 
 export interface AfieldCtx {
   engine: Engine;
@@ -161,7 +161,7 @@ export class Afield {
         const z = o.z + Math.sin(a) * d;
         const y = this.ground(x, z, o.under);
         if (y < SEA + 0.25) continue;
-        if (off(PATH, x, z) < 1.9 || off(TRACK_TOP, x, z) < 2.4 || off(TRACK_VALLEY, x, z) < 2.4 || off(RAMP, x, z) < TRESTLE.width / 2 + 0.7) continue;
+        if (off(PATH, x, z) < 1.9 || off(ROAD, x, z) < 1.9 || off(ROPE_WAY, x, z) < 1.3 || off(TOP_WAY, x, z) < 1.1 || off(TRACK_TOP, x, z) < 2.4 || off(TRACK_VALLEY, x, z) < 2.4 || off(RAMP, x, z) < TRESTLE.width / 2 + 0.7) continue;
         if (Math.hypot(x - c.fire[0], z - c.fire[1]) < 3.2 || c.clear.some(([cx, cz, cr]) => Math.hypot(x - cx, z - cz) < cr)) continue;
         // (not through the cabin's floor; and nothing grows or lies about inside the tower, or in its doorway)
         if (Math.hypot(x - CABIN.x, z - CABIN.z) < 5.4) continue;
@@ -207,6 +207,8 @@ export class Afield {
       const seed = Math.floor(r() * 1e6);
       const turn = r() * TAU;
       if (!p) continue;
+      // (a boulder is a good deal wider than the spot it was thrown at: none overhangs a road or a path)
+      if (Math.min(off(ROAD, p[0], p[2]), off(ROPE_WAY, p[0], p[2])) < size * 1.25 + 1.2) continue;
       boulder.reset().translate(p[0], p[1] - size * 0.36, p[2]).rotateY(turn);
       boulder.blob(size, { seed, jitter: 0.28, detail: 1, squash: [1, 0.66, 1], color: stoneA, colorTop: stoneB, uvScale: 0.42 });
       rocks.push([p[0], p[2], size]);
