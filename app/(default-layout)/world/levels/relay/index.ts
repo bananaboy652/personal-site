@@ -64,6 +64,7 @@ import { store } from '../../engine/store';
 import { Timeline, easeOut } from '../../engine/timeline';
 import { type Below, buildBelow } from './below';
 import { Cat } from './cat';
+import { Low } from './low';
 import { Night } from './night';
 import {
   CLOUD, CRAG, FENCE, GATEWAY, HUT, ISLANDS, type Island, LAYBY, Land, MAST, MAST_H, PATH, ROAD, ROAD_HALF, TOWER, TOWER_BASE, YARD,
@@ -546,6 +547,10 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   private kettle = -1;
   private logPage = 0;
   private below: Below | null = null;
+  /** everything under the cloud past the lay-by (low.ts) */
+  private low!: Low;
+  private farMat: ShaderMaterial | null = null;
+  private terrain: Mesh | null = null;
   private nextSong = 6;
   private nextTick = 0;
   private buzz = 0;
@@ -576,6 +581,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     terrain.frustumCulled = false;
     this.root.add(terrain);
     this.solid.add(terrain);
+    this.terrain = terrain;
 
     this.buildCloud();
     this.buildFar();
@@ -628,7 +634,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       eye: 1.7,
       spawn: { pos: [0, 0.05, 0], yaw: 0 },
       vehicles: [this.buggy, this.plane],
-      surface: (x, z, y) => groundKind(x, z, y),
+      surface: (x, z, y) => this.low.kind(x, z, y) ?? groundKind(x, z, y),
       tick: (dt, pl, v) => this.walkTick(dt, pl, v),
     };
   }
@@ -1123,6 +1129,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     for (const o of ISLANDS) hill(o);
     hill(CRAG);
     const mat = psxMaterial(shared, { map: this.tex.ground, vertexColors: true, texFade: [150, 700], fogScale: 0.8 });
+    this.farMat = mat;
     const hills = this.mesh(b, mat);
     if (hills) this.solid.add(hills, { wall: false });
 
@@ -1553,6 +1560,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     });
     this.detail.update(e.camera.position);
     this.below?.update(dt, time, this.glows, under);
+    this.low.update(dt, time, under);
     // (The sky turns far faster than a real one, which is right for a picture and wrong for lying under:
     // it slows almost to a stop, so that the only things seen to move up there are the things that do.)
     this.sky.update(dt * lerp(1, 0.025, nk));
@@ -1978,6 +1986,12 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
         this.root.add(g);
         return g;
       },
+    });
+
+    // the low country: the plain under the cloud, which goes on, and what stands on it (low.ts)
+    this.low = new Low({
+      engine: e, root: this.root, rt: this.rt, tex: this.tex, solid: this.solid, land: this.land, things: this.interactables, lamps: this.lowLamps,
+      mount: (l, y) => this.mount(l, y), home: [0, 0.05, 0, 0], arrived: () => this.ripple(0.8, true), hills: this.farMat ?? undefined, terrain: this.terrain ?? undefined,
     });
 
     // a relay of the chain, for anybody who gets that far: its mast in the round, a cabinet, a lamp over the door
@@ -2548,6 +2562,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     }
     this.hadLamp = !!v;
     this.below?.walk(dt, pl, v);
+    this.low.walk(dt, pl, v);
   }
 
   explore(on: boolean) {
@@ -2574,6 +2589,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.sync = 0;
     if (this.mood !== 'bluehour' && !this.timeline) this.rest();
     this.detail.reset();
+    this.low.reset();
     this.under = 0;
     this.nightK = this.nightWas = 0;
     this.night.set(0, this.now.stars);
@@ -2589,6 +2605,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   hud(hud: Hud) {
     // (the frame's loud type, see Hud.shout: there at once and gone at once)
     if (this.shoutT > 0 && this.engine.exploring && !this.engine.inScope) hud.shout('CLIMB THE TOWER');
+    this.low.hud(hud);
     // (the radio's own sign is for people near it, not for somebody in the hut a hundred metres off)
     const cam = this.engine.camera.position;
     if (!this.inside && this.under < 0.2 && Math.hypot(cam.x - this.radio.pos.x, cam.z - this.radio.pos.z) < 40) this.radio.hud(hud);
@@ -2602,6 +2619,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
 
   dispose() {
     super.dispose();
+    this.low.dispose();
     this.radio.dispose();
     this.night.dispose();
   }
