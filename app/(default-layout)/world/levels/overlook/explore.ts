@@ -64,7 +64,7 @@ export function cabinPoint(lx: number, ly: number, lz: number) {
 }
 /** The candle end on the sill of the cabin's south window, in the cabin's own frame: where it stands,
  *  and the middle of its flame, which is where the valley hangs the glow that the camp sees. */
-const CANDLE = { x: (CABIN.win.x[0] + CABIN.win.x[1]) / 2 + 0.3, z: CABIN.d / 2 - CABIN.wall + 0.09, flame: 0.14 };
+const CANDLE = { x: (CABIN.win.x[0] + CABIN.win.x[1]) / 2 + 0.3, z: CABIN.d / 2 - CABIN.wall + 0.09, flame: 0.17 };
 export const candleAt = () => cabinPoint(CANDLE.x, CABIN.win.y[0] + CANDLE.flame, CANDLE.z);
 /** The daylight in the cabin (Explore.relight). How bright the sun or the moon lies on what it reaches
  *  through the north window (the moon as bright as the sun: a patch of moonlight is the thing to see), and
@@ -874,7 +874,7 @@ export class Explore {
     // (Whoever lies in it has their head on the pillow at its west end and their feet toward the door. They
     // lie on the room's side of it: flat on their back the lens is wide, and with their head any nearer the
     // wall the edge of the picture would cut into it.)
-    this.bunk.at.copy(cab(-1.75, floor + 0.57, 1.72));
+    this.bunk.at.copy(cab(-1.75, floor + 0.57, 1.68));
     this.bunk.yaw = (Math.atan2(Math.cos(yaw), Math.sin(yaw)) * 180) / Math.PI;
     // a table and a stool
     at(inside).translate(1.15, floor + 0.72, -1.7).box(1.6, 0.07, 0.85, plankB, WOOD_B, 1.2);
@@ -901,10 +901,10 @@ export class Explore {
     // own here, cut small, for the candle's light to lie on.)
     sheet(at(inside), [win.x[0] + 0.005, win.y[0] + 0.004, d / 2 - 0.005], [win.x[1] - win.x[0] - 0.01, 0, 0], [0, 0, -(T - 0.01)], 0.14, 1.2, () => [0.5, 0.46, 0.44]);
     at(inside).translate(CANDLE.x, win.y[0] + 0.004, CANDLE.z).prism(0.06, 0.07, 0.014, 6, { color: iron0, colorTop: [0.5, 0.5, 0.56], capTop: true });
-    at(inside).translate(CANDLE.x, win.y[0] + 0.018, CANDLE.z).prism(0.027, 0.022, 0.066, 5, { color: [1.3, 1.2, 0.95], colorTop: [1.9, 1.7, 1.2], capTop: true });
-    at(inside).translate(CANDLE.x, win.y[0] + 0.084, CANDLE.z).box(0.006, 0.012, 0.006, [0.1, 0.08, 0.06]);
-    const wick = cab(CANDLE.x, win.y[0] + 0.09, CANDLE.z);
-    this.candleFlame = this.c.flames.add(wick.x, wick.y, wick.z, 0.055, 2 * (CANDLE.flame - 0.09), 0);
+    at(inside).translate(CANDLE.x, win.y[0] + 0.018, CANDLE.z).prism(0.027, 0.022, 0.09, 5, { color: [1.3, 1.2, 0.95], colorTop: [1.9, 1.7, 1.2], capTop: true });
+    at(inside).translate(CANDLE.x, win.y[0] + 0.108, CANDLE.z).box(0.006, 0.014, 0.006, [0.1, 0.08, 0.06]);
+    const wick = cab(CANDLE.x, win.y[0] + 0.12, CANDLE.z);
+    this.candleFlame = this.c.flames.add(wick.x, wick.y, wick.z, 0.055, 2 * (CANDLE.flame - 0.12), 0);
     // The light worked into the room: the stove's, from its doorway; the lantern's; the fire's on the
     // inside of its own box; and the candle's, on the sill and the wall beside it.
     const mouth = cab(sx, under + lip + mh / 2, front + 0.16);
