@@ -444,7 +444,6 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
    *  as something to drive, and all that lies beyond the frame. */
   private buildWalk() {
     const e = this.engine;
-    this.field.visible = false;
     this.root.add(this.field);
     this.placeTruck();
     this.drive = new Drive(e, this.root, this.carrier, this.truck, this.local.snow, this.ground, () => this.honk(), this.puffs);
@@ -1323,8 +1322,10 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     const walking = e.exploring;
     const atWheel = walking && this.drive.vehicle.occupied;
     // what lies beyond the frame is only drawn for somebody out in it (or flying about to look)
-    const beyond = walking || e.free.on;
-    if (beyond) this.ground.ensure();
+    // What lies beyond the lay-by is in the page's view as it is for somebody out in it: nothing is put
+    // into the picture as they step in. (It is made here the first time round, before a frame is drawn.)
+    const beyond = true;
+    this.ground.ensure();
     this.field.visible = beyond;
     this.deck.visible = !beyond;
 
