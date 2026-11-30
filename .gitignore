@@ -31,6 +31,9 @@ yarn-error.log*
 # vercel
 .vercel
 
+# notes left from inside the world while developing (app/api/world-notes)
+/.world-notes/
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts
