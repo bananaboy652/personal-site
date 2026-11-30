@@ -554,8 +554,9 @@ export class People {
 
   /** A world's tower has answered somebody: the level calls this at the moment it does. That by itself
    *  changes nothing about Will. He is a person, and stays one, unless the towers of all three places
-   *  are got to answer on the one visit, each by somebody who has stepped into its world and is out in
-   *  it (not from the page's own view): only somebody who has played the whole thing through finds out.
+   *  are got to answer in one stretch of play: each by somebody who is out in its world (not from the
+   *  page's own view), and without stepping back out to the page in between (see steppedOut): only
+   *  somebody who has played the whole thing through, in one go, finds out.
    *  When the last of the three answers he turns into his sona where he sits, as its light comes round,
    *  and is his sona in every world after that until the page is next loaded. Nothing of this is saved.
    *  (With the world's motion off he simply is.) */
@@ -568,6 +569,15 @@ export class People {
     const look = this.willsLook;
     if (this.engine.settings.motion) this.will?.turnInto(look, 1.15);
     else this.will?.dress(look);
+  }
+
+  /** The visitor has stepped back out of the world to the page (Escape, or the Back button). What the
+   *  towers have answered counts only within the one stretch of play: all three have to be got to answer
+   *  without stepping out between them, going from world to world by the gates, the stones or the train.
+   *  Stepping out throws away whatever had been counted. (Once he has turned, he stays turned until the
+   *  page is next loaded.) */
+  steppedOut() {
+    if (!this.answered) this.towers.clear();
   }
 
   /** Dress a character in another of their looks (the debug menu). Will's lasts for the visit, or until

@@ -1108,6 +1108,8 @@ export class Engine {
     this.audio.setInside(false);
     this.setFade(1);
     void this.fadeTo(0, 0.6);
+    // (what the towers had answered in this stretch of play is not carried into the next: people.ts)
+    this.people.steppedOut();
     this.onExplore?.(false);
   }
 
