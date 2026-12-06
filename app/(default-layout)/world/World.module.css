@@ -1,4 +1,4 @@
-/* The world sits behind the whole page, inside the site's bezel. The canvas is
+/* The world sits behind the whole page and runs to the edges of the window. The canvas is
    drawn small and scaled up with hard pixels; the engine sets its exact size. */
 .host{
     position: fixed;
@@ -55,7 +55,7 @@
 /* ── Scene select ────────────────────────────────────────────────────────
    A debug menu for trying the scene's options (add ?debug to the address, or
    press the ` key). It docks in the top-right corner the way the nav docks in
-   the top-left: same gap, same radius, so it too is concentric with the bezel. */
+   the top-left: same gap, same radius, so it lines up with the nav bar. */
 .panel{
     composes: glassFramePill from global;
     position: fixed;

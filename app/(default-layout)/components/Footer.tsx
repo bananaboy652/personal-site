@@ -14,12 +14,6 @@ export default function Footer(){
 
     return(
         <>
-        {/* The bottom bar of the site's frame. It stays docked to the bottom of the
-            window while you scroll, and at the end of the page it rides up on top of
-            the footer, so the frame simply grows downwards into it. */}
-        <div className={`${styles.dock} frameDock`} aria-hidden="true">
-            <div className={styles.dockBar} />
-        </div>
         <footer className={styles.slab}>
         <div className={styles.main}>
             <div className={styles.UpperContent}>

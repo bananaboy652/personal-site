@@ -1,5 +1,5 @@
-/* The bar docks in the top-left corner of the bezel. It sits --site-gap in
-   from the bezel on both sides, and the bezel's corner radius is the bar's
+/* The bar docks in the top-left corner of the window. It sits --site-gap in
+   from the window's edge on both sides (there used to be a bezel there, and its corner radius was the bar's
    radius plus that gap, so the two curves share a centre. */
 .main{
     position: fixed;

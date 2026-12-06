@@ -1,32 +1,7 @@
-/* ── The frame's bottom bar ────────────────────────────────────────────────
-   A zero-height sticky anchor placed directly above the footer. Its bar hangs
-   upwards from it. While the footer is off screen the anchor sticks to the
-   bottom of the window, so the bar is the frame's bottom edge; at the end of
-   the page the anchor returns to its place on top of the footer and the two
-   read as one piece of resin.                                               */
-.dock{
-    position: sticky;
-    bottom: 0;
-    height: 0;
-    margin-top: 4.5rem;
-    z-index: 910;
-    pointer-events: none;
-}
-
-.dockBar{
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: calc(var(--site-radius) + var(--site-frame));
-    background-image: var(--site-dock);
-    background-size: 100% 100%;
-    background-repeat: no-repeat;
-}
-
-/* ── The footer: the frame, grown tall ─────────────────────────────────── */
+/* ── The footer: a slab of the same resin, at the foot of the page ────── */
 .slab{
     position: relative;
+    margin-top: 4.5rem;
     z-index: 910;
     padding: 1.4rem calc(var(--site-frame) + 2rem) 1.6rem;
     background-color: var(--resin);

@@ -42,7 +42,7 @@
      side of that stage; it is nothing on a laptop, a tablet or any 16:9
      display (see the rule below this block). */
   --stage-inset: 0px;
-  --edge-y: calc(var(--site-frame) + var(--site-gap));   /* in from the top or bottom of the bezel */
+  --edge-y: calc(var(--site-frame) + var(--site-gap));   /* in from the top or bottom of the window (--site-frame is nothing now: there is no bezel) */
   --edge: calc(var(--edge-y) + var(--stage-inset));      /* where panels start, in from the left (or right) */
   --indent: 1.8rem;                                    /* text set straight on the scene */
   --title-top: 7.4rem;                                 /* where a page's name hangs: just under the nav's captions */
@@ -81,7 +81,7 @@
 }
 
 /* The stage. A 16:9 display with the browser's own bars round the page comes to
-   about 2:1, and there the page must stay docked in the corner of the bezel. So
+   about 2:1, and there the page must stay docked in the corner of the window. So
    it only starts to move in once the window is 2.2 times as wide as it is tall,
    and by 2.3 it is exactly on the stage: a 21:9 monitor and anything wider.
    (Not on a landscape phone, which can be that shape but has no room to give.) */
@@ -257,23 +257,6 @@ body {
   text-transform: uppercase;
 }
 
-/* The bezel around the whole site. Fixed to the window; the page scrolls
-   inside it. With a footer on the page the bottom bar is supplied by the
-   footer's dock instead, so the footer can grow out of it. */
-.siteFrame {
-  position: fixed;
-  inset: 0;
-  z-index: 900;
-  pointer-events: none;
-  background-image: var(--site-ring);
-  background-size: 100% 100%;
-  background-repeat: no-repeat;
-}
-
-body:has(.frameDock) .siteFrame {
-  background-image: var(--site-open);
-}
-
 /* While the live world is on its way or running, the still image is held
    back and the page starts from black: the world dissolves in by itself. The
    still is for browsers that cannot draw the world (data-world="still") and
@@ -285,8 +268,8 @@ html[data-world="live"] body {
 }
 
 /* ── The page's entrance ─────────────────────────────────────────────────
-   On a first arrival the world comes up alone for a moment; then the bezel,
-   the nav and the panels step into place one after another. Moving between
+   On a first arrival the world comes up alone for a moment; then the nav and
+   the panels step into place one after another. Moving between
    pages afterwards, the new page's panels simply rise, quickly. */
 @keyframes enter-rise {
   from { opacity: 0; transform: translateY(16px); }
@@ -302,22 +285,17 @@ html[data-world="live"] body {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  /* the bezel, including the bottom bar that the footer supplies */
-  html[data-enter="first"] .siteFrame,
-  html[data-enter="first"] .frameDock {
-    animation: enter-fade 1.3s 0.25s both;
-  }
   html[data-enter="first"] nav {
     animation: enter-drop 0.75s 1s cubic-bezier(0.2, 0.7, 0.2, 1) both;
   }
-  html[data-enter] main > :not(#hero):not(footer):not(.frameDock),
+  html[data-enter] main > :not(#hero):not(footer),
   html[data-enter] main > #hero > * {
     --enter-base: 0.02s;
     --enter-step: 0.07s;
     animation: enter-rise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
     animation-delay: calc(var(--enter-base) + var(--enter-i, 0) * var(--enter-step));
   }
-  html[data-enter="first"] main > :not(#hero):not(footer):not(.frameDock),
+  html[data-enter="first"] main > :not(#hero):not(footer),
   html[data-enter="first"] main > #hero > * {
     --enter-base: 1.35s;
     --enter-step: 0.22s;

@@ -32,7 +32,6 @@ export default function RootLayout({
         <SpeedInsights/>
         <Navbar />
         {children}
-        <div className="siteFrame" aria-hidden="true" />
       </body>
     </html>
   );

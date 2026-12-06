@@ -154,9 +154,12 @@ ${inner(0, 'stroke="#000" stroke-opacity=".55" stroke-width="1"')}
 ${inner(0.9, 'stroke="url(#rim)" stroke-width="1"')}`);
 }
 
-/* ---- the bezel around the whole site -----------------------------------
- * kind: 'ring' (closed), 'open' (no bottom bar: the footer dock supplies it),
- * 'dock' (bottom bar with the window's rounded bottom corners), 'slab' (footer). */
+/* ---- the footer's slab ---------------------------------------------------
+ * (The site used to have a bezel of this resin round the whole window, with a
+ * bottom bar the footer grew out of: kinds 'ring', 'open' and 'dock' drew it.
+ * It is gone: the world runs to the edge of the window. What is left is the
+ * slab the footer is made of, 'slab': a block of resin with a raised edge
+ * along its top and down its sides.) */
 export function bezel({ t, r, kind, height = 7, top = 0.42, blur, gain = 0.95 }, look = LOOK) {
   const crown = t * top;
   blur ??= n((t - crown) / 4.6);
@@ -178,7 +181,7 @@ export function bezel({ t, r, kind, height = 7, top = 0.42, blur, gain = 0.95 },
     },
     slab: {
       mat: [`x="0" y="0" width="100%" height="100%"`, null],
-      lit: [`x="${pad}" y="-200" style="width:${calc(pad)};height:calc(100% + ${n(200 - pad)}px)"`, null],
+      lit: [`x="${pad}" y="${pad}" style="width:${calc(pad)};height:calc(100% + 200px)"`, null],
     },
   }[kind];
   // Mask regions are in absolute units: percentages would follow the element's
@@ -207,9 +210,11 @@ const stoneTile = (look, lift = 0) => {
 };
 
 /* ---- the set ----------------------------------------------------------- */
-// The nav sits in the top-left corner, `gap` in from the bezel. For its end to
-// be concentric with the bezel's corner: bezel radius = nav radius + gap.
-export const SITE = { t: 12, gap: 12, r: 29 + 12 };
+// The nav sits in the top-left corner of the window, `gap` in from its edges.
+// (There is no bezel round the site any more: its thickness is nothing. The
+// footer's slab keeps the old bezel's thickness for the width of its own edge.)
+export const SITE = { t: 0, gap: 12, r: 29 };
+const SLAB = { t: 12, r: 29 + 12 };
 // Corner radii and thicknesses here must match the classes in globals.css.
 export const materials = (look = LOOK) => ({
   // glass in a frame, by size
@@ -220,11 +225,8 @@ export const materials = (look = LOOK) => ({
   'frame-chip': frame({ t: 7, r: 14, height: 5.5 }, look),
   // the ring round the world's controls (Play, full screen, sound): 44px tall, a capsule or a circle
   'frame-control': frame({ t: 7, r: 22, height: 5.5 }, look),
-  // the bezel around the site
-  'site-ring': bezel({ ...SITE, kind: 'ring' }, look),
-  'site-open': bezel({ ...SITE, kind: 'open' }, look),
-  'site-dock': bezel({ ...SITE, kind: 'dock' }, look),
-  'site-slab': bezel({ ...SITE, kind: 'slab' }, look),
+  // the footer's slab
+  'site-slab': bezel({ ...SLAB, kind: 'slab' }, look),
   // solid pieces
   // (small pieces sit deep inside a frame, where a concentric corner is nearly square)
   'relief-key': relief({ height: 6, blur: 1.9, radius: 2, pad: 4 }, look),
