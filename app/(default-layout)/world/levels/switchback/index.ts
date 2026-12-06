@@ -163,6 +163,8 @@ const MACHINE = polar(44.9, 16.2);
 /** (Back toward the rim of the lay-by: where it first stood, three paces nearer the bend, the truck drove
  *  straight through it on its way in.) */
 const SHELTER = polar(57, 20.3);
+/** the bearing of the board of arrows on the rim: the shelter's roof begins at about 52.4 and the machine ends at about 46.6 */
+const CHEVRON_AZ = 49.5;
 const CRATE = polar(37.5, 4.7);
 const FOX_HOME = polar(29.0, 7.4);
 const FOX_WAY: [number, number][] = [FOX_HOME, [6, -7.4], [11, -8], [16.5, -4], [23.8, 3.9]];
@@ -1197,13 +1199,16 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     snow.reset().translate(cx - 0.9, cy - 0.1, cz - 0.3).blob(0.42, { seed: 61, jitter: 0.12, detail: 0, squash: [1.2, 0.5, 1], color: [0.95, 1, 1.1], colorTop: [1.08, 1.12, 1.22], uvScale: 1.2 });
     this.radio = new Radio(this.engine, this.root, this.glows, { x: cx, y: cy + 0.46, z: cz, yaw: Math.atan2(-cx, -cz) + 0.25, scale: 1.1 });
 
-    // a board of arrows on the far rim, for anyone coming round the bend too fast
+    // a board of arrows on the far rim, for anyone coming round the bend too fast. It stands free on
+    // the open stretch of rail between the machine and the shelter: clear of the shelter's wall (it
+    // used to run through it, and its black end showed inside), and clear of the machine as the bend sees it
     const chev = new Builder();
-    const [ax, az] = polar(53, 21.2);
+    const [ax, az] = polar(CHEVRON_AZ, 21.2);
     const ay = ground(ax, az) - 0.1;
     const aYaw = Math.atan2(-ax, -az);
     for (const s of [-0.5, 0.5]) body.reset().translate(ax, ay, az).rotateY(aYaw).translate(s, 0, -0.04).box(0.07, 1.5, 0.07, post);
-    chev.translate(ax, ay + 0.85, az).rotateY(aYaw).quad([-0.75, 0, 0], [0.75, 0, 0], [0.75, 0.62, 0], [-0.75, 0.62, 0], [0, 0, 2, 1]);
+    // (its picture is the whole board, edge to edge, and does not repeat: asked for twice over, the far half came out black)
+    chev.translate(ax, ay + 0.85, az).rotateY(aYaw).quad([-0.75, 0, 0], [0.75, 0, 0], [0.75, 0.62, 0], [-0.75, 0.62, 0], [0, 0, 1, 1]);
     this.add(chev, psxMaterial(shared, { map: this.local.chevron, twoSided: true }));
 
     // the posts, the machine, the shelter, the poles and the crate are all things to walk into
