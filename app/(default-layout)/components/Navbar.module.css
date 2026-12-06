@@ -1,6 +1,6 @@
 /* The bar docks in the top-left corner of the window. It sits --site-gap in
-   from the window's edge on both sides (there used to be a bezel there, and its corner radius was the bar's
-   radius plus that gap, so the two curves share a centre. */
+   from the window's edge on both sides (there used to be a bezel there, whose corner radius was the bar's
+   radius plus that gap, so that the two curves shared a centre). */
 .main{
     position: fixed;
     top: var(--edge-y);
