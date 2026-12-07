@@ -7,6 +7,10 @@
 // preview they go to a private Vercel Blob store ("world-notes", connected to
 // the preview and development environments only).
 //
+// Each one kept is passed on to whoever is to act on it, once the site knows
+// where to (HOPLITE_NOTES_WEBHOOK): Hoplite's "World notes" automation starts
+// an agent on it (see AGENTS.md), which reads the picture from the store.
+//
 // Reading them back is for whoever is fixing what they are about:
 //   GET /api/world-notes?list            the ids of the notes that are kept, oldest first
 //   GET /api/world-notes?id=ID           one note, as JSON
@@ -80,6 +84,39 @@ const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const gone = () => new Response(null, { status: 404 });
 const no = (status: number, why: string) => Response.json({ ok: false, why }, { status });
 
+/** Hoplite's "World notes" automation: everything posted to it starts an agent of its own. */
+const HOPLITE = 'https://api.hoplite.sh/api/automations/webhooks';
+
+/** Passes a note that has been kept on to Hoplite, if the site knows where to. Says why not, if it could not. */
+async function passOn(id: string, note: Record<string, unknown>, shot: boolean): Promise<string | null> {
+  // the automation's webhook token, or the address with the token in it: whichever its page gave
+  const hook = process.env.HOPLITE_NOTES_WEBHOOK;
+  if (!hook) return null;
+  const [url, auth] = hook.startsWith('https://') ? [hook, {}] : [HOPLITE, { authorization: `Bearer ${hook}` }];
+  const { at, text, where, page, build, agent, gpu, screen } = note;
+  try {
+    const r = await fetch(url, {
+      method: 'POST',
+      // (the same note sent again, by a browser that never heard it was taken, is not acted on twice)
+      headers: { ...auth, 'content-type': 'application/json', 'x-hoplite-event-id': `world-note-${id}` },
+      // what it says and where it was left, and which branch and build of the site that was
+      body: JSON.stringify({
+        event: 'world.note',
+        ...{ id, at, text, where, page, build, agent, gpu, screen, shot },
+        env: process.env.VERCEL_ENV ?? process.env.NODE_ENV,
+        branch: process.env.VERCEL_GIT_COMMIT_REF ?? null,
+        commit: process.env.VERCEL_GIT_COMMIT_SHA ?? null,
+        deployment: process.env.VERCEL_URL ?? null,
+      }),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(5000),
+    });
+    return r.ok ? null : `Hoplite answered ${r.status}`;
+  } catch (e) {
+    return `Hoplite could not be reached (${e instanceof Error ? e.name : 'no answer'})`;
+  }
+}
+
 export async function GET(request: Request) {
   if (!taken()) return gone();
   const s = shelf();
@@ -125,6 +162,13 @@ export async function POST(request: Request) {
     shot = new Uint8Array(await file.arrayBuffer());
     if (!PNG.every((b, i) => shot?.[i] === b)) return no(400, 'picture is not a PNG');
   }
-  await s.put(note.id, JSON.stringify({ ...note, text: note.text.slice(0, 4000), got: new Date().toISOString() }, null, 1), shot);
+  const kept = { ...note, text: note.text.slice(0, 4000), got: new Date().toISOString() };
+  await s.put(note.id, JSON.stringify(kept, null, 1), shot);
+  // (one that is kept but not passed on is not taken: the browser holds on to it and sends it again, and it is passed on then)
+  const not = await passOn(note.id, kept, shot !== null);
+  if (not) {
+    console.error(`world-notes: ${note.id} was kept but not passed on: ${not}`);
+    return no(502, `kept, but not passed on: ${not}`);
+  }
   return Response.json({ ok: true, id: note.id });
 }
