@@ -479,7 +479,8 @@ export class Notes {
           if (note.n === just) hud.toast(`Note ${note.n} sent`, 1.8);
           continue;
         }
-        kept(status);
+        // (502: the site kept it but could not pass it on. It waits here like one that could not be sent, and goes again.)
+        kept(status === 502 ? 0 : status);
         break;
       }
     } finally {

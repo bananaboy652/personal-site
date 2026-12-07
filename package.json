@@ -10,7 +10,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "materials": "node scripts/build-materials.mjs"
+    "materials": "node scripts/build-materials.mjs",
+    "notes": "node scripts/world-notes.mjs"
   },
   "dependencies": {
     "@radix-ui/react-hover-card": "^1.0.7",
