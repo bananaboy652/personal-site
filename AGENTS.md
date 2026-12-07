@@ -5,7 +5,7 @@ Will's personal site (Next.js 14 on Vercel) and the three worlds in it. [README.
 ## Branches
 
 - `master` is the live site. Nothing is pushed to it without Will saying so.
-- `redesign/resin-frame` is where the work is (December 2026). Its preview deployment is what Will plays and leaves notes on; every other pushed branch gets a preview of its own. Hoplite does not let a thread push to it: a thread pushes a branch of its own and opens a pull request into it, for Will to merge.
+- `redesign/resin-frame` is where the work is (December 2026). Its preview deployment is what Will plays and leaves notes on; every other pushed branch gets a preview of its own. Hoplite does not let a thread push to it: a thread pushes a branch of its own and opens a pull request into it, which is merged once its preview has built (Will need not see it first: it is not the live site).
 - Commit messages and comments say what changed, or what a thing is, in the world and in plain words ("The bend's arrow board is whole, and out of the shelter"). Write like the file you are in.
 
 ## Notes from inside the world
