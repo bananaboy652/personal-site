@@ -22,6 +22,7 @@ import { clearLights } from './atmos';
 import { AudioEngine, type AudioSpec } from './audio';
 import { type Deck, Ground } from './deck';
 import { Hud, isHidden } from './hud';
+import { Knife } from './knife';
 import { clamp, lerp, rad, smooth } from './math';
 import type { Mirror } from './mirror';
 import { People } from './people';
@@ -322,6 +323,8 @@ export class Engine {
   private steps = new Steps();
   /** what a long drop looks and sounds like (fall.ts) */
   readonly fall = new Fall();
+  /** what somebody who has hopped their way up to the most that hopping gives has in their hand (knife.ts) */
+  readonly knife = new Knife(this.shared, this.audio);
   /** what their keys or thumbs are asking for */
   readonly controls: Controls = { f: 0, r: 0, run: false, jump: false, up: 0 };
   /** walking-about state: `t` runs 0..1 as the camera goes from the framed view to the eye */
@@ -459,6 +462,7 @@ export class Engine {
     this.level = null;
     this.audio.dispose();
     this.hud.dispose();
+    this.knife.dispose();
     this.target.dispose();
     this.renderer.dispose();
   }
@@ -1499,6 +1503,8 @@ export class Engine {
     if (this.explore.on && w && !this.explore.vehicle) this.steps.update(real, this.player, w, this.audio, this.riding?.surface, this.controls.jump);
     this.fall.update(real, this.player, this.explore.on && !this.explore.vehicle && this.lying.t <= 0 && !this.carry, this.audio);
     this.updateCamera(dt, real);
+    const ex = this.explore;
+    this.knife.update(real, this.player, ex.on && !ex.vehicle && !this.carry && this.lying.t <= 0 && !this.player.flying && this.scope.t <= 0 && !this.free.on, this.camera);
     // scrolling the page changes the scene (the level decides how), not the view
     const sc = this.scroll;
     sc.page += (sc.pageTarget - sc.page) * (this.settings.motion ? 1 - Math.exp(-real * 3.5) : 1);
@@ -1538,6 +1544,7 @@ export class Engine {
     this.stats.calls = r.info.render.calls;
     this.stats.tris = r.info.render.triangles;
     r.autoClear = false;
+    this.knife.draw(r);
     r.render(this.hud.scene, this.hud.camera);
     r.autoClear = true;
     r.setRenderTarget(null);

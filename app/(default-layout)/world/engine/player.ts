@@ -65,7 +65,10 @@ const COYOTE = 0.11;
  *  a run). Feet left on the ground keep what was built for a moment and then lose it. */
 const HOP_WINDOW = 0.1;
 const HOP_GAIN = 1.55;
-const HOP_MAX = 28;
+const HOP_MAX = 54.25;
+/** The most hopping gives, a run and all it can add: 63.75 m/s, nearly seven times a run. (Whoever
+ *  gets there and keeps it up is given something to do with their hands: knife.ts.) */
+export const HOP_TOP = RUN + HOP_MAX;
 const KEEP = 0.22;
 const SHED = 45;
 /** the length of a stride, walking and running */
@@ -119,6 +122,11 @@ export class Player {
   place(x: number, y: number, z: number, yaw: number) {
     Object.assign(this, { x, y, z, yaw, vx: 0, vy: 0, vz: 0, pitch: 0, onGround: false, swimming: false });
     this.home = { x, y, z, yaw };
+  }
+
+  /** Off the ground, or only just down on it and about to be off again: hopping (or falling). */
+  get hopping() {
+    return !this.flying && !this.swimming && (!this.onGround || this.stood <= HOP_WINDOW);
   }
 
   /** Turn by a mouse movement, in degrees. */
@@ -275,8 +283,8 @@ export class Player {
         if (jump) {
           // (taken as the feet came down, and moving: a little faster than the last)
           const sp = Math.hypot(this.vx, this.vz);
-          if (this.stood <= HOP_WINDOW && sp > WALK * 0.8 && sp < RUN + HOP_MAX) {
-            const k = Math.min(RUN + HOP_MAX, sp + HOP_GAIN) / sp;
+          if (this.stood <= HOP_WINDOW && sp > WALK * 0.8 && sp < HOP_TOP) {
+            const k = Math.min(HOP_TOP, sp + HOP_GAIN) / sp;
             this.vx *= k;
             this.vz *= k;
           }
