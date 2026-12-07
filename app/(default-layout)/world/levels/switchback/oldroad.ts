@@ -13,11 +13,14 @@
 //
 // Where the spur that walls the road in falls away there is a board (an
 // aeroplane and an arrow), the first of the pilot's lamps, and a level place he
-// has dug out on the brink with a bench on it, from which the whole of his
-// field can be seen below. From there steps go down across the flank of the
-// spur: treads levelled out of the snow and held by split logs pegged in
-// front, a rope on stakes down the outside where it is steep, a lamp on a
-// stake every so often, all the way to his yard (see airfield.ts).
+// has made on the brink with a bench on it, from which the whole of his field
+// can be seen below. It is the road's own snow carried out level over the
+// edge: the spur comes down to the back of it, and its two open sides are held
+// up by logs laid one on another behind stakes. From there steps go down
+// across the flank of the spur: treads levelled out of the snow and held by
+// split logs pegged in front, boarded down the outside where they stand clear
+// of the slope, a rope on stakes there too, a lamp on a stake every so often,
+// all the way to his yard (see airfield.ts).
 import { Mesh, Vector3 } from 'three';
 import type { BakedLight } from '../../engine/builder';
 import { Builder, type V3 } from '../../engine/builder';
@@ -25,7 +28,7 @@ import type { Interactable } from '../../engine/engine';
 import type { RGB } from '../../engine/math';
 import type { Player, Vehicle } from '../../engine/player';
 import { psxMaterial } from '../../engine/shaders';
-import { BANK, BARK, type FieldKit, type FieldLamp, IRON, SNOW, Sheet, TIMBER, bar, faceQuad, lampStake, log, mixc, mulc, onLand, rope, sm, upQuad } from './fieldkit';
+import { BANK, BARK, type FieldKit, type FieldLamp, IRON, SNOW, Sheet, TIMBER, bar, faceQuad, faceTri, lampStake, log, mixc, mulc, onLand, rope, sm, upQuad } from './fieldkit';
 import type { P3 } from './road';
 import { D, N, at, nOf, tOf } from './terrain';
 
@@ -42,8 +45,12 @@ const BOOM_UP = 1.42;
 const END_T = -116;
 /** the line the pilot walks, hauling his sledge: along the rail side of the road */
 const LANE_N = 2.75;
-/** The level place on the brink: its inner edge runs along the mountainside, and it is this deep. */
-const BRINK = { t: -74.9, n0: 4.4, n1: 8.4, deep: 1.8 };
+/** The level place on the brink. Its back is along `t`, where the spur comes down to it; it runs out from the
+ *  edge of the road's snow as far as n1; and it is this deep along the mountainside. */
+const BRINK = { t: -74.9, n1: 8.4, deep: 1.8 };
+/** Two rows of the snow on the road lie where it wants them: one a little behind its back, one along its open side. */
+const BRINK_E = BRINK.t + 0.3;
+const BRINK_W = BRINK.t - BRINK.deep;
 /** The way down: one edge of it, in road coordinates. The steps are laid out from this line to its left. */
 const WAY: [number, number][] = [[BRINK.t, BRINK.n1], [-106.4, 36.1], [-111.2, 39.7], [-115.6, 41.8], [-120.2, 42.6], [-124.8, 42.6]];
 const WAY_W = 1.15;
@@ -87,8 +94,15 @@ export function buildOldRoad(kit: FieldKit, lamps: FieldLamp[], lights: BakedLig
   /* ---- the snow over the closed road ---- */
 
   const ns = [-9.7, -8.6, -7.6, -6.4, -5.0, -3.6, -2.2, -0.8, 0.6, 1.6, 2.1, LANE_N, 3.1, 3.7, 4.7];
+  const last = ns.length - 1;
   const ts: number[] = [];
   for (let t = GATE_T + 1.9; t > END_T - 0.1; t -= t > GATE_T - 5 ? 0.86 : 2.25) ts.push(t);
+  // (two of those rows are moved, by a finger's breadth, to where the level place on the brink wants them)
+  for (const want of [BRINK_E, BRINK_W]) {
+    let k = 0;
+    for (let i = 1; i < ts.length; i++) if (Math.abs(ts[i] - want) < Math.abs(ts[k] - want)) k = i;
+    ts[k] = want;
+  }
   /** how deep it lies */
   const depth = (t: number, n: number) => {
     let d = 0.36 + 0.5 * sm(-5.2, -8.4, n) + (t > -44.5 ? 0.34 : 0.1) * sm(1.4, 3.4, n);
@@ -103,17 +117,30 @@ export function buildOldRoad(kit: FieldKit, lamps: FieldLamp[], lights: BakedLig
     // ridge the plough leaves there), and to nothing again where it gives out.
     return 0.03 + d * sm(GATE_T + 1.6, GATE_T - 4.8, t) * sm(END_T, END_T + 4.5, t) + 0.17 * Math.exp(-(((t - GATE_T - 0.75) / 0.55) ** 2));
   };
+  /** Where the spur that walls the road in stands back from it, there is a hollow between the two that the
+   *  snow has filled: it lies level across to the foot of the spur. How far out that foot is, for a row
+   *  (null where there is no spur to lie against, and the snow goes over the rim). */
+  const spurFoot = (t: number, level: number) => {
+    for (let n = ns[last]; n < 7.8; n += 0.25) if (g(t, n) > level + 0.3) return n + 0.2;
+    return null;
+  };
   const sheet = Sheet.make(ts.length, ns.length, (r, c) => {
     const [t, n] = [ts[r], ns[c]];
     const base = Math.max(roadY(t) + depth(t, n), g(t, n) + 0.08);
+    if (c === last && r > 0 && g(t, n) - 0.25 < base) {
+      const foot = spurFoot(t, base);
+      if (foot !== null) return w3(t, foot, base);
+    }
     // (its edges go into the cutting on one side, over the rim or into the spur on the other, and into the road at the near end)
-    const y = c === 0 || c === ns.length - 1 ? Math.min(base, g(t, n) - 0.25) : r === 0 ? g(t, n) - 0.06 : base;
+    const y = c === 0 || c === last ? Math.min(base, g(t, n) - 0.25) : r === 0 ? g(t, n) - 0.06 : base;
     return w3(t, n, y);
   });
-  hull.add(snow, () => sheet.draw(snow, (r, c) => {
-    const k = 0.5 + 0.5 * Math.sin(ts[r] * 0.42 + ns[c] * 0.35);
-    return mixc([0.84, 0.9, 1.04], SNOW, k);
-  }, 0.3), true, false);
+  /** the colour of that snow at a place */
+  const tint = (t: number, n: number) => mixc([0.84, 0.9, 1.04], SNOW, 0.5 + 0.5 * Math.sin(t * 0.42 + n * 0.35));
+  // (the square of it between those two rows, out at the edge, is left out: the level place lies there instead)
+  const rE = ts.indexOf(BRINK_E);
+  const fits = rE >= 0 && ts[rE + 1] === BRINK_W;
+  hull.add(snow, () => sheet.draw(snow, (r, c) => tint(ts[r], ns[c]), 0.3, (r, c) => fits && r === rE && c === last - 1), true, false);
   /** rows and columns of that sheet for a place on the road */
   const row = (t: number) => {
     let i = 0;
@@ -320,37 +347,94 @@ export function buildOldRoad(kit: FieldKit, lamps: FieldLamp[], lights: BakedLig
   ink([[0.33, -0.1], [0.5, 0.025], [0.33, 0.15]]);                                                   // and its head
   snow.reset().translate(board.x, board.y + 0.42, board.z).rotateY(YAW_T).translate(0, 0, 0.06).box(1.3, 0.07, 0.1, SNOW);
 
-  // the level place: dug out along the brink, its outer edge built up and held by a log
-  const WEST = BRINK.t - BRINK.deep;
-  // (the corner where the steps leave it is cut off along their first tread)
-  const pd = dir(-0.66, -0.75);
-  const cutN = BRINK.n1 - (BRINK.deep / 0.66) * 0.75;
-  let ly = -Infinity;
-  for (let i = 0; i <= 6; i++) for (let j = 0; j <= 8; j++) ly = Math.max(ly, g(BRINK.t - (BRINK.deep * i) / 6, BRINK.n0 + ((BRINK.n1 - BRINK.n0) * j) / 8));
-  ly += 0.06;
-  const corners: [number, number][] = [[BRINK.t, BRINK.n0], [BRINK.t, BRINK.n1], [WEST, cutN], [WEST, BRINK.n0]];
+  // The level place. The road's snow is carried out level over the brink where the spur falls away:
+  // behind, the spur comes down to it; in front it lies in the snow of the road (it takes that snow's
+  // height and colour round its edge, and is level and trodden within); and its two open sides are
+  // held up by logs laid one on another behind stakes driven into the slope, as each tread of the
+  // steps is held by one. The corner the steps leave by is cut off along their first tread.
+  const IN = ns[last - 1];
+  const [sE, sW] = [sheet.get(rE, last - 1), fits ? sheet.get(rE + 1, last - 1) : onSnow(BRINK_W, IN)];
+  // (where the snow of that row ends, in the foot of the spur)
+  const sB = nOf(sheet.get(rE, last)[0], sheet.get(rE, last)[2]) > 5.5 ? sheet.get(rE, last) : w3(BRINK_E, 6.6, sE[1]);
+  const backN = nOf(sB[0], sB[2]);
+  const ly = Math.max(sE[1], sW[1], sB[1]) + 0.03;
+  // the way the steps go; and a place on the edge they leave by, `u` metres from where their line begins toward the open corner
+  const wl = Math.hypot(WAY[1][0] - WAY[0][0], WAY[1][1] - WAY[0][1]);
+  const [wt, wn] = [(WAY[1][0] - WAY[0][0]) / wl, (WAY[1][1] - WAY[0][1]) / wl];
+  const cut = (u: number): [number, number] => [BRINK.t - wn * u, BRINK.n1 + wt * u];
+  const uB = BRINK.deep / wn;
+  const corner = cut(uB);
+  const INSET = 0.4;
+  const [iSW, iSE, iB] = [w3(BRINK_W, IN + INSET, ly), w3(BRINK_E - INSET, IN + INSET, ly), w3(BRINK_E - INSET, backN, ly)];
+  const [iNE, oNE, oB] = [w3(...cut((BRINK.t - BRINK_E + INSET) / wn), ly), w3(...cut((BRINK.t - BRINK_E) / wn), ly), w3(...corner, ly)];
   hull.add(snow, () => {
     snow.reset();
-    upQuad(snow, w3(...corners[0], ly), w3(...corners[1], ly), w3(...corners[2], ly), w3(...corners[3], ly), [0, 0, 1, 0.6], TROD, TROD, mulc(TROD, 1.08), mulc(TROD, 1.08));
-    // its banks, down to the land on every side (but not where the first of the steps lies against it)
-    corners.forEach(([t0, n0], i) => {
-      const [t2, n2] = corners[(i + 1) % 4];
-      const [t, n] = i === 1 ? [t0 - 0.66 * (WAY_W + 0.2), n0 - 0.75 * (WAY_W + 0.2)] : [t0, n0];
-      const len = Math.hypot(t2 - t, n2 - n);
-      const [ot, on2] = [(n2 - n) / len, -(t2 - t) / len];
-      const foot = (pt: number, pn: number): V3 => {
-        // (further out the higher it stands over the land)
-        let o = 0.4;
-        for (let k = 0; k < 3; k++) o = 0.4 + 0.75 * Math.max(0, ly - g(pt + ot * o, pn + on2 * o));
-        return w3(pt + ot * o, pn + on2 * o, Math.min(ly - 0.05, g(pt + ot * o, pn + on2 * o) - 0.2));
-      };
-      upQuad(snow, w3(t, n, ly), w3(t2, n2, ly), foot(t2, n2), foot(t, n), [0, 0, 1, 0.5], BANK, BANK, mulc(BANK, 0.86), mulc(BANK, 0.86));
-    });
-    // and the way onto it from the road
-    const [a, b2] = [onSnow(BRINK.t - 0.1, 3.55), onSnow(WEST + 0.15, 3.55)];
-    upQuad(snow, a, b2, w3(WEST + 0.15, BRINK.n0 + 0.05, ly), w3(BRINK.t - 0.1, BRINK.n0 + 0.05, ly), [0, 0, 1, 0.4], TROD);
+    upQuad(snow, sW, sE, iSE, iSW, [0, 0, 0.55, 0.1], tint(BRINK_W, IN), tint(BRINK_E, IN), TROD, TROD);
+    upQuad(snow, sE, sB, iB, iSE, [0, 0, 0.75, 0.1], tint(BRINK_E, IN), tint(BRINK_E, ns[last]), TROD, TROD);
+    upQuad(snow, sB, oNE, iNE, iB, [0, 0, 0.55, 0.1], tint(BRINK_E, ns[last]), TROD, TROD, TROD);
+    // (the trodden middle, in three pieces that meet the pieces round it corner to corner)
+    const lit = mulc(TROD, 1.07);
+    const uv = (q: V3): [number, number] => [q[0] * 0.25, q[2] * 0.25];
+    for (const [pa, pb, ca, cb] of [[iSE, iB, TROD, TROD], [iB, iNE, TROD, TROD], [iNE, oB, TROD, lit]] as const) faceTri(snow, iSW, pa, pb, [0, 1, 0], uv(iSW), uv(pa), uv(pb), lit, ca, cb);
   }, true, false);
-  log(wood, w3(WEST + 0.05, BRINK.n0 - 0.2, ly - 0.02), w3(WEST + 0.05, cutN + 0.1, ly - 0.02), 0.11);
+  // Its open sides. Behind the logs, what they hold (drawn dark, to be seen between them); and what stops anybody walking in through them.
+  const outW: V3 = [-D[0], 0, -D[1]];
+  const fwd = dir(wt, wn);
+  const outC: V3 = [fwd[0], 0, fwd[1]];
+  const stairs = cut(WAY_W + 0.03);
+  const lowOf = (a: [number, number], b2: [number, number], out: [number, number]) => {
+    let low = Infinity;
+    for (let k = 0; k <= 8; k++) low = Math.min(low, g(a[0] + ((b2[0] - a[0]) * k) / 8 + out[0] * 0.2, a[1] + ((b2[1] - a[1]) * k) / 8 + out[1] * 0.2));
+    return low;
+  };
+  const runs: { a: [number, number]; b: [number, number]; out: [number, number]; low: number }[] = [
+    { a: [BRINK_W, IN + 0.04], b: corner, out: [-1, 0], low: 0 },
+    { a: corner, b: cut(WAY_W + 0.27), out: [wt, wn], low: 0 },
+  ];
+  for (const run of runs) run.low = lowOf(run.a, run.b, run.out);
+  const bot = Math.min(runs[0].low, runs[1].low) - 0.5;
+  const SHADE: RGB = mulc(BARK, 0.5);
+  wood.reset();
+  faceQuad(wood, w3(BRINK_W, IN, bot), w3(BRINK_W, IN + INSET, bot), iSW, sW, outW, [0, 0, 0.3, 1], SHADE);
+  faceQuad(wood, w3(BRINK_W, IN + INSET, bot), w3(...corner, bot), oB, iSW, outW, [0, 0, 1.5, 1], SHADE);
+  faceQuad(wood, w3(...corner, bot), w3(...stairs, bot), w3(...stairs, ly), oB, outC, [0, 0, 1, 1], SHADE);
+  {
+    // (It stops a hand short of the top: from the shelf of the road, where the logs stand knee-high, the
+    // place is stepped up onto like any kerb; from the slope below there is no way in but the steps.)
+    const stop = new Builder();
+    const top = ly - 0.12;
+    stop.quad(w3(BRINK_W, IN, bot), w3(...corner, bot), w3(...corner, top), w3(BRINK_W, IN, top));
+    stop.quad(w3(...corner, bot), w3(...stairs, bot), w3(...stairs, top), w3(...corner, top));
+    kit.solid.add(new Mesh(stop.build()), { floor: false });
+  }
+  // The logs: each course runs the length of a side, and is let into the land wherever that stands higher. The top one is the kerb.
+  const LOG_R = 0.115;
+  runs.forEach((run, j) => {
+    const len = Math.hypot(run.b[0] - run.a[0], run.b[1] - run.a[1]);
+    const [ut, un] = [(run.b[0] - run.a[0]) / len, (run.b[1] - run.a[1]) / len];
+    for (let k = 0, y = ly - 0.02; y + LOG_R > run.low - 0.12; k++, y -= 0.215) {
+      // (they come out of the snow of the road at one end; no two of them were cut to the same length at the other)
+      const [from, to] = [j === 0 ? 0 : -0.04, j === 0 ? len + 0.04 : len - 0.05 * ((k * 4) % 3)];
+      const at2 = (d: number): V3 => w3(run.a[0] + ut * d + run.out[0] * LOG_R, run.a[1] + un * d + run.out[1] * LOG_R, y);
+      log(wood, at2(from), at2(to), LOG_R - (k % 2 ? 0.012 : 0), LOG_R - (k % 2 ? 0 : 0.012));
+    }
+  });
+  // The stakes that hold them: two along the side, one at the corner, one on the cut.
+  const stake = (t: number, n: number, top: number, r = 0.07) => {
+    const p = onLand(kit, t, n);
+    log(wood, [p.x, Math.min(p.y, top - 0.7) - 0.5, p.z], [p.x, top, p.z], r, r - 0.012);
+    snow.reset().translate(p.x, top, p.z).prism(r * 0.95, r * 0.45, 0.045, 5, { color: SNOW, capTop: true });
+  };
+  const OUT = LOG_R * 2 + 0.06;
+  stake(BRINK_W - OUT, IN + 0.85, ly + 0.2);
+  stake(BRINK_W - OUT, IN + 1.9, ly + 0.17);
+  {
+    const bis = [-1 + wt, wn];
+    const bl = Math.hypot(bis[0], bis[1]);
+    stake(corner[0] + (bis[0] / bl) * (OUT + 0.03), corner[1] + (bis[1] / bl) * (OUT + 0.03), ly + 0.24, 0.085);
+    const mid = cut((uB + WAY_W + 0.27) / 2);
+    stake(mid[0] + wt * OUT, mid[1] + wn * OUT, ly + 0.18);
+  }
   // a bench, its back to the bank: a split log on two short ones
   const BENCH = { t: BRINK.t - 0.32, n: 5.85 };
   for (const s of [-0.55, 0.55]) hull.add(wood, () => log(wood, w3(BENCH.t, BENCH.n + s, ly - 0.05), w3(BENCH.t, BENCH.n + s, ly + 0.38), 0.13, 0.12), false);
@@ -389,23 +473,86 @@ export function buildOldRoad(kit: FieldKit, lamps: FieldLamp[], lights: BakedLig
   // (never more than a step up or down from the level place to the first of them)
   treads[0].y = Math.min(treads[0].y, ly - 0.12);
   const treadAt = (s: number) => treads.find((q) => s < q.s1) ?? treads[treads.length - 1];
+  // Down the outside the land falls away from under them, and they stand a good metre clear of it:
+  // that side is boarded, from each tread down into the slope, and snow has drifted along the foot of
+  // the boards. (The last dozen, coming down into the yard, lie near enough the ground for a bank of snow to do.)
+  const BOARD = WAY_W + 0.03;
+  let boarded = -1;
+  treads.forEach((q, i) => {
+    if (q.y - Math.min(g(...way(q.s0, WAY_W + 0.3)), g(...way(q.s1, WAY_W + 0.3))) > 0.6) boarded = i;
+  });
+  {
+    const out = dir(way(0, 1)[0] - way(0)[0], way(0, 1)[1] - way(0)[1]);
+    const toward: V3 = [out[0], 0, out[1]];
+    /** a point of the boards: so far along the way, so high */
+    const pt = (s: number, y: number): V3 => w3(...way(s, BOARD), y);
+    /** their foot at a place along the way: well into the slope, and under the lower of the treads that meet there */
+    const sill = (s: number, under: number) => Math.min(g(...way(s, BOARD)) - 0.4, under - 0.1);
+    const tri = (pa: V3, pb: V3, pc: V3, lo: number, hi: number) => {
+      const col = (p: V3) => mixc(mulc(BARK, 0.85), mulc(TIMBER, 1.1), Math.min(1, Math.max(0, (p[1] - lo) / (hi - lo))));
+      const uv = (p: V3, s: number): [number, number] => [s * 0.8, (p[1] - lo) * 0.8];
+      faceTri(wood, pa, pb, pc, toward, uv(pa, 0), uv(pb, 1), uv(pc, 1), col(pa), col(pb), col(pc));
+    };
+    /** the drift along their foot at a place: where it lies against the boards, and where it runs out on the slope */
+    const drift = (s: number, under: number): [V3, V3] => {
+      const far = way(s, BOARD + 0.62);
+      return [pt(s, Math.min(g(...way(s, BOARD)) + 0.34, under - 0.24)), w3(...far, g(...far) - 0.16)];
+    };
+    wood.reset();
+    snow.reset();
+    for (let i = 0; i <= boarded; i++) {
+      const q = treads[i];
+      const next = i < boarded ? treads[i + 1] : null;
+      const top = q.y + 0.02;
+      const lowTop = next ? Math.min(top, next.y + 0.02) : top;
+      const [bl, br] = [pt(q.s0, sill(q.s0, top)), pt(q.s1, sill(q.s1, lowTop))];
+      const lo = Math.min(bl[1], br[1]);
+      const [tl, tr, mid] = [pt(q.s0, top), pt(q.s1, top), pt(q.s1, lowTop)];
+      // (the next board down begins part-way up this one's end: a corner is put there, so that the two share it)
+      tri(bl, br, mid, lo, top);
+      if (lowTop < top) tri(bl, mid, tr, lo, top);
+      tri(bl, tr, tl, lo, top);
+      const [d0, f0] = drift(q.s0, top);
+      const [d1, f1] = drift(q.s1, lowTop);
+      upQuad(snow, d0, d1, f1, f0, [q.s0 * 0.3, 0, q.s1 * 0.3, 0.3], BANK, BANK, mulc(BANK, 0.86), mulc(BANK, 0.86));
+    }
+  }
   hull.add(snow, () => {
     snow.reset();
     treads.forEach((q, i) => {
       const [a0, a1, b0, b1] = [way(q.s0), way(q.s1), way(q.s0, WAY_W), way(q.s1, WAY_W)];
       const k = 0.94 + 0.1 * Math.sin(i * 1.7);
       upQuad(snow, w3(...a0, q.y), w3(...a1, q.y), w3(...b1, q.y), w3(...b0, q.y), [0, i * 0.3, 0.5, i * 0.3 + 0.3], mulc(TROD, k));
-      // its banks: a little one on the side the land is, a longer one on the side it falls away
-      for (const [e0, e1, sgn] of [[a0, a1, -1], [b0, b1, 1]] as const) {
-        const foot = (s: number, e: [number, number]): V3 => {
-          const [ot, on2] = [way(s, sgn)[0] - way(s)[0], way(s, sgn)[1] - way(s)[1]];
-          let o = 0.35;
-          for (let j = 0; j < 3; j++) o = 0.35 + 0.8 * Math.max(0, q.y - g(e[0] + ot * o, e[1] + on2 * o));
-          return w3(e[0] + ot * o, e[1] + on2 * o, Math.min(q.y - 0.04, g(e[0] + ot * o, e[1] + on2 * o) - 0.18));
-        };
-        upQuad(snow, w3(...e0, q.y), w3(...e1, q.y), foot(q.s1, e1), foot(q.s0, e0), [0, 0, 0.5, 0.5], BANK, BANK, mulc(BANK, 0.86), mulc(BANK, 0.86));
-      }
     });
+    // Their banks: a little one on the side the land is, a longer one on the side it falls away (where
+    // that side is not boarded). Each side's is one strip of snow the length of the steps: where two
+    // treads meet they share its foot, and the step between them is closed with a cheek, so that no
+    // bank stands apart from the next.
+    const FOOT = mulc(BANK, 0.86);
+    for (const sgn of [-1, 1]) {
+      const off = sgn < 0 ? 0 : WAY_W;
+      /** the foot of the bank at a place along the way, below an edge at this height */
+      const foot = (s: number, y: number): V3 => {
+        const e = way(s, off);
+        const [ot, on2] = [way(s, sgn)[0] - way(s)[0], way(s, sgn)[1] - way(s)[1]];
+        let o = 0.35;
+        for (let j = 0; j < 3; j++) o = 0.35 + 0.8 * Math.max(0, y - g(e[0] + ot * o, e[1] + on2 * o));
+        return w3(e[0] + ot * o, e[1] + on2 * o, Math.min(y - 0.04, g(e[0] + ot * o, e[1] + on2 * o) - 0.18));
+      };
+      treads.forEach((q, i) => {
+        if (sgn === 1 && i <= boarded) return;
+        const [prev, next] = [treads[i - 1], treads[i + 1]];
+        const f0 = foot(q.s0, prev ? Math.min(prev.y, q.y) : q.y);
+        const f1 = foot(q.s1, next ? Math.min(next.y, q.y) : q.y);
+        const [p0, p1] = [w3(...way(q.s0, off), q.y), w3(...way(q.s1, off), q.y)];
+        upQuad(snow, p0, p1, f1, f0, [0, 0, 0.5, 0.5], BANK, BANK, FOOT, FOOT);
+        if (next && next.y < q.y - 0.01) {
+          const h = heading(q.s1 + 0.01);
+          const f = dir(h.dt, h.dn);
+          faceTri(snow, p1, w3(...way(q.s1, off), next.y), f1, [f[0], 0.3, f[1]], [0, 0.5], [0, 0.3], [0.3, 0], BANK, BANK, FOOT);
+        }
+      });
+    }
   }, true, false);
   // What is walked on is not the treads but one even slope laid over them (never drawn), from the edge
   // of each to the edge of the next: it leaves the level place at that place's own height and comes
@@ -420,6 +567,17 @@ export function buildOldRoad(kit: FieldKit, lamps: FieldLamp[], lights: BakedLig
       [a0, b0] = [a1, b1];
     }
     kit.solid.add(new Mesh(ramp.build()), { wall: false });
+  }
+  if (ly - treads[0].y > 0.07) {
+    // the step down onto the first of them from the level place: made as theirs are (see below), along the edge they leave by
+    const y0 = treads[0].y;
+    faceQuad(snow.reset(), w3(...cut(0), y0 - 0.05), w3(...cut(WAY_W), y0 - 0.05), w3(...cut(WAY_W), ly), w3(...cut(0), ly), outC, [0, 0, 0.5, 0.2], mulc(TROD, 0.7), mulc(TROD, 0.7), mulc(TROD, 0.9), mulc(TROD, 0.9));
+    const [la, lb] = [cut(-0.14), cut(WAY_W + 0.02)];
+    log(wood, w3(la[0] + wt * 0.05, la[1] + wn * 0.05, ly - 0.07), w3(lb[0] + wt * 0.05, lb[1] + wn * 0.05, ly - 0.07), 0.085, 0.08);
+    for (const k of [0.12, 0.88]) {
+      const [pt, pn] = [la[0] + (lb[0] - la[0]) * k + wt * 0.17, la[1] + (lb[1] - la[1]) * k + wn * 0.17];
+      wood.reset().translate(...w3(pt, pn, y0 - 0.25)).prism(0.032, 0.026, ly - y0 + 0.31, 4, { color: BARK, colorTop: TIMBER, capTop: true });
+    }
   }
   treads.forEach((q, i) => {
     const next = treads[i + 1];
@@ -472,7 +630,9 @@ export function buildOldRoad(kit: FieldKit, lamps: FieldLamp[], lights: BakedLig
   {
     // (the first: taller, at the corner of the level place, to be seen from along the road)
     const p = w3(BRINK.t + 0.25, BRINK.n1 + 0.5, 0);
-    lampStake(kit, lamps, lights, { x: p[0], y: ground(p[0], p[2]), z: p[2] }, 2.1, Math.atan2(pd[0], pd[1]), { glow: 0.62, range: 9.5, s: 1.2 });
+    // (its arm reaches out over the edge the steps leave by)
+    const arm = dir(-wn, wt);
+    lampStake(kit, lamps, lights, { x: p[0], y: ground(p[0], p[2]), z: p[2] }, 2.1, Math.atan2(arm[0], arm[1]), { glow: 0.62, range: 9.5, s: 1.2 });
   }
   for (let s = 8.5; s < total - 3; s += 8.6) lampAt(s, 1.55, 0.46);
 

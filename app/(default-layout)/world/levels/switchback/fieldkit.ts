@@ -62,6 +62,15 @@ export function faceQuad(b: Builder, pa: V3, pb: V3, pc: V3, pd: V3, toward: V3,
   else b.quad(pa, pd, pc, pb, uv, ca, cd, cc, cb);
 }
 
+/** A triangle that is seen from the side `toward` points to, whichever way round its corners were given. */
+export function faceTri(b: Builder, pa: V3, pb: V3, pc: V3, toward: V3, ua: [number, number], ub: [number, number], uc: [number, number], ca: RGB, cb: RGB = ca, cc: RGB = ca) {
+  const [ux, uy, uz] = [pc[0] - pb[0], pc[1] - pb[1], pc[2] - pb[2]];
+  const [vx, vy, vz] = [pa[0] - pb[0], pa[1] - pb[1], pa[2] - pb[2]];
+  const dot = (uy * vz - uz * vy) * toward[0] + (uz * vx - ux * vz) * toward[1] + (ux * vy - uy * vx) * toward[2];
+  if (dot >= 0) b.tri(pa, pb, pc, ua, ub, uc, ca, cb, cc);
+  else b.tri(pa, pc, pb, ua, uc, ub, ca, cc, cb);
+}
+
 export const mixc = (a: RGB, b: RGB, k: number): RGB => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 export const mulc = (a: RGB, k: number): RGB => [a[0] * k, a[1] * k, a[2] * k];
 export const sm = (a: number, b: number, v: number) => {
@@ -202,10 +211,12 @@ export class Sheet {
     return out;
   }
 
-  draw(b: Builder, color: (r: number, c: number) => RGB, uvScale = 0.25) {
+  /** `skip` leaves a square of it out (the one whose first corner is at r, c): for where something else lies in its place. */
+  draw(b: Builder, color: (r: number, c: number) => RGB, uvScale = 0.25, skip?: (r: number, c: number) => boolean) {
     b.reset();
     for (let r = 0; r < this.rows - 1; r++) {
       for (let c = 0; c < this.cols - 1; c++) {
+        if (skip?.(r, c)) continue;
         const pa = this.get(r, c), pb = this.get(r, c + 1), pc = this.get(r + 1, c + 1), pd = this.get(r + 1, c);
         upQuad(b, pa, pb, pc, pd, [c * uvScale, r * uvScale, (c + 1) * uvScale, (r + 1) * uvScale], color(r, c), color(r, c + 1), color(r + 1, c + 1), color(r + 1, c));
       }
