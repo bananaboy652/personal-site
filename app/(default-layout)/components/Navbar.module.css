@@ -55,6 +55,14 @@
     height: 22px;
 }
 
+.links{
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    display: flex;
+    align-items: center;
+}
+
 /* Portfolio links and personal links sit in two groups, each with its own
    bracket hanging below the bar. */
 .group{
@@ -138,15 +146,39 @@
     background: currentColor;
 }
 
-/* Narrow screens: the bar keeps its shape and scrolls sideways. */
+/* Narrow screens: links scroll inside the glass well so they never bleed over the resin border. */
 @media (max-width: 48rem) {
     .nav{
         width: auto;
-        overflow-x: auto;
-        scrollbar-width: none;
+        max-width: 100%;
+        padding-right: calc(var(--ft) + 8px);
     }
-    .nav::-webkit-scrollbar{
+    .home{
+        margin-right: 0.25rem;
+    }
+    .links{
+        overflow-x: auto;
+        overflow-y: hidden;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+        padding: 0 0.85rem 0 0.35rem;
+        -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 10px, #000 calc(100% - 22px), transparent 100%);
+        mask-image: linear-gradient(90deg, transparent 0, #000 10px, #000 calc(100% - 22px), transparent 100%);
+    }
+    .links::-webkit-scrollbar{
         display: none;
+    }
+    .group{
+        flex: none;
+        gap: 0.15rem;
+    }
+    .personal{
+        margin-left: 0.65rem;
+    }
+    .active,
+    .inactive{
+        padding: 0 0.45rem;
+        font-size: 0.88rem;
     }
     .trim{
         display: none;
