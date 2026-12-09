@@ -73,14 +73,11 @@ function Face({ of, children }: { of: ReturnType<typeof plate>; children: React.
 // that: once there has been a world, they stay, and so does its name until
 // the next one's is known.
 let known = false;
-let lastPlace = '';
 
 export default function WorldControls() {
   const world = useWorld();
   if (world.live && world.canPlay) known = true;
-  if (world.title) lastPlace = world.title;
   const play = world.live && (world.canPlay || known);
-  const place = world.live ? world.title || lastPlace : '';
 
   // While somebody is in the world the page is out of sight, and nothing on it should be holding
   // the keyboard. Somebody who stepped in from the keyboard comes back to the button they were on.
@@ -113,7 +110,7 @@ export default function WorldControls() {
     <div ref={row} className={styles.row}>
       {play && (
         <button type="button" className={`${styles.key} ${styles.play}`} onClick={step(false)} title="Play (E)" aria-keyshortcuts="E"
-          aria-label={`Play: step into ${place || 'the world behind this page'} and walk about. Escape comes back.`}>
+          aria-label="Play: step into the world behind this page and walk about. Escape comes back.">
           <Face of={PLAY}>
             <path className={styles.mark} d={MARKS.arrow} />
             <path className={styles.ink} d={MARKS.play} />
@@ -138,11 +135,6 @@ export default function WorldControls() {
             <path className={world.sound ? styles.mark : styles.ink} d={world.sound ? MARKS.waves : MARKS.mute} />
           </Face>
         </button>
-      )}
-      {play && place && (
-        <span className={styles.slot}>
-          <span className={styles.place}>{place}</span>
-        </span>
       )}
     </div>
   );
