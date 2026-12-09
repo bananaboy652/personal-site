@@ -3,7 +3,7 @@
 import { usePathname } from "next/navigation"
 import { useState, useEffect, useRef } from 'react'
 import Link from "next/link"
-import HomeLink from "./HomeLink"
+import HomeLink, { SectionLink } from "./HomeLink"
 import styles from "./Navbar.module.css"
 
 const PORTFOLIO_ITEMS = [
@@ -28,17 +28,23 @@ export default function Navbar(){
         if (pathname === '/') {
             const handleScroll = () => {
                 const sections = document.querySelectorAll('section');
+                const scrollPosition = window.scrollY + Math.max(window.innerHeight * 0.15, 110);
+                const atBottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 4;
+                if (atBottom && sections.length > 0) {
+                    setActiveSection(sections[sections.length - 1].id);
+                    return;
+                }
                 sections.forEach(section => {
                     const top = section.offsetTop;
                     const height = section.offsetHeight;
-                    const scrollPosition = window.scrollY + window.innerHeight * 0.1; // Trigger at 50% visibility
                     if (scrollPosition >= top && scrollPosition < top + height) {
                         setActiveSection(section.id);
                     }
                 });
             };
 
-            window.addEventListener('scroll', handleScroll);
+            handleScroll();
+            window.addEventListener('scroll', handleScroll, { passive: true });
             return () => {
                 window.removeEventListener('scroll', handleScroll);
             };
@@ -153,10 +159,10 @@ export default function Navbar(){
                                     {item.label}
                                 </HomeLink>
                             ) : (
-                                <Link key={item.id} href={item.href} className={sectionClass(item.id)}>
+                                <SectionLink key={item.id} section={item.id} className={sectionClass(item.id)}>
                                     <span className={styles.slash} aria-hidden="true">/</span>
                                     {item.label}
-                                </Link>
+                                </SectionLink>
                             )
                         )}
                         <div className={trimClass} aria-hidden="true">
@@ -199,9 +205,9 @@ export default function Navbar(){
                                         {inner}
                                     </HomeLink>
                                 ) : (
-                                    <Link key={item.id} href={item.href} className={cls} onClick={close}>
+                                    <SectionLink key={item.id} section={item.id} className={cls} onClick={close}>
                                         {inner}
-                                    </Link>
+                                    </SectionLink>
                                 );
                             })}
                         </div>

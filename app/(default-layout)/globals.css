@@ -149,6 +149,14 @@ main {
   overflow-x: clip;
 }
 
+section[id] {
+  scroll-margin-top: calc(var(--edge-top) + 54px);
+}
+
+section#hero {
+  scroll-margin-top: 0;
+}
+
 .Link {
   color: var(--accent-soft);
   text-decoration: underline;

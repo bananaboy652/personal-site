@@ -4,7 +4,7 @@ import styles from "./Footer.module.css"
 import Image from "next/image"
 import Link from "next/link"
 import ContactWidget from "./ContactWidget"
-import HomeLink from "./HomeLink"
+import HomeLink, { SectionLink } from "./HomeLink"
 
 export default function Footer(){
 
@@ -25,9 +25,9 @@ export default function Footer(){
                 <div className={styles.PagesContainer}>
                     <div className={styles.Collumn}>
                         <h2 className={styles.h2}><HomeLink>✨ About me</HomeLink></h2>
-                        <h2 className={styles.h2}><Link href="/#project">💻 Projects</Link></h2>
-                        <h2 className={styles.h2}><Link href="/#tools">🛠️ Tools</Link></h2>
-                        <h2 className={styles.h2}><Link href="/#experience">🧠 Experience</Link></h2>
+                        <h2 className={styles.h2}><SectionLink section="project">💻 Projects</SectionLink></h2>
+                        <h2 className={styles.h2}><SectionLink section="tools">🛠️ Tools</SectionLink></h2>
+                        <h2 className={styles.h2}><SectionLink section="experience">🧠 Experience</SectionLink></h2>
                     </div>
                     <div className={styles.Collumn}>
                         <h2 className={styles.h2}><Link href="/games">🎮 Video games</Link></h2>
