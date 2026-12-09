@@ -97,7 +97,7 @@
    left empty as a window on the world. The Steam card and everything after it
    start below the fold. (9/10 is the shape at which the world's own camera
    switches to its upright view.) */
-@media (max-aspect-ratio: 9/10) {
+@media (max-aspect-ratio: 9/10), (max-width: 68rem) {
     .main{
         margin-top: 0;
     }
