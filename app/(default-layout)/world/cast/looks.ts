@@ -1,16 +1,10 @@
-// Who is who, and how each of them looks. A character can have several looks.
-// WORN names the one a visitor sees. Will has two: he is a person, and when a
-// world's tower answers somebody he turns into his sona, there and then, and
-// stays so until the page is next loaded (people.ts does the turning).
-//
-// Another look can be tried on from the debug menu. Will's lasts for the visit;
-// the visitor's own is remembered in the browser it was chosen in.
+// Character appearance presets. WORN is the default; ANSWERED is the alternate
+// preset triggered in-session by people.ts.
 import type { Look } from '../engine/figure';
 import { HUMAN } from './human';
 import { VISITOR } from './visitor';
 import { WILL } from './will';
 
-// (Will's: three of his sona, then him as a person. What he wears is one thing for all of them: outfit.ts.)
 export const LOOKS: Look[] = [...WILL, ...HUMAN, ...VISITOR];
 
 /** What each character wears on the site. */

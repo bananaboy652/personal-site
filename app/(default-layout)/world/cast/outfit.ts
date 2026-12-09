@@ -1,7 +1,4 @@
-// What Will wears, whichever of him is picked: a big slate T-shirt with a star
-// on its chest, and big navy cargos. There is one outfit for every look he has
-// (his sona's in will.ts, the person in human.ts), so to change his clothes for
-// all of them, change them here.
+// Shared host outfit (T-shirt and cargo trousers) used across character variants.
 import type { Atlas, Kit, Rect } from '../engine/figure';
 import type { RGB } from '../engine/math';
 import { type Build, legs, mul, rgb, seat, up } from './body';

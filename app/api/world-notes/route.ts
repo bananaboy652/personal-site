@@ -1,24 +1,10 @@
-// Where notes left from inside the world are kept (see world/notes.ts in the
-// default layout): the words, where the view was, and a picture of the frame.
-//
-// They are taken in development and on preview deployments, which only the
-// site's owner can open, and never on the live site: there this address does
-// not exist. In development they are files in a folder beside the site; on a
-// preview they go to a private Vercel Blob store ("world-notes", connected to
-// the preview and development environments only).
-//
-// Each one kept is passed on to whoever is to act on it, once the site knows
-// where to (HOPLITE_NOTES_WEBHOOK): Hoplite's "World notes" automation starts
-// an agent on it (see AGENTS.md), which reads the picture from the store.
-//
-// Reading them back is for whoever is fixing what they are about:
-//   GET /api/world-notes?list            the ids of the notes that are kept, oldest first
-//   GET /api/world-notes?id=ID           one note, as JSON
-//   GET /api/world-notes?id=ID&shot      its picture, a PNG
+// Owner-authenticated endpoint for in-world notes (gated by utils/owner-auth.ts).
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { get, list, put } from '@vercel/blob';
+import { isOwnerRequest } from '@/utils/owner-auth';
 
+export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 /** Somewhere notes can be put and read back from. */
@@ -73,10 +59,7 @@ const blob: Shelf = {
   },
 };
 
-/** Whether notes are taken here at all. */
-const taken = () => process.env.NODE_ENV === 'development' || process.env.VERCEL_ENV === 'preview';
-
-/** Where they go: the folder in development, the store on a preview (if it has been given one). */
+/** Where notes are stored: local folder in development, private Blob store when configured. */
 const shelf = (): Shelf | null => (process.env.NODE_ENV === 'development' ? disk : process.env.BLOB_READ_WRITE_TOKEN ? blob : null);
 
 const ID = /^\d{8}T\d{6}-[a-z0-9]{3,8}$/;
@@ -118,7 +101,7 @@ async function passOn(id: string, note: Record<string, unknown>, shot: boolean):
 }
 
 export async function GET(request: Request) {
-  if (!taken()) return gone();
+  if (!isOwnerRequest(request)) return gone();
   const s = shelf();
   if (!s) return Response.json({ on: false, why: 'nowhere to keep notes yet' });
   const q = new URL(request.url).searchParams;
@@ -136,7 +119,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  if (!taken()) return gone();
+  if (!isOwnerRequest(request)) return gone();
   const s = shelf();
   if (!s) return no(503, 'nowhere to keep notes yet');
   if (Number(request.headers.get('content-length') ?? 0) > 4_000_000) return no(413, 'too big');

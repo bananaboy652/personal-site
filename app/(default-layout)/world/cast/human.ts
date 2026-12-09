@@ -1,8 +1,4 @@
-// The site's owner as a person: the same build as his sona (cast/will.ts) in
-// the same clothes (cast/outfit.ts), with a head of brown hair that falls
-// across his forehead to one side, a plain friendly face, and trainers where
-// the paws were. He sits, lounges and lies wherever the sona does: the joints
-// are the same ones, less a tail.
+// Default host character mesh, sharing the rig proportions and outfit (cast/outfit.ts).
 import type { Atlas, FaceState, Kit, Look, Rect, V3 } from '../engine/figure';
 import { type RGB, clamp, hash2, lerp } from '../engine/math';
 import { type Build, Z_LOFT, along, arms, bareArms, handheld, mix, mul, patches, playScreen, rgb, skeleton, spike, torso, up } from './body';
@@ -28,7 +24,7 @@ export interface Person {
   sweep: number;
 }
 
-// (the sona's lengths, so that every seat he has been given fits; a little broader across the shoulders)
+// Shared rig lengths so all world seat anchors match.
 const BUILD: Build = {
   waist: 0.13,
   chest: 0.31,

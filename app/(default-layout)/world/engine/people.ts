@@ -7,7 +7,7 @@
 // the page behind which he sits changes.
 //
 // He is a person. When a world's tower answers somebody (towerAnswers) he
-// turns into his sona where he sits, in a flare of white, and is his sona in
+// switches to his alternate look in a flare of white for the rest of the visit,
 // every world from then until the page is next loaded.
 //
 // The visitor looks out of their own eyes, so their character is hardly ever
@@ -498,8 +498,7 @@ export class People {
   will: Host | null = null;
   /** the visitor's own character */
   readonly you: Figure;
-  /** The towers of all three places have answered somebody on this visit (see towerAnswers): Will is
-   *  his sona from then on. */
+  /** All three towers have answered on this visit (see towerAnswers): alternate look is active. */
   answered = false;
   /** Which places' towers have answered somebody who was out in them, since the page was loaded.
    *  None of it is kept anywhere: a page loaded again starts from none. */
@@ -547,7 +546,7 @@ export class People {
     if (this.path) this.route(this.path, 7);
   }
 
-  /** What Will looks like just now: a person, or his sona once a tower has answered; or what the debug menu has him in. */
+  /** Active host look: default, alternate once unlocked, or debug override. */
   private get willsLook(): Look {
     return this.tried ?? usualLook('will', this.answered);
   }
@@ -557,8 +556,8 @@ export class People {
    *  are got to answer in one stretch of play: each by somebody who is out in its world (not from the
    *  page's own view), and without stepping back out to the page in between (see steppedOut): only
    *  somebody who has played the whole thing through, in one go, finds out.
-   *  When the last of the three answers he turns into his sona where he sits, as its light comes round,
-   *  and is his sona in every world after that until the page is next loaded. Nothing of this is saved.
+   *  When the last of the three answers he switches to the alternate look for the rest of the visit.
+   *  Nothing of this is saved.
    *  (With the world's motion off he simply is.) */
   towerAnswers() {
     if (this.answered) return;

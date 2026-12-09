@@ -18,6 +18,7 @@ export default function World() {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const [panel, setPanel] = useState(false);
   const [bare, setBare] = useState(false);
+  const [owner, setOwner] = useState(false);
   const pathname = usePathname();
   const router = useRouter();
   const go = useRef(router);
@@ -43,16 +44,20 @@ export default function World() {
         return;
       }
       runtime.current = made;
-      // (where the site is being built (a preview deployment, or development: next.config.mjs says which),
-      // the builder has their tools: notes left from inside the world, the panel with its scene select and
-      // its wardrobe, and the runtime within reach of the console. On the live site there is none of it:
-      // neither the key nor ?debug opens the panel, and nothing is left on the window.)
-      const building = process.env.NEXT_PUBLIC_WORLD_NOTES === '1';
-      if (building) (window as unknown as { __world?: unknown }).__world = made;
-      // (on a preview deployment or in development, notes can be left from inside the world with N:
-      // notes.ts. next.config.mjs says where this is so; on the live site it never is.)
-      if (process.env.NEXT_PUBLIC_WORLD_NOTES === '1') made.notes.allow(process.env.NEXT_PUBLIC_WORLD_BUILD ?? '');
       const rt = made;
+      // Owner-only tools (notes, debug panel, console handle) are enabled only after server-verified auth.
+      void fetch('/api/auth/me', { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: { owner?: boolean } | null) => {
+          if (dead || !d?.owner) return;
+          setOwner(true);
+          (window as unknown as { __world?: unknown }).__world = rt;
+          rt.notes.allow(process.env.NEXT_PUBLIC_WORLD_BUILD ?? '');
+          rt.onDebugKey = () => setPanel((p) => !p);
+          if (options.debug) setPanel(true);
+          redraw();
+        })
+        .catch(() => { /* unauthenticated */ });
       made.onChange = () => {
         root.dataset.world = rt.live ? 'live' : 'still';
         // (what the page's own buttons go by: see controls.ts)
@@ -62,10 +67,8 @@ export default function World() {
         );
         redraw();
       };
-      if (building) made.onDebugKey = () => setPanel((p) => !p);
       // each world belongs to a page: using a gate is going to that page
       made.onNavigate = (path) => go.current.push(path);
-      if (building && options.debug) setPanel(true);
       try {
         await made.start(window.location.pathname);
       } catch {
@@ -98,7 +101,7 @@ export default function World() {
 
   return (
     <>
-      <div ref={host} className={styles.host} aria-hidden="true" data-world="" data-world-notes={process.env.NEXT_PUBLIC_WORLD_NOTES === '1' ? '' : undefined}>
+      <div ref={host} className={styles.host} aria-hidden="true" data-world="" data-world-notes={owner ? '' : undefined}>
         <canvas ref={canvas} className={live ? `${styles.canvas} ${styles.live}` : styles.canvas} />
         {!away && <div className={styles.scrim} />}
       </div>
@@ -270,6 +273,7 @@ function Panel({ rt, onClose, onBare }: { rt: Runtime; onClose: () => void; onBa
         <div className={styles.rowLabel}>Sound</div>
         <Opt on={engine.audio.wanted} label={engine.audio.wanted ? 'On' : 'Off'} pick={() => { rt.toggleSound(); redraw(); }} />
         <Opt on={false} label={`Forget what the worlds remember (${kept})`} pick={() => void import('./runtime').then((m) => { m.store.forget(); setKept(0); })} />
+        <Opt on={false} label="Sign out" pick={() => void fetch('/api/auth/logout', { method: 'POST' }).then(() => window.location.reload())} />
       </div>
       <div className={styles.stats}>{stats}</div>
     </div>
