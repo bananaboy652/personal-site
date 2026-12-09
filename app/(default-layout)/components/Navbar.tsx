@@ -6,6 +6,18 @@ import Link from "next/link"
 import HomeLink from "./HomeLink"
 import styles from "./Navbar.module.css"
 
+const PORTFOLIO_ITEMS = [
+    { id: 'hero', index: '01', label: 'About me', href: '/' },
+    { id: 'project', index: '02', label: 'Projects', href: '/#project' },
+    { id: 'tools', index: '03', label: 'Tools', href: '/#tools' },
+    { id: 'experience', index: '04', label: 'Experience', href: '/#experience' },
+] as const;
+
+const PERSONAL_ITEMS = [
+    { path: '/games', index: '05', label: 'Games' },
+    { path: '/media', index: '06', label: 'Media' },
+] as const;
+
 export default function Navbar(){
     const pathname = usePathname();
     const [activeSection, setActiveSection] = useState('hero');
@@ -78,23 +90,24 @@ export default function Navbar(){
     // A home-page section link is active only while that section is on screen.
     // "Projects" is also active on any project's own page (/projects/...).
     const onProjectPage = pathname.startsWith('/projects/');
-    const sectionClass = (section: string) =>
-        (isActive('/') && activeSection === section) || (section === 'project' && onProjectPage) ? styles.active : styles.inactive;
-    const pageClass = (path: string) => isActive(path) ? styles.active : styles.inactive;
+    const isSectionActive = (section: string) =>
+        (isActive('/') && activeSection === section) || (section === 'project' && onProjectPage);
+    const sectionClass = (section: string) => (isSectionActive(section) ? styles.active : styles.inactive);
+    const pageClass = (path: string) => (isActive(path) ? styles.active : styles.inactive);
     const trimClass = scrolled ? `${styles.trim} ${styles.trimHidden}` : styles.trim;
     const close = () => setOpen(false);
 
     const currentLabel = isActive('/games')
-        ? '🎮 Games'
+        ? 'Games'
         : isActive('/media')
-        ? '🍿 Media'
-        : onProjectPage || (isActive('/') && activeSection === 'project')
-        ? '💻 Projects'
-        : isActive('/') && activeSection === 'tools'
-        ? '🛠️ Tools'
-        : isActive('/') && activeSection === 'experience'
-        ? '🧠 Experience'
-        : '✨ About me';
+        ? 'Media'
+        : isSectionActive('project')
+        ? 'Projects'
+        : isSectionActive('tools')
+        ? 'Tools'
+        : isSectionActive('experience')
+        ? 'Experience'
+        : 'About me';
 
     return(
         <div className={styles.main} ref={rootRef} data-world-ui="">
@@ -114,34 +127,41 @@ export default function Navbar(){
                     aria-controls="mobile-nav-menu"
                     onClick={() => setOpen((v) => !v)}
                 >
-                    <span className={styles.current}>{currentLabel}</span>
-                    <span className={open ? `${styles.chevron} ${styles.chevronOpen}` : styles.chevron} aria-hidden="true">▾</span>
+                    <span className={styles.currentWrap}>
+                        <span className={styles.dot} aria-hidden="true" />
+                        <span className={styles.current}>{currentLabel}</span>
+                    </span>
+                    <span className={styles.toggleAction} aria-hidden="true">
+                        <span className={styles.toggleWord}>{open ? 'Close' : 'Menu'}</span>
+                        <svg className={open ? `${styles.chevron} ${styles.chevronOpen}` : styles.chevron} width="12" height="12" viewBox="0 0 12 12" fill="none">
+                            <path d="M2.5 4.5L6 8L9.5 4.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="square" />
+                        </svg>
+                    </span>
                 </button>
                 <div className={styles.links}>
                     <div className={`${styles.group} ${styles.portfolio}`}>
-                        <HomeLink className={sectionClass('hero')}>
-                            ✨ About me
-                        </HomeLink>
-                        <Link href="/#project" className={sectionClass('project')}>
-                            💻 Projects
-                        </Link>
-                        <Link href="/#tools" className={sectionClass('tools')}>
-                            🛠️ Tools
-                        </Link>
-                        <Link href="/#experience" className={sectionClass('experience')}>
-                            🧠 Experience
-                        </Link>
+                        {PORTFOLIO_ITEMS.map((item) =>
+                            item.id === 'hero' ? (
+                                <HomeLink key={item.id} className={sectionClass(item.id)}>
+                                    {item.label}
+                                </HomeLink>
+                            ) : (
+                                <Link key={item.id} href={item.href} className={sectionClass(item.id)}>
+                                    {item.label}
+                                </Link>
+                            )
+                        )}
                         <div className={trimClass} aria-hidden="true">
                             <p className={styles.trimText}>(Boring portfolio stuff.)</p>
                         </div>
                     </div>
+                    <span className={styles.divider} aria-hidden="true" />
                     <div className={`${styles.group} ${styles.personal}`}>
-                        <Link href="/games" className={pageClass('/games')}>
-                            🎮 Games
-                        </Link>
-                        <Link href="/media" className={pageClass('/media')}>
-                            🍿 Media
-                        </Link>
+                        {PERSONAL_ITEMS.map((item) => (
+                            <Link key={item.path} href={item.path} className={pageClass(item.path)}>
+                                {item.label}
+                            </Link>
+                        ))}
                         <div className={trimClass} aria-hidden="true">
                             <p className={styles.trimText}>(Fun personal stuff.)</p>
                         </div>
@@ -151,31 +171,50 @@ export default function Navbar(){
             {open && (
                 <div id="mobile-nav-menu" className={styles.dropdown} role="menu">
                     <div className={styles.dropSection}>
-                        <p className={styles.dropLabel}>(Boring portfolio stuff.)</p>
-                        <div className={styles.dropGrid}>
-                            <HomeLink className={`${sectionClass('hero')} ${styles.dropLink}`} onClick={close}>
-                                ✨ About me
-                            </HomeLink>
-                            <Link href="/#project" className={`${sectionClass('project')} ${styles.dropLink}`} onClick={close}>
-                                💻 Projects
-                            </Link>
-                            <Link href="/#tools" className={`${sectionClass('tools')} ${styles.dropLink}`} onClick={close}>
-                                🛠️ Tools
-                            </Link>
-                            <Link href="/#experience" className={`${sectionClass('experience')} ${styles.dropLink}`} onClick={close}>
-                                🧠 Experience
-                            </Link>
+                        <div className={styles.dropHeader}>
+                            <span className={styles.dropLabel}>(Boring portfolio stuff.)</span>
+                            <span className={styles.dropRule} aria-hidden="true" />
+                        </div>
+                        <div className={styles.dropList}>
+                            {PORTFOLIO_ITEMS.map((item) => {
+                                const active = isSectionActive(item.id);
+                                const cls = active ? `${styles.dropRow} ${styles.dropRowActive}` : styles.dropRow;
+                                const inner = (
+                                    <>
+                                        <span className={styles.dropIndex}>{item.index}</span>
+                                        <span className={styles.dropTitle}>{item.label}</span>
+                                        <span className={active ? styles.dropMarkActive : styles.dropMark} aria-hidden="true" />
+                                    </>
+                                );
+                                return item.id === 'hero' ? (
+                                    <HomeLink key={item.id} className={cls} onClick={close}>
+                                        {inner}
+                                    </HomeLink>
+                                ) : (
+                                    <Link key={item.id} href={item.href} className={cls} onClick={close}>
+                                        {inner}
+                                    </Link>
+                                );
+                            })}
                         </div>
                     </div>
                     <div className={`${styles.dropSection} ${styles.dropPersonal}`}>
-                        <p className={styles.dropLabel}>(Fun personal stuff.)</p>
-                        <div className={styles.dropGrid}>
-                            <Link href="/games" className={`${pageClass('/games')} ${styles.dropLink}`} onClick={close}>
-                                🎮 Games
-                            </Link>
-                            <Link href="/media" className={`${pageClass('/media')} ${styles.dropLink}`} onClick={close}>
-                                🍿 Media
-                            </Link>
+                        <div className={styles.dropHeader}>
+                            <span className={styles.dropLabel}>(Fun personal stuff.)</span>
+                            <span className={styles.dropRule} aria-hidden="true" />
+                        </div>
+                        <div className={styles.dropList}>
+                            {PERSONAL_ITEMS.map((item) => {
+                                const active = isActive(item.path);
+                                const cls = active ? `${styles.dropRow} ${styles.dropRowActive}` : styles.dropRow;
+                                return (
+                                    <Link key={item.path} href={item.path} className={cls} onClick={close}>
+                                        <span className={styles.dropIndex}>{item.index}</span>
+                                        <span className={styles.dropTitle}>{item.label}</span>
+                                        <span className={active ? styles.dropMarkActive : styles.dropMark} aria-hidden="true" />
+                                    </Link>
+                                );
+                            })}
                         </div>
                     </div>
                 </div>
