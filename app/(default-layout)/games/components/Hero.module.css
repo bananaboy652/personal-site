@@ -18,7 +18,6 @@
     text-shadow: 0 2px 18px rgba(0, 0, 0, 0.5);
     /* the world's controls hang under the count, against the right as it is, the place's name leading */
     --controls-justify: flex-end;
-    --controls-place-order: -1;
 }
 
 .CounterLine{
@@ -81,7 +80,6 @@
         max-width: 100%;
         text-align: left;
         --controls-justify: flex-start;
-        --controls-place-order: 0;
     }
     .CounterLine{
         justify-content: flex-start;
@@ -116,7 +114,6 @@
         padding-top: var(--title-top);
         text-align: left;
         --controls-justify: flex-start;
-        --controls-place-order: 0;
     }
     .CounterLine{
         justify-content: flex-start;

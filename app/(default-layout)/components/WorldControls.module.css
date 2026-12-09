@@ -145,52 +145,6 @@
     --ink: #0f0d0d;
 }
 
-/* The name of the place you would be stepping into, in the page's small
-   capitals. It is there when there is room for it beside the keys and not
-   otherwise: its slot is one line high and hides what wraps off that line,
-   and the empty first item makes the name the thing that wraps. */
-.slot{
-    display: flex;
-    flex-wrap: wrap;
-    flex: 0 1 auto;
-    order: var(--controls-place-order, 0);
-    justify-content: var(--controls-justify, flex-start);
-    align-content: flex-start;
-    min-width: 0;
-    height: 44px;
-    overflow: hidden;
-}
-
-.slot::before{
-    content: "";
-    width: 0;
-    height: 44px;
-}
-
-.place{
-    composes: label from global;
-    flex: none;
-    display: flex;
-    align-items: center;
-    gap: 0.55rem;
-    height: 44px;
-    margin: 0 0.45rem;
-    color: var(--ink-soft);
-    font-size: 0.62rem;
-    line-height: 1;
-    white-space: nowrap;
-    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7);
-}
-
-/* an ember before it, as on a project's status line */
-.place::before{
-    content: "";
-    flex: none;
-    width: 4px;
-    height: 4px;
-    background: var(--accent);
-}
-
 /* ── Arriving, and waiting ───────────────────────────────────────────────
    The world is loaded after the page, so the keys arrive a moment after it.
    They come up in four steps, the way things in the world's frame fade; and
@@ -208,8 +162,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    .key,
-    .place{
+    .key{
         animation: controls-arrive 0.4s steps(4, jump-none) both;
     }
     .play .mark{
