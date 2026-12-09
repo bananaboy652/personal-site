@@ -6,7 +6,7 @@ const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: "Will Donnelly",
-  description: "Personal portfolio website of William Myles Donnelly, [Note to self: insert SEO here.]",
+  description: "Personal website and portfolio of Will Donnelly.",
 };
 
 export default function RootLayout({

@@ -36,8 +36,7 @@
 //                      project's page: one line of it is picked
 //   project:the-slug   the same, for one project (the slug is the end of that
 //                      page's address)
-//   answered           what he says when a tower has answered somebody and he has
-//                      just turned into his sona: one line of it is picked
+//   answered           what he says when the towers have answered: one line is picked
 //   soakin, soak       (the Switchback) what he says as he settles into the bath
 //                      with whoever drove him to it (one line), and where the
 //                      conversation begins while he is in it

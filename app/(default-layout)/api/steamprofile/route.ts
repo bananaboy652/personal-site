@@ -52,6 +52,6 @@ export async function GET() {
       memberSince: player.timecreated ?? null,
     });
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : 'An unknown error occurred' }, { status: 500 });
+    return NextResponse.json({ error: 'Unavailable' }, { status: 500 });
   }
 }
