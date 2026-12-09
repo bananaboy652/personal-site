@@ -3,7 +3,7 @@
     position: relative;
     margin-top: 4.5rem;
     z-index: 910;
-    padding: 1.4rem calc(var(--site-frame) + 2rem) 1.6rem;
+    padding: 1.4rem calc(var(--site-frame) + 2rem + var(--safe-right)) calc(1.6rem + var(--safe-bottom)) calc(var(--site-frame) + 2rem + var(--safe-left));
     background-color: var(--resin);
     background-image: var(--site-slab);
     background-size: 100% 100%;
@@ -124,8 +124,8 @@
    the screen. */
 @media (max-width: 46rem) {
     .slab{
-        padding-left: calc(var(--site-frame) + 1.1rem);
-        padding-right: calc(var(--site-frame) + 1.1rem);
+        padding-left: calc(var(--site-frame) + 1.1rem + var(--safe-left));
+        padding-right: calc(var(--site-frame) + 1.1rem + var(--safe-right));
     }
     .main{
         margin-left: var(--stage-inset);

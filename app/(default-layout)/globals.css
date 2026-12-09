@@ -42,10 +42,15 @@
      side of that stage; it is nothing on a laptop, a tablet or any 16:9
      display (see the rule below this block). */
   --stage-inset: 0px;
-  --edge-y: calc(var(--site-frame) + var(--site-gap));   /* in from the top or bottom of the window (--site-frame is nothing now: there is no bezel) */
-  --edge: calc(var(--edge-y) + var(--stage-inset));      /* where panels start, in from the left (or right) */
-  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-top: env(safe-area-inset-top, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --edge-y: calc(var(--site-frame) + var(--site-gap));   /* in from the top or bottom of the window (--site-frame is nothing now: there is no bezel) */
+  --edge-top: calc(var(--edge-y) + var(--safe-top));
+  --edge: calc(var(--edge-y) + var(--stage-inset) + var(--safe-left));
+  --edge-r: calc(var(--edge-y) + var(--stage-inset) + var(--safe-right));
+  --edge-x: calc(var(--edge) + var(--edge-r));
   --indent: 1.8rem;                                    /* text set straight on the scene */
   --title-top: 7.4rem;                                 /* where a page's name hangs: just under the nav's captions */
   --col: 44rem;                                        /* the opening column */
@@ -96,13 +101,7 @@
 /* Under this width the nav has no captions hanging below it, so a page's name can sit closer to it. */
 @media (max-width: 48rem) {
   :root {
-    --title-top: 6.5rem;
-  }
-}
-
-@media (max-width: 48rem) and (max-height: 46rem) {
-  :root {
-    --title-top: 5.5rem;
+    --title-top: calc(6.2rem + var(--safe-top));
   }
 }
 
@@ -131,12 +130,6 @@
   color: var(--accent-ink);
 }
 
-html,
-body {
-  max-width: 100%;
-  overflow-x: clip;
-}
-
 body {
   background-image: var(--background-image);
   background-size: cover;
@@ -150,6 +143,10 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+}
+
+main {
+  overflow-x: clip;
 }
 
 .Link {
