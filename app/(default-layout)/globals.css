@@ -44,6 +44,8 @@
   --stage-inset: 0px;
   --edge-y: calc(var(--site-frame) + var(--site-gap));   /* in from the top or bottom of the window (--site-frame is nothing now: there is no bezel) */
   --edge: calc(var(--edge-y) + var(--stage-inset));      /* where panels start, in from the left (or right) */
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
   --indent: 1.8rem;                                    /* text set straight on the scene */
   --title-top: 7.4rem;                                 /* where a page's name hangs: just under the nav's captions */
   --col: 44rem;                                        /* the opening column */
@@ -127,6 +129,12 @@
 ::selection {
   background-color: var(--accent);
   color: var(--accent-ink);
+}
+
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 body {

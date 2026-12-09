@@ -6,7 +6,7 @@
     top: var(--edge-y);
     left: var(--edge);
     z-index: 1000;
-    max-width: calc(100vw - 2 * var(--edge));
+    max-width: calc(100% - 2 * var(--edge));
     pointer-events: none;   /* only the bar itself takes clicks */
 }
 
@@ -19,11 +19,11 @@
     composes: glassFramePill from global;
     display: flex;
     align-items: center;
-    width: var(--col);
+    width: min(var(--col), 39rem);
     max-width: 100%;
-    padding-right: calc(var(--ft) + 1.1rem);
+    padding-right: calc(var(--ft) + 1rem);
 
-    font-size: 0.93rem;
+    font-size: 0.9rem;
     font-weight: 400;
     letter-spacing: 0.005em;
     color: var(--ink-muted);
@@ -41,18 +41,24 @@
     margin-left: var(--inset);
     margin-right: 0.5rem;
     border-radius: 50%;
-    background: rgba(255, 255, 255, 0.07);
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
-    transition: background 0.15s;
+    transition: opacity 0.15s;
 }
 
 .home:hover{
-    background: rgba(255, 255, 255, 0.14);
+    opacity: 0.82;
 }
 
 .logo{
     width: 22px;
     height: 22px;
+}
+
+.toggle{
+    display: none;
+}
+
+.dropdown{
+    display: none;
 }
 
 .links{
@@ -74,20 +80,39 @@
 }
 
 .portfolio{
-    flex: 4.5;
+    flex: 4;
     color: var(--ink-muted);
 }
 
+.divider{
+    flex: none;
+    width: 1px;
+    height: 16px;
+    margin: 0 0.75rem;
+    background: rgba(255, 255, 255, 0.14);
+}
+
 .personal{
-    flex: 2;
-    margin-left: 1.5rem;
+    flex: 1.8;
     --trim: var(--accent);
 }
 
 .active,
 .inactive{
+    position: relative;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.16rem;
     padding: 0 0.55rem;
     white-space: nowrap;
+    transition: color 0.15s;
+}
+
+.slash{
+    font-family: var(--font-label);
+    font-size: 0.85em;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.28);
     transition: color 0.15s;
 }
 
@@ -96,12 +121,20 @@
     color: var(--ink);
 }
 
+.active .slash{
+    color: var(--accent);
+}
+
 .inactive{
     color: var(--ink-muted);
 }
 
 .inactive:hover{
     color: var(--ink);
+}
+
+.inactive:hover .slash{
+    color: var(--ink-soft);
 }
 
 .trim{
@@ -146,39 +179,176 @@
     background: currentColor;
 }
 
-/* Narrow screens: links scroll inside the glass well so they never bleed over the resin border. */
+@keyframes dropdown-in {
+    from {
+        opacity: 0;
+        transform: translateY(-4px);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+/* Narrow screens: compact pill bar with a dropdown menu that preserves the two labelled groups. */
 @media (max-width: 48rem) {
+    .main{
+        width: calc(100% - 2 * var(--edge));
+    }
     .nav{
-        width: auto;
-        max-width: 100%;
-        padding-right: calc(var(--ft) + 8px);
+        width: 100%;
+        padding-right: 0;
     }
     .home{
-        margin-right: 0.25rem;
+        margin-right: 0.5rem;
     }
     .links{
-        overflow-x: auto;
-        overflow-y: hidden;
-        scrollbar-width: none;
-        -webkit-overflow-scrolling: touch;
-        padding: 0 0.85rem 0 0.35rem;
-        -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 10px, #000 calc(100% - 22px), transparent 100%);
-        mask-image: linear-gradient(90deg, transparent 0, #000 10px, #000 calc(100% - 22px), transparent 100%);
-    }
-    .links::-webkit-scrollbar{
         display: none;
     }
-    .group{
+    .toggle{
+        --inset: calc(var(--ft) + 3px);
+        flex: 1;
+        min-width: 0;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+        padding: 0 var(--inset) 0 0.15rem;
+        color: var(--ink);
+        font: inherit;
+        background: none;
+        border: 0;
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+    }
+    .currentWrap{
+        display: flex;
+        align-items: baseline;
+        gap: 0.2rem;
+        min-width: 0;
+    }
+    .current{
+        font-family: var(--font-display);
+        font-size: 0.98rem;
+        font-weight: 500;
+        letter-spacing: -0.01em;
+        color: var(--ink);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .slashActive{
+        font-family: var(--font-label);
+        font-size: 0.9rem;
+        font-weight: 600;
+        color: var(--accent);
+        line-height: 1;
+    }
+    .dropSlash{
+        font-family: var(--font-label);
+        font-size: 0.9rem;
+        font-weight: 500;
+        color: rgba(255, 255, 255, 0.28);
+        line-height: 1;
+        transition: color 0.12s;
+    }
+    /* Concentric circle in the right cap of the pill, mirroring .home on the left. */
+    .toggleIcon{
         flex: none;
-        gap: 0.15rem;
+        display: grid;
+        place-items: center;
+        width: calc(58px - 2 * var(--inset));
+        height: calc(58px - 2 * var(--inset));
+        border-radius: 50%;
+        color: var(--ink-soft);
+        transition: color 0.15s;
     }
-    .personal{
-        margin-left: 0.65rem;
+    .toggle:active .toggleIcon,
+    .toggleIconOpen{
+        color: var(--ink);
     }
-    .active,
-    .inactive{
-        padding: 0 0.45rem;
-        font-size: 0.88rem;
+    .dropdown{
+        composes: glassFrame from global;
+        display: flex;
+        flex-direction: column;
+        gap: 0.95rem;
+        margin-top: 8px;
+        padding: calc(var(--ft) + 0.85rem) calc(var(--ft) + 0.95rem);
+    }
+    @media (prefers-reduced-motion: no-preference) {
+        .dropdown{
+            animation: dropdown-in 0.14s ease-out both;
+        }
+    }
+    .dropSection{
+        display: flex;
+        flex-direction: column;
+        gap: 0.3rem;
+        color: var(--ink-muted);
+    }
+    .dropPersonal{
+        --trim: var(--accent);
+    }
+    .dropHeader{
+        display: flex;
+        align-items: center;
+        gap: 0.65rem;
+        padding: 0 0.25rem 0.25rem;
+    }
+    .dropLabel{
+        composes: label from global;
+        flex: none;
+        font-size: 0.6rem;
+        line-height: 1;
+        color: var(--trim, var(--ink-muted));
+    }
+    .dropRule{
+        flex: 1;
+        height: 1px;
+        background: currentColor;
+        opacity: 0.24;
+    }
+    .dropPersonal .dropRule{
+        background: var(--accent);
+        opacity: 0.35;
+    }
+    .dropList{
+        display: flex;
+        flex-direction: column;
+    }
+    .dropRow{
+        display: flex;
+        align-items: baseline;
+        gap: 0.25rem;
+        padding: 0.58rem 0.55rem;
+        border-radius: var(--small-r);
+        border-bottom: 1px solid rgba(255, 255, 255, 0.055);
+        color: var(--ink-soft);
+        transition: background 0.12s, color 0.12s;
+    }
+    .dropRow:last-child{
+        border-bottom: 0;
+    }
+    .dropRow:hover,
+    .dropRow:active{
+        background: rgba(255, 255, 255, 0.06);
+        color: var(--ink);
+    }
+    .dropRow:hover .dropSlash{
+        color: var(--ink-soft);
+    }
+    .dropRowActive{
+        background: rgba(255, 255, 255, 0.055);
+        color: var(--ink);
+    }
+    .dropTitle{
+        flex: 1;
+        font-family: var(--font-display);
+        font-size: 1rem;
+        font-weight: 500;
+        letter-spacing: -0.015em;
+        line-height: 1.2;
     }
     .trim{
         display: none;
