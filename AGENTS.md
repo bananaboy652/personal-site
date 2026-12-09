@@ -10,7 +10,7 @@ Will's personal site (Next.js 14 on Vercel) and the three worlds in it. [README.
 
 ## Notes from inside the world
 
-On a preview deployment or in development, `N` leaves a note: the words, a picture of the frame, and where the view was (README, "Leaving notes from inside the world").
+Notes and debug tools are gated behind owner authentication (`/api/auth/login` via Google OAuth restricted to `OWNER_EMAIL`; open locally in development when OAuth is not configured). Once signed in, `N` leaves a note: the words, a picture of the frame, and where the view was.
 
 - **From a preview**, the site keeps it in a private Blob store and passes it to Hoplite's *World notes* automation, which starts a thread on it with the note in its context. There, `npm run notes -- get <id>` fetches the whole note and its picture into `.world-notes/` (prefer `get <id>` over `list`, which counts against the store's monthly cap). It uses `VERCEL_TOKEN` (a Hoplite project variable) to read the store's token from Vercel, or `WORLD_NOTES_BLOB_TOKEN` directly.
 - **From a development server**, a Preview you are running here included, a note lands in `.world-notes/` in your own workspace. If Will is leaving notes on your Preview, read them there.

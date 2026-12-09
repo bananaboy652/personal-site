@@ -1,21 +1,11 @@
-// The site's owner as his sona: a white protogen fox boy. White fur with purple
-// stripes, big paws with purple beans, a big tail. His head is shaped as a
-// fox's or a cat's is (a round skull, a distinct snout), and his face is a
-// visor: a bubbly shell of dark glass over the whole front of the head, snout
-// and all, on which his eyes glow as pixel shapes.
-//
-// There are three of him to choose between. They are the same body with
-// different numbers: how long the snout is, how the ears stand, where the
-// stripes go, what the visor shows. The one he wears on the site is C
-// (cast/looks.ts says so); the others are kept for the debug menu. What he is
-// dressed in is the same whichever is picked: cast/outfit.ts. (cast/human.ts
-// is him as a person, in the same clothes.)
+// Alternate character mesh variants (visor-faced character, three parameter sets).
+// Shared outfit comes from cast/outfit.ts; default character mesh is cast/human.ts.
 import type { Atlas, FaceState, Kit, Look, Rect, Ring, V3 } from '../engine/figure';
 import { type RGB, hash2 } from '../engine/math';
 import { type Build, Z_LOFT, along, arms, bareArms, beans, feet, handheld, hands, mix, mul, patches, playScreen, rgb, skeleton, spike, tail, torso, up } from './body';
 import { OUTFIT, cargos, paintOutfit, shirt, sleeves } from './outfit';
 
-interface Sona {
+interface AltVariant {
   id: string;
   name: string;
   note: string;
@@ -74,7 +64,7 @@ const BUILD: Build = {
 /* ---- the visor's face ----------------------------------------------------------- */
 
 /** How each set of eyes is drawn, as rows of texels: one eye (the figure's left; the other is its mirror). */
-const EYES: Record<Sona['eyes'], Record<string, string[]>> = {
+const EYES: Record<AltVariant['eyes'], Record<string, string[]>> = {
   // small upright ovals, set low: the drawing's
   oval: {
     neutral: ['.##.', '####', '####', '####', '.##.'],
@@ -105,7 +95,7 @@ const EYES: Record<Sona['eyes'], Record<string, string[]>> = {
 };
 
 /** Draw the visor: dark glass with a sheen across it, and on it the eyes and (speaking) a mouth, glowing. */
-function drawVisor(atlas: Atlas, s: Sona, f: FaceState) {
+function drawVisor(atlas: Atlas, s: AltVariant, f: FaceState) {
   const glass = rgb(s.glass);
   const sheen = rgb(s.sheen);
   const [w, h] = atlas.size('face');
@@ -152,7 +142,7 @@ function drawVisor(atlas: Atlas, s: Sona, f: FaceState) {
 
 /* ---- the body --------------------------------------------------------------------- */
 
-function build(kit: Kit, s: Sona) {
+function build(kit: Kit, s: AltVariant) {
   const HS = s.head;
   const b: Build = { ...BUILD, ear: [BUILD.ear[0] * s.earSet * HS, BUILD.ear[1] * HS, BUILD.ear[2] * HS], tail: BUILD.tail.map((v) => v * s.tailLen) };
   skeleton(kit, b);
@@ -242,7 +232,7 @@ const RIM = [0.014, -0.02, -0.05, -0.05, -0.02, 0.014, 0.04, 0.008, 0.008, 0.04]
 
 /** The head: a round furred skull, and over the whole front of it a mask: a bubbly shell of dark glass
  *  that stands a little proud of the fur, with a lip round its edge, and follows the snout to its tip. */
-function head(kit: Kit, s: Sona, c: HeadCols) {
+function head(kit: Kit, s: AltVariant, c: HeadCols) {
   const h = kit.on('head', 'head');
   const HS = s.head;
   h.scale(HS);
@@ -354,7 +344,7 @@ function head(kit: Kit, s: Sona, c: HeadCols) {
 }
 
 /** The ears: tall, pointed, purple inside and at the tip. Each is a joint of its own, so it can flick. */
-function ears(kit: Kit, s: Sona, c: { fur: RGB; stripe: RGB; furUv: Rect; earin: Rect }) {
+function ears(kit: Kit, s: AltVariant, c: { fur: RGB; stripe: RGB; furUv: Rect; earin: Rect }) {
   const H = 0.235 * s.earH;
   const W = 0.092 * s.earW;
   kit.measures.ear = H * s.head;
@@ -379,10 +369,10 @@ function ears(kit: Kit, s: Sona, c: { fur: RGB; stripe: RGB; furUv: Rect; earin:
 
 /* ---- the three of him --------------------------------------------------------------- */
 
-const A: Sona = {
+const A: AltVariant = {
   id: 'will-a',
-  name: 'A · As drawn',
-  note: 'The reference drawing made solid: a fox, tall ears, a ringed brush with a purple tip, a band on each forearm; small upright eyes in violet.',
+  name: 'Variant A',
+  note: 'Tall ears, ringed tail, upright violet eyes.',
   fur: '#f1eff6', stripe: '#8a5ad8', bean: '#a070ea', claw: '#fffdf6',
   glass: '#12142a', sheen: '#4a4f86', glow: '#9a92ff',
   piece: '#a9aebb',
@@ -393,11 +383,11 @@ const A: Sona = {
   eyes: 'oval',
 };
 
-const B: Sona = {
+const B: AltVariant = {
   ...A,
   id: 'will-b',
-  name: 'B · Wolf cut',
-  note: 'More wolf: a longer, broader snout, a heavy cheek ruff, ears set wide; slanted eyes in pink-violet; striped cheeks, forearms and crest.',
+  name: 'Variant B',
+  note: 'Broader silhouette, wide ears, slanted eyes.',
   stripe: '#7b4fd0', bean: '#9468e4',
   glass: '#16122e', sheen: '#5a4a96', glow: '#d48bff',
   piece: '#8f93a8',
@@ -408,11 +398,11 @@ const B: Sona = {
   eyes: 'slant',
 };
 
-const C: Sona = {
+const C: AltVariant = {
   ...A,
   id: 'will-c',
-  name: 'C · Soft cat',
-  note: 'The one he wears. More cat: a short round snout on a fuller skull, shorter wider ears, a huge soft brush with a long purple tip; round eyes in pale lilac.',
+  name: 'Variant C',
+  note: 'Compact proportions, shorter wider ears, round pale-lilac eyes.',
   stripe: '#9b6ee2', bean: '#b48af2',
   glass: '#141a2c', sheen: '#4f6390', glow: '#cfc4ff',
   piece: '#b9b2c6',
@@ -423,7 +413,7 @@ const C: Sona = {
   eyes: 'round',
 };
 
-const look = (s: Sona): Look => ({
+const look = (s: AltVariant): Look => ({
   id: s.id,
   role: 'will',
   name: s.name,

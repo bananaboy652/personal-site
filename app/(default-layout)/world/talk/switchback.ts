@@ -77,7 +77,7 @@ The tall one's the tower. It answers, sometimes.
 [happy] Mm. | [sleepy] Five more minutes. | [wave] I'll be right here.
 -> end
 
-// ---- when the tower has answered somebody, and he has turned into his sona ----
+// ---- when the towers have answered ----
 
 # answered
 [happy] Fur. In this weather. Good call. | [surprised] Whoa. | [happy] Oh, *much* warmer.
