@@ -111,6 +111,7 @@
         box-sizing: border-box;
         min-height: 100vh;
         min-height: 100svh;
+        min-height: var(--svh, 100svh);
         max-width: 100%;
         padding-top: var(--title-top);
         text-align: left;
