@@ -1,0 +1,241 @@
+// The long drop. Somebody on foot who has been falling for more than a moment
+// hears the air go past them and sees it go past: long thin streaks of it
+// that stand in the world, all round them and ahead of them, so that they
+// rush up past the falling eye the way snow does, whichever way it is
+// looking. The lens opens a little too (player.ts), and they meet the ground
+// with a noise that says how far they came (steps.ts). A hop, a jump, or
+// stepping off a kerb gets none of it.
+import { AdditiveBlending, BufferAttribute, BufferGeometry, DynamicDrawUsage, LineBasicMaterial, LineSegments } from 'three';
+import type { AudioEngine } from './audio';
+import { clamp, smooth } from './math';
+import type { Player } from './player';
+
+/** Metres a second of falling before any of it begins (a jump comes down at about eight), and by which it is all there. */
+const FROM = 10.5;
+const FULL = 29;
+
+/** How hard the air is going past somebody falling this fast: 0..1. */
+export const rushOf = (vy: number) => clamp((-vy - FROM) / (FULL - FROM));
+
+/** How many streaks; how near the line of the fall they stand and how far from it; and how far ahead
+ *  of the eye (below it, falling) and behind it they are kept. Metres. */
+const COUNT = 170;
+const NEAR = 0.8;
+const FAR = 13;
+const AHEAD = 40;
+const BEHIND = 18;
+/** the colour of them at their brightest: cold, a little blue */
+const TINT = [0.62, 0.7, 0.8];
+
+interface Nodes {
+  ctx: BaseAudioContext;
+  stop: (AudioBufferSourceNode | OscillatorNode)[];
+  ends: AudioNode[];
+  body: BiquadFilterNode;
+  howl: BiquadFilterNode;
+  bodyG: GainNode;
+  howlG: GainNode;
+  lowG: GainNode;
+  gust: GainNode;
+  sing: GainNode;
+}
+
+export class Fall {
+  /** how hard the air is going past, 0..1 */
+  rush = 0;
+  /** the streaks: lines that stand in the world (the engine puts this in the scene) */
+  readonly object: LineSegments;
+  private pos = new Float32Array(COUNT * 6);
+  private col = new Float32Array(COUNT * 6);
+  /** the upper end of each, where it stands */
+  private at = new Float32Array(COUNT * 3);
+  private long = new Float32Array(COUNT);
+  private lit = new Float32Array(COUNT);
+  private live = false;
+  private nodes: Nodes | null = null;
+  private quiet = 0;
+
+  constructor() {
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(this.pos, 3).setUsage(DynamicDrawUsage));
+    g.setAttribute('color', new BufferAttribute(this.col, 3).setUsage(DynamicDrawUsage));
+    this.object = new LineSegments(g, new LineBasicMaterial({ vertexColors: true, transparent: true, blending: AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }));
+    this.object.frustumCulled = false;
+    this.object.renderOrder = 24;
+    this.object.visible = false;
+  }
+
+  /** Every frame. `on`: somebody is on foot (not driving, not being carried). */
+  update(dt: number, pl: Player, on: boolean, audio: AudioEngine) {
+    const want = on && !pl.onGround && !pl.swimming && !pl.flying ? rushOf(pl.vy) : 0;
+    // it gathers as the fall does, and stops dead at the ground
+    this.rush = want > this.rush ? this.rush + (want - this.rush) * Math.min(1, dt * 10) : want;
+    this.voice(dt, audio);
+
+    const k = this.rush;
+    if (k <= 0) {
+      if (this.live) {
+        this.live = false;
+        this.object.visible = false;
+      }
+      return;
+    }
+    // The way they are going (down, and whatever else): the streaks lie along it. Two more directions
+    // square to it, to scatter them round it.
+    const sp = Math.hypot(pl.vx, pl.vy, pl.vz) || 1;
+    const dx = pl.vx / sp, dy = pl.vy / sp, dz = pl.vz / sp;
+    const flat = Math.hypot(dx, dz);
+    let ax = 1, ay = 0, az = 0;
+    if (flat > 1e-3) {
+      ax = dz / flat;
+      az = -dx / flat;
+    }
+    const bx = dy * az - dz * ay, by = dz * ax - dx * az, bz = dx * ay - dy * ax;
+    const ex = pl.x, ey = pl.y + pl.eye, ez = pl.z;
+    const fresh = !this.live;
+    this.live = true;
+    this.object.visible = true;
+    // (the faster the fall, the longer they are drawn: at full tilt a good fourteen metres)
+    const reach = 3 + 12 * k;
+    const { at, pos, col } = this;
+    for (let i = 0; i < COUNT; i++) {
+      const o = i * 3;
+      let rx = at[o] - ex, ry = at[o + 1] - ey, rz = at[o + 2] - ez;
+      let s = rx * dx + ry * dy + rz * dz;
+      const off = Math.hypot(rx - dx * s, ry - dy * s, rz - dz * s);
+      if (fresh || s < -BEHIND || s > AHEAD + 8 || off > FAR + 4) {
+        // gone by (or left behind by a change of course): stood again ahead. The first time they are
+        // stood all the way along, so that the air is full of them at once. More of them close in than
+        // far out: it is the near ones that say what is happening.
+        const turn = Math.random() * Math.PI * 2;
+        const r = NEAR + (FAR - NEAR) * Math.pow(Math.random(), 1.7);
+        s = fresh ? -BEHIND + Math.random() * (AHEAD + BEHIND) : AHEAD * (0.6 + 0.4 * Math.random());
+        const cu = Math.cos(turn) * r, cv = Math.sin(turn) * r;
+        rx = dx * s + ax * cu + bx * cv;
+        ry = dy * s + ay * cu + by * cv;
+        rz = dz * s + az * cu + bz * cv;
+        at[o] = ex + rx;
+        at[o + 1] = ey + ry;
+        at[o + 2] = ez + rz;
+        this.long[i] = 0.45 + 0.55 * Math.random();
+        this.lit[i] = 0.3 + 0.7 * Math.random();
+      }
+      const len = reach * this.long[i];
+      const p = i * 6;
+      pos[p] = at[o];
+      pos[p + 1] = at[o + 1];
+      pos[p + 2] = at[o + 2];
+      pos[p + 3] = at[o] + dx * len;
+      pos[p + 4] = at[o + 1] + dy * len;
+      pos[p + 5] = at[o + 2] + dz * len;
+      // bright at the end that leads (the upper one, as it goes up past the eye), dying away down its length;
+      // and brought up out of nothing as it is first come upon, far ahead
+      const b = Math.pow(k, 1.15) * this.lit[i] * smooth(AHEAD + 8, AHEAD - 12, s) * smooth(-BEHIND, -BEHIND + 6, s);
+      col[p] = TINT[0] * b;
+      col[p + 1] = TINT[1] * b;
+      col[p + 2] = TINT[2] * b;
+      col[p + 3] = col[p + 4] = col[p + 5] = 0;
+    }
+    const g = this.object.geometry;
+    g.attributes.position.needsUpdate = true;
+    g.attributes.color.needsUpdate = true;
+  }
+
+  /** The sound of it: not a hiss. A body of air going past, low and wide, that opens and rises as the
+   *  fall quickens; a hollow note in it, as wind has in the ears, that climbs with it and wavers; and
+   *  under both a buffeting. It comes and goes in gusts, slowly, the way wind does. */
+  private voice(dt: number, audio: AudioEngine) {
+    const g = audio.graph();
+    const k = this.rush;
+    this.quiet = k > 0 ? 0 : this.quiet + dt;
+    if (!g || this.quiet > 1.2) {
+      this.hush();
+      return;
+    }
+    if (!this.nodes) {
+      if (k <= 0) return;
+      const ctx = g.ctx;
+      const noise = () => {
+        const s = ctx.createBufferSource();
+        s.buffer = g.pink;
+        s.loop = true;
+        s.start(ctx.currentTime, Math.random() * 2);
+        return s;
+      };
+      const filter = (type: BiquadFilterType, f: number, q: number) => {
+        const n = ctx.createBiquadFilter();
+        n.type = type;
+        n.frequency.value = f;
+        n.Q.value = q;
+        return n;
+      };
+      const gain = (v = 0) => {
+        const n = ctx.createGain();
+        n.gain.value = v;
+        return n;
+      };
+      const [n1, n2] = [noise(), noise()];
+      // the body: everything above a cutoff that opens with the speed is taken off, twice over
+      const body = filter('lowpass', 200, 0.5);
+      const bodyG = gain();
+      n1.connect(body).connect(filter('lowpass', 1500, 0.5)).connect(bodyG).connect(g.out);
+      // the note in it
+      const howl = filter('bandpass', 260, 5);
+      const howlG = gain();
+      n2.connect(howl).connect(howlG).connect(g.out);
+      // the buffeting
+      const lowG = gain();
+      n2.connect(filter('lowpass', 85, 0.7)).connect(lowG).connect(g.out);
+      // gusts: two slow swells out of step, on the loudness of the body and on the pitch of the note
+      const gust = gain();
+      const sing = gain();
+      const swells = [0.31, 0.83].map((hz, i) => {
+        const o = ctx.createOscillator();
+        o.frequency.value = hz;
+        const share = gain(i ? 0.4 : 0.6);
+        o.connect(share);
+        share.connect(gust);
+        share.connect(sing);
+        o.start();
+        return o;
+      });
+      gust.connect(bodyG.gain);
+      sing.connect(howl.frequency);
+      this.nodes = { ctx, stop: [n1, n2, ...swells], ends: [bodyG, howlG, lowG, gust, sing], body, howl, bodyG, howlG, lowG, gust, sing };
+    }
+    const n = this.nodes;
+    const t = n.ctx.currentTime;
+    // (it comes up over a tenth of a second or so, and is cut off short when the ground arrives)
+    const ease = k > 0 ? 0.08 : 0.014;
+    n.body.frequency.setTargetAtTime(170 + 900 * k, t, 0.1);
+    n.howl.frequency.setTargetAtTime(230 + 400 * k, t, 0.12);
+    n.bodyG.gain.setTargetAtTime(0.25 * Math.pow(k, 1.25), t, ease);
+    n.howlG.gain.setTargetAtTime(0.13 * Math.pow(k, 1.5), t, ease);
+    n.lowG.gain.setTargetAtTime(0.11 * k, t, ease);
+    n.gust.gain.setTargetAtTime(0.06 * k, t, ease);
+    n.sing.gain.setTargetAtTime(45 * k, t, 0.1);
+  }
+
+  private hush() {
+    const n = this.nodes;
+    if (!n) return;
+    this.nodes = null;
+    for (const s of n.stop) {
+      try {
+        s.stop();
+      } catch {
+        /* never started */
+      }
+      s.disconnect();
+    }
+    for (const e of n.ends) e.disconnect();
+  }
+
+  dispose() {
+    this.hush();
+    this.live = false;
+    this.object.visible = false;
+    this.rush = 0;
+    this.object.geometry.dispose();
+  }
+}

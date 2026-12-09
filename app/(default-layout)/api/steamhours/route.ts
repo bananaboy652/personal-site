@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 
+// Without this the route is rendered once at build time, so the total stays
+// frozen at whatever it was on the day of the last deploy. Refresh it hourly.
+export const revalidate = 3600;
+
 type SteamGame = {
   playtime_forever: number;
 };
@@ -28,6 +32,6 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({ totalHours });
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : 'An unknown error occurred' }, { status: 500 });
+    return NextResponse.json({ error: 'Unavailable' }, { status: 500 });
   }
 }

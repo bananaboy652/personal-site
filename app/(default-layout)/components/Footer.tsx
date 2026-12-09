@@ -2,7 +2,9 @@
 
 import styles from "./Footer.module.css"
 import Image from "next/image"
+import Link from "next/link"
 import ContactWidget from "./ContactWidget"
+import HomeLink from "./HomeLink"
 
 export default function Footer(){
 
@@ -11,7 +13,8 @@ export default function Footer(){
     const currentYear = currentDate.getFullYear()
 
     return(
-        <div>
+        <>
+        <footer className={styles.slab}>
         <div className={styles.main}>
             <div className={styles.UpperContent}>
                 <div className={styles.ContactContainer}>
@@ -21,21 +24,20 @@ export default function Footer(){
                 </div>
                 <div className={styles.PagesContainer}>
                     <div className={styles.Collumn}>
-                        <h2 className={styles.h2}><a href="/">✨ About me</a></h2>
-                        <h2 className={styles.h2}><a href="/#project">💻 Projects</a></h2>
-                        <h2 className={styles.h2}><a href="/#tools">🛠️ Tools</a></h2>
-                        <h2 className={styles.h2}><a href="/#experience">🧠 Experience</a></h2>
+                        <h2 className={styles.h2}><HomeLink>✨ About me</HomeLink></h2>
+                        <h2 className={styles.h2}><Link href="/#project">💻 Projects</Link></h2>
+                        <h2 className={styles.h2}><Link href="/#tools">🛠️ Tools</Link></h2>
+                        <h2 className={styles.h2}><Link href="/#experience">🧠 Experience</Link></h2>
                     </div>
                     <div className={styles.Collumn}>
-                        <h2 className={styles.h2}><a href="/games">🎮 Video games</a></h2>
-                        <h2 className={styles.h2}><a href="/media">🍿 Media</a></h2>
-                        <h2 className={styles.h2}><a href="/cv">📄 CV</a></h2>
+                        <h2 className={styles.h2}><Link href="/games">🎮 Video games</Link></h2>
+                        <h2 className={styles.h2}><Link href="/media">🍿 Media</Link></h2>
                     </div>
                 </div>
             </div>
             <div className={styles.LowerContent}>
                 <div className={styles.NoIdea}>
-                    <Image 
+                    <Image
                         src="/images/bisexualheart.png"
                         alt="bisexual heart emoji"
                         className={styles.Heart}
@@ -43,7 +45,7 @@ export default function Footer(){
                         height={12}
                     />
                     <h3 className={styles.h3}>I have no idea what I'm doing</h3>
-                    <Image 
+                    <Image
                         src="/images/bisexualheart.png"
                         alt="bisexual heart emoji"
                         className={styles.Heart}
@@ -54,6 +56,7 @@ export default function Footer(){
                 <h3 className={styles.h3}>Copyright © Will Donnelly {currentYear}, all rights reserved.</h3>
             </div>
         </div>
-    </div>
+        </footer>
+        </>
     )
 }
