@@ -295,6 +295,7 @@
         padding-top: calc(var(--title-top) + 0.4rem);
         min-height: 58vh;
         min-height: 58svh;
+        min-height: calc(var(--svh, 100svh) * 0.58);
     }
     .lead{
         margin-top: 0;

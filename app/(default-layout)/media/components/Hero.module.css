@@ -68,6 +68,7 @@
         box-sizing: border-box;
         min-height: 100vh;
         min-height: 100svh;
+        min-height: var(--svh, 100svh);
         margin-top: 0;
         padding-top: var(--title-top);
         --controls-gap: 1.05rem;
