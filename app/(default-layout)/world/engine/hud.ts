@@ -215,9 +215,9 @@ export class Hud {
     if (this.toasts.length > 3) this.toasts.shift();
   }
 
-  /** The name of the place, written out letter by letter. */
-  title(title: string, sub = '', seconds = 6.5) {
-    this.card = { title, sub, t: 0, life: seconds };
+  /** Place-name title cards are disabled so map names stay off the page view. */
+  title(_title: string, _sub = '', _seconds = 6.5) {
+    this.card = null;
   }
 
   /** The place's name is up at the moment (anything else that wants the same patch of frame can wait for it). */
