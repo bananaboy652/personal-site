@@ -2,7 +2,7 @@
     display: flex;
     margin-left: var(--edge);
     position: relative;
-    max-width: min(58rem, calc(100vw - 2 * var(--edge)));
+    max-width: min(58rem, calc(100% - 2 * var(--edge)));
     justify-content: space-between;
     flex-wrap: wrap;
     margin-bottom: -1rem;

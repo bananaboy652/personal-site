@@ -2,7 +2,7 @@
     composes: glassFrame from global;
 
     margin-left: var(--edge);
-    max-width: min(58rem, calc(100vw - 2 * var(--edge)));
+    max-width: min(58rem, calc(100% - 2 * var(--edge)));
     margin-top: 1.1rem;
     padding: calc(var(--ft) + 1.1rem) calc(var(--ft) + 1.3rem);
 
@@ -28,7 +28,7 @@
    an upright screen (see below). */
 .head{
     margin-left: var(--edge);
-    max-width: calc(100vw - 2 * var(--edge));
+    max-width: calc(100% - 2 * var(--edge));
     margin-top: calc(var(--title-top) + 0.85rem);
     --controls-gap: 0rem;
 }

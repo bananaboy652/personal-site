@@ -293,6 +293,9 @@ export class Engine {
   /** who is about: the site's owner, and the visitor's own character (people.ts) */
   readonly people: People;
   readonly stats = { fps: 0, ms: 0, w: 0, h: 0, scale: 1, calls: 0, tris: 0 };
+  /** Last CSS size used for the backing canvas; on mobile we lock height to the max seen for a given width
+   *  so dynamic browser toolbars expanding/contracting on scroll never reallocate or flicker the WebGL buffer. */
+  private hostSize = { w: 0, h: 0 };
   level: Level | null = null;
   time = 0;
   /** the window is taller than it is wide (a phone held upright) */
@@ -494,9 +497,20 @@ export class Engine {
   /** The frame is drawn small and scaled up by a whole number of device
    *  pixels, so every picture element lands on the screen as a clean square. */
   resize() {
+    const cw = this.host.clientWidth;
+    const ch = this.host.clientHeight;
+    if (cw <= 0 || ch <= 0) return;
+    const coarse = this.touch || (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches);
+    if (coarse && cw === this.hostSize.w && ch < this.hostSize.h) {
+      // Browser chrome (address/bottom bar) expanded on scroll: keep the larger backing buffer so the scene stays steady.
+      return;
+    }
+    const effH = coarse && cw === this.hostSize.w ? Math.max(ch, this.hostSize.h) : ch;
+    this.hostSize.w = cw;
+    this.hostSize.h = effH;
     const dpr = window.devicePixelRatio || 1;
-    const devW = Math.max(1, Math.round(this.host.clientWidth * dpr));
-    const devH = Math.max(1, Math.round(this.host.clientHeight * dpr));
+    const devW = Math.max(1, Math.round(cw * dpr));
+    const devH = Math.max(1, Math.round(effH * dpr));
     const scale = Math.max(1, Math.round(devH / this.settings.lines));
     const w = Math.ceil(devW / scale);
     const h = Math.ceil(devH / scale);
@@ -516,7 +530,23 @@ export class Engine {
     }
     this.hud.centred = portrait;
     this.applySettings();
+    // Redraw immediately after setSize() so the freshly cleared WebGL buffer never flashes black before the next rAF.
+    if (this.level && this.frames > 0) this.repaint();
     this.onResize?.();
+  }
+
+  /** Synchronously re-renders the current camera/scene into the resized buffer without advancing simulation time. */
+  private repaint() {
+    const r = this.renderer;
+    this.camera.updateProjectionMatrix();
+    r.setRenderTarget(this.target);
+    r.render(this.scene, this.camera);
+    r.autoClear = false;
+    this.knife.draw(r);
+    r.render(this.hud.scene, this.hud.camera);
+    r.autoClear = true;
+    r.setRenderTarget(null);
+    r.render(this.postScene, this.postCam);
   }
 
   applySettings() {

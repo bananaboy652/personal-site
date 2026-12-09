@@ -8,7 +8,7 @@
    the home page, with its status and its tags beneath. */
 .head{
     width: var(--col);
-    max-width: calc(100vw - 2 * var(--edge));
+    max-width: calc(100% - 2 * var(--edge));
     margin-left: var(--edge);
     /* (set smaller than the name on the home page, it would otherwise ride up into the nav's captions) */
     margin-top: calc(var(--title-top) + 0.4rem);
@@ -61,7 +61,7 @@
 
     box-sizing: border-box;
     width: var(--col);
-    max-width: calc(100vw - 2 * var(--edge));
+    max-width: calc(100% - 2 * var(--edge));
     margin-left: var(--edge);
     margin-top: 1.5rem;
     padding: calc(var(--ft) + 0.9rem);
@@ -136,7 +136,7 @@
 
     box-sizing: border-box;
     width: var(--col);
-    max-width: calc(100vw - 2 * var(--edge));
+    max-width: calc(100% - 2 * var(--edge));
     margin-left: var(--edge);
     padding: calc(var(--ft) + 1.05rem) calc(var(--ft) + 1.25rem);
 
@@ -177,7 +177,7 @@
     gap: var(--site-gap);
     box-sizing: border-box;
     width: var(--col);
-    max-width: calc(100vw - 2 * var(--edge));
+    max-width: calc(100% - 2 * var(--edge));
     margin-left: var(--edge);
     margin-top: 2.2rem;
 }

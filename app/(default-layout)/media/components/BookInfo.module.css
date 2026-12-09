@@ -2,7 +2,7 @@
     margin-left: var(--edge);
     display: flex;
     flex-wrap: wrap;
-    max-width: min(58rem, calc(100vw - 2 * var(--edge)));
+    max-width: min(58rem, calc(100% - 2 * var(--edge)));
     padding: 1rem;
     justify-content: space-between;
 }
@@ -85,7 +85,7 @@
 
     margin-left: var(--edge);
     width: 100%;
-    max-width: min(58rem, calc(100vw - 2 * var(--edge)));
+    max-width: min(58rem, calc(100% - 2 * var(--edge)));
     padding: calc(var(--ft) + 1.1rem) calc(var(--ft) + 1.3rem);
 
     color: var(--ink-soft);

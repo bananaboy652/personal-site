@@ -6,7 +6,7 @@
     top: var(--edge-y);
     left: var(--edge);
     z-index: 1000;
-    max-width: calc(100vw - 2 * var(--edge));
+    max-width: calc(100% - 2 * var(--edge));
     pointer-events: none;   /* only the bar itself takes clicks */
 }
 
@@ -193,7 +193,7 @@
 /* Narrow screens: compact pill bar with a dropdown menu that preserves the two labelled groups. */
 @media (max-width: 48rem) {
     .main{
-        width: calc(100vw - 2 * var(--edge));
+        width: calc(100% - 2 * var(--edge));
     }
     .nav{
         width: 100%;
@@ -266,14 +266,6 @@
     }
     .toggle:active .toggleIcon,
     .toggleIconOpen{
-        color: var(--ink);
-    }
-    .chevron{
-        flex: none;
-        transition: transform 0.16s ease;
-    }
-    .chevronOpen{
-        transform: rotate(180deg);
         color: var(--ink);
     }
     .dropdown{
