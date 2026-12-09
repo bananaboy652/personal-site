@@ -16,6 +16,12 @@ On a preview deployment or in development, `N` leaves a note: the words, a pictu
 - **From a development server**, a Preview you are running here included, a note lands in `.world-notes/` in your own workspace. If Will is leaving notes on your Preview, read them there.
 - **To stand where Will stood**, open the note's page with `?debug&intro=none&world=<where.world>&cam=<where.eye>`, adding `&mood=<where.mood>` when it has one, and compare what you see with his picture.
 
+## Vercel
+
+- Every pushed branch gets a preview deployment. Production is `master`'s, and the redesign is not to go live yet: nothing is deployed or promoted to production until Will says so.
+- Previews stay behind Vercel's login. The notes route takes a note from anybody who can open a preview, hands the notes back to them, and an agent is started on each: so Deployment Protection is not switched off and no way round it is made. (`vercel curl` reaches a protected preview with a Vercel token.)
+- The notes store is already there: a private Blob store, `world-notes`, connected to the Preview and Development environments (`BLOB_READ_WRITE_TOKEN`). Do not make another. On the free plan it allows 2,000 writes and listings a month and is shut for thirty days once that is passed; a note costs two and every `npm run notes -- list` one, so fetch a note by its id and list only when nothing else will do.
+
 ## Looking at the world
 
 Headless Chrome draws the worlds with SwiftShader (`--disable-gpu-sandbox`). The engine drops lines when frames come slowly, so a still from a slow machine is coarser than what Will sees; `?lines=720` is the most it draws (480 by default).
