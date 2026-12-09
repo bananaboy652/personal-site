@@ -98,6 +98,12 @@
   }
 }
 
+@media (max-width: 68rem) and (max-height: 46rem) {
+  :root {
+    --title-top: 5.5rem;
+  }
+}
+
 /* Scrollbar: made of the same resin as the frame it sits beside. */
 ::-webkit-scrollbar {
   width: 12px;
