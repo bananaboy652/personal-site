@@ -3,7 +3,7 @@
    the window is left to the view. */
 .main{
     width: var(--col);
-    max-width: calc(100vw - 2 * var(--edge));
+    max-width: calc(100% - 2 * var(--edge));
     margin-left: var(--edge);
     margin-top: var(--title-top);
 }

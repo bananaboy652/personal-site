@@ -133,9 +133,15 @@ export default function Navbar(){
                         <span className={styles.current}>{currentLabel}</span>
                     </span>
                     <span className={open ? `${styles.toggleIcon} ${styles.toggleIconOpen}` : styles.toggleIcon} aria-hidden="true">
-                        <svg className={open ? `${styles.chevron} ${styles.chevronOpen}` : styles.chevron} width="13" height="13" viewBox="0 0 12 12" fill="none">
-                            <path d="M2.5 4.5L6 8L9.5 4.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                        </svg>
+                        {open ? (
+                            <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+                                <path d="M3 3L11 11M11 3L3 11" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                            </svg>
+                        ) : (
+                            <svg width="15" height="14" viewBox="0 0 15 14" fill="none">
+                                <path d="M1.5 3H13.5M1.5 7H13.5M1.5 11H13.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                            </svg>
+                        )}
                     </span>
                 </button>
                 <div className={styles.links}>

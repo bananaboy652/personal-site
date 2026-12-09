@@ -443,10 +443,8 @@ export class Runtime {
       // of it left clear as a window on the world. The clear part runs from under the name down to the
       // first panel, which is off the foot of the screen until the page is scrolled.
       e.setFocus(this.level?.portraitFocus ?? 0.5);
-      // The frame is as tall as the screen gets with the browser's bars away; while they are showing,
-      // the foot of it is under them. The picture is slid up by that much, so that what a world puts
-      // at the foot of its view (somebody lying in the grass) is seen from the first moment.
-      e.setLift(clamp((FH - H) / FH, 0, 0.2));
+      // Keep camera lift steady on mobile so collapsing/expanding browser bars never snap the background world.
+      e.setLift(0);
       e.setPanels([]);
       let head = (nav?.bottom ?? edge) + 6;
       let top = H;
