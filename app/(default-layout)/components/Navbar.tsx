@@ -7,15 +7,15 @@ import HomeLink from "./HomeLink"
 import styles from "./Navbar.module.css"
 
 const PORTFOLIO_ITEMS = [
-    { id: 'hero', index: '01', label: 'About me', href: '/' },
-    { id: 'project', index: '02', label: 'Projects', href: '/#project' },
-    { id: 'tools', index: '03', label: 'Tools', href: '/#tools' },
-    { id: 'experience', index: '04', label: 'Experience', href: '/#experience' },
+    { id: 'hero', label: 'About me', href: '/' },
+    { id: 'project', label: 'Projects', href: '/#project' },
+    { id: 'tools', label: 'Tools', href: '/#tools' },
+    { id: 'experience', label: 'Experience', href: '/#experience' },
 ] as const;
 
 const PERSONAL_ITEMS = [
-    { path: '/games', index: '05', label: 'Games' },
-    { path: '/media', index: '06', label: 'Media' },
+    { path: '/games', label: 'Games' },
+    { path: '/media', label: 'Media' },
 ] as const;
 
 export default function Navbar(){
@@ -125,16 +125,16 @@ export default function Navbar(){
                     className={styles.toggle}
                     aria-expanded={open}
                     aria-controls="mobile-nav-menu"
+                    aria-label={open ? 'Close navigation menu' : 'Open navigation menu'}
                     onClick={() => setOpen((v) => !v)}
                 >
                     <span className={styles.currentWrap}>
-                        <span className={styles.dot} aria-hidden="true" />
+                        <span className={styles.slashActive} aria-hidden="true">/</span>
                         <span className={styles.current}>{currentLabel}</span>
                     </span>
-                    <span className={styles.toggleAction} aria-hidden="true">
-                        <span className={styles.toggleWord}>{open ? 'Close' : 'Menu'}</span>
-                        <svg className={open ? `${styles.chevron} ${styles.chevronOpen}` : styles.chevron} width="12" height="12" viewBox="0 0 12 12" fill="none">
-                            <path d="M2.5 4.5L6 8L9.5 4.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="square" />
+                    <span className={open ? `${styles.toggleIcon} ${styles.toggleIconOpen}` : styles.toggleIcon} aria-hidden="true">
+                        <svg className={open ? `${styles.chevron} ${styles.chevronOpen}` : styles.chevron} width="13" height="13" viewBox="0 0 12 12" fill="none">
+                            <path d="M2.5 4.5L6 8L9.5 4.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
                         </svg>
                     </span>
                 </button>
@@ -143,10 +143,12 @@ export default function Navbar(){
                         {PORTFOLIO_ITEMS.map((item) =>
                             item.id === 'hero' ? (
                                 <HomeLink key={item.id} className={sectionClass(item.id)}>
+                                    <span className={styles.slash} aria-hidden="true">/</span>
                                     {item.label}
                                 </HomeLink>
                             ) : (
                                 <Link key={item.id} href={item.href} className={sectionClass(item.id)}>
+                                    <span className={styles.slash} aria-hidden="true">/</span>
                                     {item.label}
                                 </Link>
                             )
@@ -159,6 +161,7 @@ export default function Navbar(){
                     <div className={`${styles.group} ${styles.personal}`}>
                         {PERSONAL_ITEMS.map((item) => (
                             <Link key={item.path} href={item.path} className={pageClass(item.path)}>
+                                <span className={styles.slash} aria-hidden="true">/</span>
                                 {item.label}
                             </Link>
                         ))}
@@ -181,9 +184,8 @@ export default function Navbar(){
                                 const cls = active ? `${styles.dropRow} ${styles.dropRowActive}` : styles.dropRow;
                                 const inner = (
                                     <>
-                                        <span className={styles.dropIndex}>{item.index}</span>
+                                        <span className={active ? styles.slashActive : styles.dropSlash} aria-hidden="true">/</span>
                                         <span className={styles.dropTitle}>{item.label}</span>
-                                        <span className={active ? styles.dropMarkActive : styles.dropMark} aria-hidden="true" />
                                     </>
                                 );
                                 return item.id === 'hero' ? (
@@ -209,9 +211,8 @@ export default function Navbar(){
                                 const cls = active ? `${styles.dropRow} ${styles.dropRowActive}` : styles.dropRow;
                                 return (
                                     <Link key={item.path} href={item.path} className={cls} onClick={close}>
-                                        <span className={styles.dropIndex}>{item.index}</span>
+                                        <span className={active ? styles.slashActive : styles.dropSlash} aria-hidden="true">/</span>
                                         <span className={styles.dropTitle}>{item.label}</span>
-                                        <span className={active ? styles.dropMarkActive : styles.dropMark} aria-hidden="true" />
                                     </Link>
                                 );
                             })}
