@@ -1,6 +1,6 @@
 .main{
     margin-left: var(--edge);
-    max-width: min(58rem, calc(100% - 2 * var(--edge)));
+    max-width: min(58rem, calc(100% - var(--edge-x)));
     margin-top: 11rem;
 }
 

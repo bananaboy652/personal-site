@@ -3,10 +3,10 @@
    radius plus that gap, so that the two curves shared a centre). */
 .main{
     position: fixed;
-    top: var(--edge-y);
+    top: var(--edge-top);
     left: var(--edge);
     z-index: 1000;
-    max-width: calc(100% - 2 * var(--edge));
+    max-width: calc(100% - var(--edge-x));
     pointer-events: none;   /* only the bar itself takes clicks */
 }
 
@@ -193,7 +193,7 @@
 /* Narrow screens: compact pill bar with a dropdown menu that preserves the two labelled groups. */
 @media (max-width: 48rem) {
     .main{
-        width: calc(100% - 2 * var(--edge));
+        width: calc(100% - var(--edge-x));
     }
     .nav{
         width: 100%;
