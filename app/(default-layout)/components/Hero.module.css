@@ -76,6 +76,18 @@
     color: var(--accent);
 }
 
+/* Tablet & compact screens: scale the title down so it stays airy over the world. */
+@media (max-width: 68rem) {
+    .titlecard{
+        font-size: clamp(2.8rem, 6vw, 4.1rem);
+    }
+    .titlecard_h2{
+        font-size: clamp(1.45rem, 3vw, 2.1rem);
+        line-height: 1.25;
+        margin-bottom: 0.65rem;
+    }
+}
+
 /* Narrow screens: the same block, set smaller. */
 @media (max-width: 46rem) {
     .titlecard{
@@ -88,12 +100,9 @@
     }
 }
 
-/* An upright screen (a phone, or a tablet held upright) opens as a title
-   screen: the nav and this block at the top, and the rest of the first screen
-   left empty as a window on the world. The page proper starts below the fold.
-   (9/10 is the shape at which the world's own camera switches to its upright
-   view.) */
-@media (max-aspect-ratio: 9/10) {
+/* Phones and tablets open as a clean title screen over the world, with the
+   intro cards starting below the fold instead of covering the scene. */
+@media (max-aspect-ratio: 9/10), (max-width: 68rem) {
     .main{
         box-sizing: border-box;
         margin-top: 0;

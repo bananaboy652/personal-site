@@ -72,32 +72,34 @@ export default function Navbar(){
                         height={22}
                     />
                 </HomeLink>
-                <div className={`${styles.group} ${styles.portfolio}`}>
-                    <HomeLink className={sectionClass('hero')}>
-                        ✨ About me
-                    </HomeLink>
-                    <Link href="/#project" className={sectionClass('project')}>
-                        💻 Projects
-                    </Link>
-                    <Link href="/#tools" className={sectionClass('tools')}>
-                        🛠️ Tools
-                    </Link>
-                    <Link href="/#experience" className={sectionClass('experience')}>
-                        🧠 Experience
-                    </Link>
-                    <div className={trimClass} aria-hidden="true">
-                        <p className={styles.trimText}>(Boring portfolio stuff.)</p>
+                <div className={styles.links}>
+                    <div className={`${styles.group} ${styles.portfolio}`}>
+                        <HomeLink className={sectionClass('hero')}>
+                            ✨ About me
+                        </HomeLink>
+                        <Link href="/#project" className={sectionClass('project')}>
+                            💻 Projects
+                        </Link>
+                        <Link href="/#tools" className={sectionClass('tools')}>
+                            🛠️ Tools
+                        </Link>
+                        <Link href="/#experience" className={sectionClass('experience')}>
+                            🧠 Experience
+                        </Link>
+                        <div className={trimClass} aria-hidden="true">
+                            <p className={styles.trimText}>(Boring portfolio stuff.)</p>
+                        </div>
                     </div>
-                </div>
-                <div className={`${styles.group} ${styles.personal}`}>
-                    <Link href="/games" className={pageClass('/games')}>
-                        🎮 Games
-                    </Link>
-                    <Link href="/media" className={pageClass('/media')}>
-                        🍿 Media
-                    </Link>
-                    <div className={trimClass} aria-hidden="true">
-                        <p className={styles.trimText}>(Fun personal stuff.)</p>
+                    <div className={`${styles.group} ${styles.personal}`}>
+                        <Link href="/games" className={pageClass('/games')}>
+                            🎮 Games
+                        </Link>
+                        <Link href="/media" className={pageClass('/media')}>
+                            🍿 Media
+                        </Link>
+                        <div className={trimClass} aria-hidden="true">
+                            <p className={styles.trimText}>(Fun personal stuff.)</p>
+                        </div>
                     </div>
                 </div>
             </nav>
