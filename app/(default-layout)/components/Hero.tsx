@@ -16,7 +16,7 @@ export default function Hero(){
         <div className={styles.titlecard} data-world-title>
             <h1>Will Donnelly</h1>
             <div className={styles.titlecard_h2}>
-                <TypewriterText text={['Hi there.', 'Greetings traveller!', 'Welcome.', 'Hello World!', 'Salutations!', 'Wassup?', 'Ciao.', 'Howdy!', 'Don\'t panic.', 'The answer is 42.', 'The cake is a lie.', 'Arise, Tarnished.', 'Praise the sun!', 'Good morning 47.', 'Buy a defuser.', 'Snake? Snake!', 'Still reading?', 'Well.', 'I hope you\'re -', 'having a nice day!']} />
+                <TypewriterText text="Building the future, one byte at a time." accent="byte" />
             </div>
             <ContactWidget />
             {/* Play, full screen and sound: the way into the world behind the page. */}

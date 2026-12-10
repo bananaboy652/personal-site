@@ -1,3 +1,41 @@
-.lastChar{
+.typewriter{
+    display: grid;
+}
+
+.typewriter > *{
+    grid-area: 1 / 1;
+}
+
+.ghost{
+    visibility: hidden;
+}
+
+.lit{
     color: var(--accent);
+}
+
+.cursor{
+    position: relative;
+    left: 3px;
+    color: var(--accent);
+    animation: blink 0.8s infinite;
+}
+
+.done{
+    animation-iteration-count: 2;
+    animation-fill-mode: forwards;
+}
+
+@keyframes blink{
+    from{ opacity: 1; }
+    to{ opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce){
+    .cursor{
+        animation: none;
+    }
+    .done{
+        opacity: 0;
+    }
 }

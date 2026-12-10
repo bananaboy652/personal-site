@@ -2,39 +2,48 @@
 
 // components/TypewriterText.tsx
 import React from 'react';
-import { useTypewriter, Cursor } from 'react-simple-typewriter';
+import { useTypewriter } from 'react-simple-typewriter';
 import styles from './TypewriterText.module.css';
 
 interface TypewriterTextProps {
-  text: string[];
+  text: string;
+  /** A word in `text` that stays in the accent colour once typed. */
+  accent?: string;
 }
 
-const TypewriterText: React.FC<TypewriterTextProps> = ({ text }) => {
-  const [typewriterText] = useTypewriter({
-    words: text,
-    loop: false,
+const TypewriterText: React.FC<TypewriterTextProps> = ({ text, accent }) => {
+  const [typed] = useTypewriter({
+    words: [text],
+    loop: 1,
     typeSpeed: 70,
-    deleteSpeed: 50,
-    delaySpeed: 1000,
   });
+  const done = typed === text;
 
-  const renderTextWithStyledLastChar = (text: string) => {
-    if (!text) return null;
-    const lastChar = text.slice(-1);
-    const rest = text.slice(0, -1);
+  const from = accent ? text.indexOf(accent) : -1;
+  const to = accent && from >= 0 ? from + accent.length : -1;
+  // The letter just typed is lit, and so is the accent word.
+  const lit = (i: number) => i === typed.length - 1 || (i >= from && i < to);
 
-    return (
-      <span>
-        {rest}
-        <span className={styles.lastChar}>{lastChar}</span>
-      </span>
-    );
-  };
+  const runs: { lit: boolean; text: string }[] = [];
+  for (let i = 0; i < typed.length; i++) {
+    const last = runs[runs.length - 1];
+    if (last && last.lit === lit(i)) last.text += typed[i];
+    else runs.push({ lit: lit(i), text: typed[i] });
+  }
 
   return (
     <div className={styles.typewriter}>
-      {renderTextWithStyledLastChar(typewriterText)}
-      <Cursor cursorStyle="|" />
+      {/* The whole line, unseen, holds its final size so nothing under it moves while it types. */}
+      <div className={styles.ghost} aria-hidden>
+        {text}<span className={styles.cursor}>|</span>
+      </div>
+      <div>
+        {runs.map((run, i) => (
+          <span key={i} className={run.lit ? styles.lit : undefined}>{run.text}</span>
+        ))}
+        {/* Remounted when the line is done, to blink twice more from the start and stay off. */}
+        <span key={done ? 'done' : 'typing'} className={`${styles.cursor} ${done ? styles.done : ''}`} aria-hidden>|</span>
+      </div>
     </div>
   );
 };
