@@ -383,7 +383,7 @@ export class Plane extends Vehicle {
     this.aCmd = A_RUN;
     this.stood = false;
     // The prompt to get out is only shown once it has stopped: in the air there is nothing to point at.
-    // (E gets them out all the same, wherever it is; a click of the mouse does not: see canLeave.) And
+    // (E gets them out all the same, wherever it is; a click of the mouse does not: see canLeave.)
     // A pilot who catches up to the cockpit after bailing can climb back aboard.
     const it = this.interactable;
     it.label = () => (this.occupied ? 'Get out' : label);

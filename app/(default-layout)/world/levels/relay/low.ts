@@ -836,7 +836,7 @@ export class Low implements Api {
   reset() {
     this.sites.forEach((s) => s.dispose());
     this.sites.clear();
-    this.staff.clear();
+    this.staff.reset();
     this.lines.reset();
     this.endFetch();
     this.white = 0;

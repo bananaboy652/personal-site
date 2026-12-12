@@ -1733,7 +1733,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       s.t += dt;
       if (s.t > 0.8) Object.assign(s, { x: pl.x, y: pl.y, z: pl.z, t: 0 });
     }
-    if (pl.y < FLOOR - 40) pl.place(s.x, s.y + 0.5, s.z, pl.yaw);
+    if (pl.y < -2400) pl.place(s.x, s.y + 0.5, s.z, pl.yaw);
   }
 
   /** The road stays under the wheels while the next world loads. */

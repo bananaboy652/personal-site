@@ -84,7 +84,7 @@ export function exchange(s: Site) {
       const direction = side * 2.1;
       s.at('paint', direction, mid + 3.92, z + MODULE / 2).rotateX(angle).box(0.17, 0.17, span, PIPE);
       s.at('paint', direction, a + 3.88, z).box(0.26, 0.26, 0.21, EDGE);
-      if (i % 2 === (side < 0 ? 0 : 1) || (side > 0 && i % 2 === -1)) bench(s, side * 6.8, mid, z + 3.6);
+      if ((i % 2 === 0) === (side < 0)) bench(s, side * 6.8, mid, z + 3.6);
       if ((i + 8) % 3 === (side === 1 ? 1 : 2)) tube(side * 6.15, mid + 3.98, z + MODULE / 2, false);
     }
     s.at('conc', 0, mid + 4.5, z + MODULE / 2).rotateX(angle).box(15.9, 0.33, span + 0.04, TILE, BLOCK);

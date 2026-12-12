@@ -52,7 +52,6 @@ export class Staff {
     const l = new Builder();
     l.translate(0, NECK + LAMP[0], 0.111).rotateX(Math.PI / 2).prism(0.055, 0.055, 0.006, 8, { color: [1, 0.1, 0.07], capTop: true });
 
-
     this.coats = new InstancedMesh(b.bake(shine(NECK + LAMP[0])).build(), kit.mats.paint, LIMIT);
     this.lenses = new InstancedMesh(l.build(), kit.mats.glow, LIMIT);
     for (const m of [this.coats, this.lenses]) {
@@ -104,7 +103,7 @@ export class Staff {
       if (s.seen(f.x, f.y + 1.3, f.z, 1.5)) seen = true;
     }
     const e = this.kit.c.engine;
-    if (seen || nearest > 108 || e.explore.vehicle || !e.audio.running || !e.player.onGround || e.talk.open || e.hud.menu) {
+    if (seen || nearest > 108 || e.carried || e.explore.vehicle || !e.audio.running || !e.player.onGround || e.talk.open || e.hud.menu) {
       this.steps = 0;
       return;
     }
@@ -124,7 +123,8 @@ export class Staff {
     }
     this.gap -= dt;
     if (this.gap > 0) return;
-    const k = 3 - this.steps--;
+    const k = 3 - this.steps;
+    this.steps--;
     const pan = this.side * (0.54 - k * 0.14);
     const gain = [0.036, 0.067, 0.127][k];
     const send = clamp(0.6 - 0.26 * k);
@@ -133,7 +133,13 @@ export class Staff {
     this.gap = 0.5 + Math.random() * 0.23;
   }
 
-  clear() {
+  reset() {
+    this.clear();
+    this.steps = 0;
+    this.quiet = 24 + Math.random() * 32;
+  }
+
+  private clear() {
     for (const f of this.figs) this.kit.glows.drop(f.glow);
     this.figs.length = this.coats.count = this.lenses.count = 0;
     this.cell = '';

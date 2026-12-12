@@ -16,8 +16,8 @@
 // flash; the mast answers, and the answer is passed on down the chain to the
 // tower, which replies last. (Press the tower itself and the lamp holds its
 // light on it: three seconds, and the tower answers.) The horn carries, and
-// the chain answers that too, one mast at a time. The plate under the lamp
-// says what the station is for: light answers light.
+// the chain answers that too, one mast at a time. On foot, the lamp's
+// motor is yours to steer.
 //
 // From the air the aeroplane does by hand what the lamp does from the roof:
 // fly close past a mast and it wakes, with a note of its own, and stays awake
@@ -2740,7 +2740,6 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   }
 
   hud(hud: Hud) {
-    // (the frame's loud type, see Hud.shout: there at once and gone at once)
     this.low.hud(hud);
     // (the radio's own sign is for people near it, not for somebody in the hut a hundred metres off)
     const cam = this.engine.camera.position;

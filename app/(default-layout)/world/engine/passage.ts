@@ -34,8 +34,8 @@ export function arrive(e: Engine, from: ReturnType<typeof departure>) {
   const road = from.road && walk.road;
   if (road) p.place(...road.pos, road.yaw);
   const car = from.driving && road && walk.vehicles?.find((v) => v.o.kind === 'car');
-  const plane = from.flight && walk.vehicles?.find((v) => v instanceof Plane);
-  if (plane && from.flight && plane instanceof Plane) {
+  const plane = walk.vehicles?.find((v): v is Plane => v instanceof Plane);
+  if (plane && from.flight) {
     const [x, y, z, yaw] = FLIGHT[level.id];
     plane.arrive(x, y, z, yaw, from.speed, from.up, from.flight);
     e.board(plane);

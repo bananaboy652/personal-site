@@ -241,7 +241,8 @@ export class Drop {
 
   reset() {
     this.w.root.visible = false;
-    this.direction = this.progress = this.dwell = this.spring = 0;
+    this.direction = this.progress = this.dwell = this.spring = this.taps = 0;
+    this.oldBay = -1;
     this.cage.position.set(X, rideY(TOP) - 0.22, TOP);
   }
 
@@ -271,7 +272,6 @@ export class Drop {
       if (this.dwell > 0.7) this.startTrip();
     }
     glow.setPos(this.moving, X, this.cage.position.y + 2.22, this.cage.position.z);
-    glow.commit();
   }
 
   update(dt: number, time: number) {
@@ -282,6 +282,7 @@ export class Drop {
     const d = Math.hypot(p.x - BX, p.z - BZ);
     const k = 0.72 + Math.sin(time * 3) * 0.1 + this.spring * 1.6;
     glow.setColor(this.eye, k * 0.28, k * 0.86, k);
+    glow.commit();
     if (this.spring || e.down || e.carried || e.explore.vehicle || p.flying || d > 2.3 || Math.abs(p.y - BY) > 1.3 || p.vy > 1) return;
     p.vy = 34;
     p.vz = -29;

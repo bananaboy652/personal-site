@@ -165,7 +165,7 @@ const SHEET_W = 128;
 const SHEET_H = 128;
 const BOARDS = {
   // the plate on the lamp's post
-  plate: { x: 0, y: 0, w: 48, h: 30, lines: ['LIGHT', 'ANSWERS', 'LIGHT'], ink: hex('#e0cf9c'), ground: hex('#1c2026'), border: hex('#8f8363') },
+  plate: { x: 0, y: 0, w: 48, h: 30, lines: ['OPTICAL', 'NO 07', '24 V'], ink: hex('#e0cf9c'), ground: hex('#1c2026'), border: hex('#8f8363') },
   // on the fence
   danger: { x: 48, y: 0, w: 40, h: 30, lines: ['DANGER', 'KEEP', 'OUT'], ink: hex('#1a1a1c'), ground: hex('#d8b23a'), border: hex('#1a1a1c') },
   // on the hut door
