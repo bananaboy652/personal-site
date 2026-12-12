@@ -27,7 +27,7 @@ import { type Batch, BRASS, Frame, IRON, lantern, pendant, wall, wallSolid, writ
 import { buildShelter, buildVending } from './props';
 import { type P3, ROAD, banks, ribbon } from './road';
 import { D, FLOOR, TRACK_N, at, riverN } from './terrain';
-import { type Address, type Kit, PACKED, RAIL_Y, SNOW, STONE_A, STONE_B, STOP_T, type TownLamp, type Way, YARD } from './town';
+import { type Kit, PACKED, RAIL_Y, SNOW, STONE_A, STONE_B, STOP_T, type TownLamp, type Way, YARD } from './town';
 import { GREEN_A, GREEN_B, WOOD_A, WOOD_B } from './train';
 
 /** the line's own frame is turned this way: its x is the way the train goes */
@@ -58,7 +58,6 @@ const NAVY: RGB = [0.16, 0.24, 0.5];
 const GOLD: RGB = [1.25, 0.95, 0.4];
 
 export interface Station {
-  address: Address;
   lamps: TownLamp[];
   /** what its lamps throw, for whatever else is built near them */
   lights: BakedLight[];
@@ -143,7 +142,7 @@ export function buildPlatform(k: Batch, F: Frame, solid: boolean): P3[] {
 }
 
 export function buildStation(kit: Kit, k: Batch, yard: P3[]): Station {
-  const { dark, ground } = kit;
+  const { lit, ground } = kit;
   const F = lineFrame();
   const lamps: TownLamp[] = [];
   const ways: Way[] = [];
@@ -374,11 +373,11 @@ export function buildStation(kit: Kit, k: Batch, yard: P3[]): Station {
   for (let x = x0; x < x1 - 0.01; x += 2.2) for (let z = z0; z < z1 - 0.01; z += 1.45) F.at(k.on('boards')).quad([x, top + 0.012, z + 1.45], [x + 2.2, top + 0.012, z + 1.45], [x + 2.2, top + 0.012, z], [x, top + 0.012, z], [x / 2, z / 2, (x + 2.2) / 2, (z + 1.45) / 2], [1.0, 0.84, 0.7]);
   F.at(k.on('wood')).quad([x0, eave, z0], [x1, eave, z0], [x1, eave, z1], [x0, eave, z1], [0, 0, 11, 3], [0.9, 0.75, 0.62]);
   for (const zz of [z1 + 0.105, z0 - 0.105]) F.at(k.on('mark')).translate((x0 + x1) / 2, eave - 0.62, zz).box(x1 - x0 + 0.2, 0.62, 0.012, PLASTER);
-  // the office: its windows on the forecourt are dark until the parcel it is waiting for has come
+  // The office looks out over the forecourt.
   {
     const [a, b, zz] = [HALL.wall + 0.7, x1 - 0.5, z1 + 0.17];
     // (two windows of the kind the houses have, in their frames)
-    for (const x of [HALL.wall + 1.3, HALL.wall + 5.3]) F.at(dark[2]).quad([x - 0.75, top + 0.75, zz], [x + 0.75, top + 0.75, zz], [x + 0.75, top + 2.45, zz], [x - 0.75, top + 2.45, zz], [0.1, 0.3, 0.4, 0.74], [1.3, 1.25, 1.2]);
+    for (const x of [HALL.wall + 1.3, HALL.wall + 5.3]) F.at(lit).quad([x - 0.75, top + 0.75, zz], [x + 0.75, top + 0.75, zz], [x + 0.75, top + 2.45, zz], [x - 0.75, top + 2.45, zz], [0.1, 0.3, 0.4, 0.74], [1.3, 1.25, 1.2]);
     // and on the platform it shows a lamp behind paper
     F.at(k.on('paper')).translate((a + b) / 2, top + 1.0, z0 - 0.12).box(2.0, 1.1, 0.03, [1, 1, 1]);
   }
@@ -424,17 +423,8 @@ export function buildStation(kit: Kit, k: Batch, yard: P3[]): Station {
   F.at(k.on('panel')).translate(-72.4, ridge - 0.9, 8.8).prism(0.1, 0.1, 1.6, 6, { color: IRON });
   F.at(k.on('panel')).translate(-72.4, ridge + 0.7, 8.8).prism(0.2, 0.05, 0.14, 6, { color: IRON });
 
-  const stop = F.pt(-70, 0.2, 19);
   const master = F.pt(-62.6, top, 4.3);
   return {
-    address: {
-      name: 'The station',
-      thanks: '"The points heater, at last!"',
-      stop,
-      // (the parcel is left at the office's own door, along the platform from where he stands)
-      door: F.pt(-58.6, top + 0.2, HALL.z0 - 0.5),
-      windows: [HALL.wall + 1.3, HALL.wall + 5.3].map((x) => F.pt(x, top + 1.9, z1 + 0.4)),
-    },
     lamps,
     lights,
     ways,

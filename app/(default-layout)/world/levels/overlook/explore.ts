@@ -6,7 +6,7 @@
 // tower with somebody's boat tied to it, the tower's door and what is behind
 // it (keep.ts), a floatplane kept round the point from the pier (dock.ts),
 // boards to jump from by the telescope and a rope back up the cliff (edge.ts),
-// and a blanket by the fire to sit on.
+// a blanket by the fire to sit on, and the old net fishery (tidal.ts).
 //
 // The camp's own framed view is not to change. So: nothing here stands on the
 // cliff top where that view could see it (the stair hangs below the lip of
@@ -31,9 +31,11 @@ import { Warp } from '../../engine/warp';
 import { WORLDS, nextWorld } from '../../engine/worlds';
 import { Dock, LANTERN_MID, lanternHead } from './dock';
 import { Edge } from './edge';
+import { LANYARD, WHEEL } from './harbour';
 import { Keep } from './keep';
 import { MOODS, MOOD_ORDER, type Mood } from './moods';
 import { ROAD, SEA, TOP_WAY, brinkZ, heightAt } from './terrain';
+import { Tidal } from './tidal';
 import { laid, layPatch, layWay } from './ways';
 
 /** The cabin by the shore. Its shell is built with the valley's other
@@ -380,6 +382,7 @@ export class Explore {
   readonly boards: number[][] = [];
   /** where the floatplane is kept (dock.ts) */
   readonly dock: Dock;
+  private tidal?: Tidal;
   /** the three stones on the beach, and what using one does (engine/warp.ts) */
   readonly warp: Warp;
   /** the boards to jump from, what they have to say, and the rope back up (edge.ts) */
@@ -424,6 +427,8 @@ export class Explore {
     this.buildShore(wood, walk, rails, stone, metal, runes, ground, trodden, over, tuft, loose);
     this.buildHeadland(wood, stone, metal, ground);
     this.buildTowerFoot(wood, walk, metal, cloth, runes, glass);
+    this.thing('wind-chest', 'Turn the valve', WHEEL, 0.58, () => this.tidal?.blow(), 3.5);
+    this.thing('lightship', 'Sound the foghorn', LANYARD, 0.45, () => this.tidal?.hail(), 3.4);
     this.buildFlies();
     this.dock = new Dock({
       engine: c.engine,
@@ -725,9 +730,8 @@ export class Explore {
     const book = new Vector3(tx + -0.5 * c + -1.9 * s, ty + 0.1, tz - -0.5 * s + -1.9 * c);
     this.thing('notebook', 'Read the notebook', book, 0.3, () =>
       this.read('notebook', [
-        ['DAY 41.', 'THE LIGHT ON THE TOWER', 'IS NOT RANDOM. IT REPEATS.'],
-        ['A WORD, THEN A NUMBER.', 'THE WORD IS SOMETHING', 'I KEEP AT MY FEET.'],
-        ['I ANSWERED IT.', 'IT ANSWERED BACK.'],
+        ['DAY 41.', 'FOG TO THE DOOR.', 'MENDED TWO NETS BY EAR.'],
+        ['ALL NIGHT THE SEA PLAYED', 'THE LOW PIPE. THIS MORNING', 'I FOUND A BOOT IN IT.'],
       ], book),
       3.4,
     );
@@ -1853,6 +1857,7 @@ export class Explore {
     const u = e.shared;
     const eye = this.tmp.set(p.x, p.y + 1.5, p.z);
 
+    this.tidal?.tick(dt, p, vehicle);
     this.dock.tick(dt, p);
     this.keep.tick(dt, p);
     this.edge.tick(dt, p);
@@ -1935,9 +1940,9 @@ export class Explore {
         for (const reach of [1.1, 0.55, 0]) {
           const x = p.x + wx * reach;
           const z = p.z + wz * reach;
-          const top = c.solid.floor(x, z, SEA + 3);
+          const top = Math.max(c.solid.floor(x, z, SEA + 3), this.tidal?.floor(x, z) ?? -Infinity);
           // dry, within arm's reach, too high to step up to, and with room to stand up on it
-          if (top <= SEA - 0.35 || top < p.y + 0.65 || c.solid.floor(x, z, top + 2.1) !== top) continue;
+          if (top <= SEA - 0.35 || top < p.y + 0.65 || c.solid.floor(x, z, top + 2.1) > top) continue;
           this.haul = { t: 0, from: new Vector3(p.x, p.y, p.z), to: new Vector3(x, top, z) };
           a.noise({ dur: 0.45, gain: 0.09, f: [1500, 500], q: 0.7, attack: 0.03, send: 0.15 });
           a.tone({ f: [120, 80], dur: 0.12, type: 'sine', gain: 0.07, at: 0.38 });
@@ -1951,7 +1956,7 @@ export class Explore {
     // footsteps, strokes, the boat's wash
     const moved = Math.hypot(p.x - this.last.x, p.z - this.last.z);
     this.last.set(p.x, p.y, p.z);
-    if (vehicle) {
+    if (vehicle && vehicle.y < SEA + 0.86) {
       const sp = Math.abs(vehicle.speed);
       if (sp > 1.5 && (this.wake -= dt) < 0) {
         this.wake = 0.07;
@@ -1971,7 +1976,7 @@ export class Explore {
         const ahead = 66 + sp * 3.6;
         c.surface(vehicle.x + Math.sin(hr) * ahead + Math.cos(hr) * side * 40, vehicle.z - Math.cos(hr) * ahead + Math.sin(hr) * side * 40, Math.PI - hr);
       }
-    } else if (p.swimming) {
+    } else if (!vehicle && p.swimming) {
       // (what swimming and walking sound like is the engine's business: see steps.ts. What they do to the water is ours.)
       if (p.splashed) {
         for (let i = 0; i < 18; i++) this.spray(p.x, p.z, 3.5);
@@ -2115,6 +2120,9 @@ export class Explore {
     this.dock.explore(on);
     this.keep.explore(on);
     if (on && !this.drive) this.buildDrive();
+    const walk = c.engine.level?.walk;
+    if (on && walk && !this.tidal) this.tidal = new Tidal(c, this.boards, this.quay, walk.decks ??= []);
+    if (!on) this.tidal?.reset();
     for (const m of this.drive ?? []) m.visible = on;
     if (on) return;
     this.lantern = 1;
@@ -2130,5 +2138,6 @@ export class Explore {
   dispose() {
     this.runeTex.dispose();
     this.edge.dispose();
+    this.tidal?.dispose();
   }
 }

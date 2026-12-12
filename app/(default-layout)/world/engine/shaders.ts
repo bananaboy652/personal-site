@@ -1028,6 +1028,7 @@ export function postMaterial() {
       uDither: { value: 1 },
       uLevels: { value: 32 },
       uVignette: { value: 0.55 },
+      uFilm: { value: 0 },
       uFade: { value: 0 },
       uFlash: { value: v3() },
       uScope: { value: new Vector4(0.5, 0.5, 0.45, 0) },
@@ -1041,6 +1042,7 @@ export function postMaterial() {
       uniform float uDither;
       uniform float uLevels;
       uniform float uVignette;
+      uniform float uFilm;
       uniform float uFade;
       uniform vec3 uFlash;
       uniform vec4 uScope;
@@ -1050,6 +1052,12 @@ export function postMaterial() {
       void main() {
         vec3 c = texture2D(tScene, vUv).rgb + uFlash;
         vec2 q = vUv - 0.5;
+        // An inkier toe, cooler open shadows and a little amber in the
+        // shoulder of the print. Leave the page and its sky as composed.
+        float y = dot(c, vec3(.24, .64, .12));
+        float middle = 4.0 * y * max(0.0, 1.0 - y);
+        vec3 dye = (c - y) * .115 + mix(vec3(-.012, .017, .042), vec3(.069, .029, -.021), smoothstep(.18, .78, y));
+        c += uFilm * middle * (dye + (y - .28) * .064);
         c *= 1.0 - uVignette * dot(q, q);
         if (uScope.w > 0.0) {
           float r = length((vUv - uScope.xy) * vec2(uAspect, 1.0)) / uScope.z;

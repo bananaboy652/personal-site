@@ -6,7 +6,7 @@
 // the thing has got to and however it is lying. A Ground is a level's Solid and
 // its decks asked as one, which is what a walker's feet ask. And whoever is
 // stood on a deck is carried along by it (see Engine.afoot).
-import { BufferGeometry, Float32BufferAttribute, Matrix4, Mesh, type Object3D, Vector3 } from 'three';
+import { BufferGeometry, Float32BufferAttribute, Matrix4, Mesh, type Object3D, type Ray, Vector3 } from 'three';
 import { type Footing, Solid } from './solid';
 import type { Surface } from './surface';
 
@@ -82,6 +82,16 @@ export class Deck implements Footing {
   refresh() {
     this.object.updateWorldMatrix(true, false);
     this.inv.copy(this.object.matrixWorld).invert();
+  }
+
+  /** The same cast in deck space, including a train or aircraft already in motion. */
+  cast(ray: Ray, range: number) {
+    this.p.setFromMatrixPosition(this.object.matrixWorld);
+    if (ray.distanceSqToPoint(this.p) > this.reach * this.reach) return range;
+    const local = ray.clone().applyMatrix4(this.inv);
+    const end = ray.at(range, this.p).applyMatrix4(this.inv).distanceTo(local.origin);
+    const t = this.solid.cast(local, end);
+    return t < end ? local.at(t, this.p).applyMatrix4(this.object.matrixWorld).distanceTo(ray.origin) : range;
   }
 
   private near(x: number, z: number) {

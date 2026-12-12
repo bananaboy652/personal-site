@@ -3,16 +3,12 @@
 // narrows to a notch between the mountainside and the wooded shoulder, and where the notch closes
 // the road authority drove a tunnel: a horseshoe mouth in board-marked concrete with its name on a
 // plate, a lamp over it, and sodium lamps in steel fittings going back along the crown of the bore.
-// It is how the bus, the plough and the delivery truck get here, and the only way out by road in
+// It is how the bus, the plough and the little white truck get here, and the only way out by road in
 // winter.
 //
-// Nobody gets out by it. The bore runs straight for a hundred and eighty metres, lit for sixty at
-// either end and dark between (the lamps there are out); it is the same from either end, lamp for
-// lamp. Whoever goes on into the dark past the middle, on foot or at a wheel, is turned about the
-// middle point as they go: same speed, same side of the road, facing the way they came, with the
-// lamps they were making for still ahead of them. They come out of the mouth they went in by.
-// There is no wall, no door and no word said. It is the one strange thing on the road, and it is
-// why the valley is a world of its own.
+// The bore runs for a hundred and eighty metres, lit for sixty at either end. Beyond its
+// unlit middle the same road comes out at the Overlook. Coming the other way, the first
+// thing you see is snow through the arch.
 //
 // The land is one sheet with no underneath, so the mouth is cut out of it: `summitCut` is a box
 // (the bore's own width, from the apron in front of the mouth to where the hillside has risen over
@@ -33,7 +29,7 @@ const H = 4.2;
 const SPRING = 2.9;
 const RISE = 3.3;
 const CROWN = SPRING + RISE;
-/** how far in the middle is (where whoever goes on is turned about); the bore is twice that long */
+/** how far in the road passes to the Overlook; the bore is twice that long */
 const MIDDLE = 90;
 /** how far in from either end the lamps burn */
 const LIT = 60;
@@ -64,6 +60,9 @@ const ICE: RGB = [0.8, 0.95, 1.15];
 /** A spot of the tunnel out in the world: x metres toward the valley from its middle line, y above
  *  its floor, z in from the mouth. */
 const out = (x: number, y: number, z: number): V3 => [OX + x * N[0] + z * D[0], Y0 + y, OZ + x * N[1] + z * D[1]];
+/** Twenty-four metres of sodium light before the snow. */
+export const summitArrival = { pos: out(0, 0.13, 24), yaw: -YAW * 180 / Math.PI };
+
 /** ...and a spot of the world in the tunnel's own terms: [across, up, in]. */
 const into = (x: number, y: number, z: number): V3 => [(x - OX) * N[0] + (z - OZ) * N[1], y - Y0, (x - OX) * D[0] + (z - OZ) * D[1]];
 
@@ -127,19 +126,9 @@ export function inSummit(x: number, y: number, z: number): number | null {
   return Math.abs(across) < H + 0.3 && up > -1.5 && up < CROWN + 1 && deep > -1 && deep < MIDDLE * 2 ? deep : null;
 }
 
-/** Where somebody who has gone on past the middle of the tunnel is put: the same spot turned about
- *  the middle point (the caller turns their heading and their speed about with them). Null for
- *  anybody who has not. */
-export function summitTurn(x: number, y: number, z: number): [number, number] | null {
+export function pastSummit(x: number, y: number, z: number) {
   const deep = inSummit(x, y, z);
-  return deep === null || deep <= MIDDLE ? null : summitAbout(x, z);
-}
-
-/** A spot turned about the tunnel's middle point, on the flat. */
-export function summitAbout(x: number, z: number): [number, number] {
-  const [across, , deep] = into(x, 0, z);
-  const w = out(-across, 0, MIDDLE * 2 - deep);
-  return [w[0], w[2]];
+  return deep !== null && deep > MIDDLE;
 }
 
 export interface TunnelKit {
@@ -221,8 +210,7 @@ export function buildTunnel(kit: TunnelKit): Tunnel {
     lamps.push({ at: out(0, CROWN - 0.55, z), size: 0.8 });
     inside.push({ pos: out(0, CROWN - 0.95, z), color: [1.9, 1.12, 0.46], range: 15 });
   }
-  // The far end, which nobody reaches: what the mouth looks like from deep inside. Night, and the
-  // lamp's light on the road in front of it.
+  // The far mouth as seen from inside: night and the light of the last lamp on the road.
   {
     const far = MIDDLE * 2;
     const tone = (v: V3): RGB => (v[1] < 1.0 ? [0.2, 0.15, 0.1] : [0.045, 0.075, 0.14]);

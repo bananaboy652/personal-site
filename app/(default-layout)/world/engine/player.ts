@@ -14,6 +14,8 @@ export interface Controls {
   r: number;
   run: boolean;
   jump: boolean;
+  reel?: boolean;
+  dash?: boolean;
   /** when flying: up (+1) or down (-1) */
   up: number;
   /** asked to sound the horn of whatever is being driven. Whoever sounds it clears this (a level
@@ -121,6 +123,8 @@ export class Player {
 
   place(x: number, y: number, z: number, yaw: number) {
     Object.assign(this, { x, y, z, yaw, vx: 0, vy: 0, vz: 0, pitch: 0, onGround: false, swimming: false });
+    this.coyote = this.wanted = this.fell = this.dip = this.dipV = 0;
+    this.stood = 1;
     this.home = { x, y, z, yaw };
   }
 

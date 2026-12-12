@@ -6,8 +6,7 @@
 // it. Beyond that nobody has ploughed since the first snow. It lies deep and
 // unbroken from the cutting to the rail, drifted across in places, and the one
 // thing written on it is a single line of boot prints between the runners of a
-// hand sledge: the pilot, who takes his fuel from where the delivery truck
-// leaves it at the gate and hauls it along to the head of his path. They go
+// hand sledge: the pilot hauls fuel from the gate to the head of his path. They go
 // round the end of the boom by the gap a walker uses. Anybody who would rather
 // take the truck can lift the boom: it swings up on its weight and stays up.
 //
@@ -29,7 +28,6 @@ import type { RGB } from '../../engine/math';
 import type { Player, Vehicle } from '../../engine/player';
 import { psxMaterial } from '../../engine/shaders';
 import { BANK, BARK, type FieldKit, type FieldLamp, IRON, SNOW, Sheet, TIMBER, bar, faceQuad, faceTri, lampStake, log, mixc, mulc, onLand, rope, sm, upQuad } from './fieldkit';
-import type { P3 } from './road';
 import { D, N, at, nOf, tOf } from './terrain';
 
 /** where the plough turns round and the closed road begins: the snow gate */
@@ -69,8 +67,6 @@ const dir = (dt: number, dn: number): [number, number] => [dt * D[0] + dn * N[0]
 const YAW_T = Math.atan2(D[0], D[1]);
 
 export interface OldRoad {
-  /** the board at the head of the way down */
-  board: P3;
   /** where the way down comes out, in road coordinates, and the snow there */
   foot: { t: number; n: number; y: number };
   interactables: Interactable[];
@@ -664,7 +660,6 @@ export function buildOldRoad(kit: FieldKit, lamps: FieldLamp[], lights: BakedLig
     return BOOM_UP * k;
   };
   return {
-    board: { x: board.x + D[0] * 0.15, y: board.y, z: board.z + D[1] * 0.15 },
     foot: { t: way(total)[0], n: way(total, WAY_W / 2)[1], y: treads[treads.length - 1].y },
     interactables,
     update(dt, time, shown) {

@@ -6,6 +6,7 @@ import { BufferGeometry, Float32BufferAttribute, type Group, Mesh, type Texture 
 import { Deck, DeckShape } from '../../engine/deck';
 import type { Engine } from '../../engine/engine';
 import type { Particles } from '../../engine/fx';
+import type { Hud, RGBA } from '../../engine/hud';
 import { clamp, rad } from '../../engine/math';
 import { Vehicle } from '../../engine/player';
 import { psxMaterial } from '../../engine/shaders';
@@ -28,6 +29,7 @@ export class Drive {
   private tap = { was: false, t: 9 };
   private safe = { x: 0, y: 0, z: 0, heading: 0, t: 0 };
   private kick = 0;
+  private streaks: { x: number; y: number; len: number; v: number }[] = [];
   /** how long it has been asked to go forward and gone nowhere, and the same backward; what the
    *  driver has been told about it so far (0 nothing, 1 to back up or pull forward, 2 that the horn
    *  brings a tow); and the last place it stood on a road, to be towed back to */
@@ -115,6 +117,7 @@ export class Drive {
   tick(dt: number, driving: boolean) {
     const e = this.engine;
     const v = this.vehicle;
+    this.wind(dt, driving && v.airborne ? clamp((v.air - 0.2) / 0.4) * clamp(Math.hypot(v.vx, v.vz) / 16) : 0);
     // nothing far overhead counts as ground while the camera is following the truck (see Ground)
     this.ground.ceiling = driving ? v.y + 4.5 : Infinity;
 
@@ -165,8 +168,7 @@ export class Drive {
     this.lay();
     this.spray(dt);
 
-    // Falling out of the world (through the gap under an overhang, say) should
-    // not be the end of the round: put it back where it last stood safely.
+    // If it falls through the world, put it back where it last stood safely.
     if (!v.airborne && v.y > FLOOR - 6 && !v.bumped) {
       this.safe.t += dt;
       if (this.safe.t > 0.6) this.safe = { x: v.x, y: v.y, z: v.z, heading: v.heading, t: 0 };
@@ -262,9 +264,35 @@ export class Drive {
     this.trail.visible = true;
   }
 
+  /** The air going past: thin marks that run out to the sides of the frame, there while the truck is
+   *  off the ground and going at any pace. */
+  private wind(dt: number, k: number) {
+    if (k <= 0) {
+      this.streaks.length = 0;
+      return;
+    }
+    for (const s of this.streaks) s.x += s.v * dt;
+    this.streaks = this.streaks.filter((s) => s.x < 0.5);
+    while (this.streaks.length < Math.round(5 + 9 * k)) {
+      this.streaks.push({ x: 0.2 + Math.random() * 0.2, y: 0.12 + Math.random() * 0.7, len: 0.03 + Math.random() * 0.06, v: 0.5 + Math.random() * 0.7 });
+    }
+  }
+
+  hud(hud: Hud) {
+    const u = hud.unit;
+    // (each mark is drawn twice, once either side of the middle, running outward)
+    for (const s of this.streaks) {
+      const a: RGBA = [0.86, 0.9, 1, 0.2];
+      const w = s.len * hud.w;
+      hud.rect((0.5 + s.x) * hud.w, s.y * hud.h, w, u, a);
+      hud.rect((0.5 - s.x) * hud.w - w, s.y * hud.h, w, u, a);
+    }
+  }
+
   /** Somebody has stepped back out to the page: sweep the tracks away. (The
    *  engine puts the truck itself back where it was parked.) */
   reset() {
+    this.streaks.length = 0;
     this.pos.fill(0);
     this.trail.geometry.attributes.position.needsUpdate = true;
     this.trail.visible = false;

@@ -11,6 +11,7 @@ export class Steps {
   private wasGround = true;
   private fall = 0;
   private stroke = 0;
+  private wake = 0;
   private left = false;
   /** how fast they were going up at the last look */
   private vy = 0;
@@ -30,6 +31,16 @@ export class Steps {
     const at = (): Surface => on ?? walk.surface?.(pl.x, pl.z, pl.y) ?? 'dirt';
     if (!pl.onGround && !pl.swimming) this.fall = Math.min(this.fall, pl.vy);
 
+    // Wind across the ear on a fast swing. Leave the downward rush to Fall.
+    this.wake -= dt;
+    if (speed > 17 && !pl.swimming && pl.vy > -14 && this.wake <= 0) {
+      const k = Math.min(1, (speed - 17) / 23);
+      const yaw = pl.yaw * Math.PI / 180;
+      const pan = (pl.vx * Math.cos(yaw) + pl.vz * Math.sin(yaw)) / speed;
+      this.wake = jitter(0.36, 0.3);
+      audio.noise({ f: [jitter(1060 + 640 * k), 380], dur: 0.31, gain: 0.093 * k, attack: 0.088, q: 0.5, pan: 0.65 * pan, send: 0.04 });
+    }
+
     if (pl.swimming) {
       if (!this.wasSwim) splash(audio, Math.min(1, 0.3 + Math.abs(this.fall) * 0.06));
       this.stroke -= dt * (0.5 + speed * 0.35);
@@ -46,7 +57,7 @@ export class Steps {
       // landing that stays landed.
       const hop = pl.landed > 0 && (!pl.onGround || jump);
       // (and one that came down too gently to count as a landing, and is going up again all the same)
-      const skip = !pl.landed && !pl.onGround && !this.wasGround && rose > 5 && pl.vy > 3;
+      const skip = jump && !pl.landed && !pl.onGround && !this.wasGround && rose > 5 && pl.vy > 3;
       if (pl.landed > 0) {
         land(audio, at(), Math.min(1, pl.landed / 16), hop);
         // (a jump lands at about nine metres a second; from the top of a house, sixteen)
@@ -63,8 +74,7 @@ export class Steps {
         }
         this.fall = 0;
       } else if ((this.wasGround || hop || skip) && pl.vy > 3) {
-        // the feet leaving the ground
-        audio.noise({ dur: 0.07, gain: 0.07, type: 'bandpass', f: 1500, q: 0.8 });
+        audio.motion('jump', hop || skip ? 0.2 : 0.8);
       }
     }
     this.wasSwim = pl.swimming;
@@ -74,58 +84,72 @@ export class Steps {
 
 const jitter = (v: number, by = 0.12) => v * (1 - by + Math.random() * 2 * by);
 
-/** One footfall. `k` is how hard it comes down, 0..1. */
-export function step(a: AudioEngine, s: Surface, k: number, pan = 0) {
-  // (measured against the worlds' music and weather: a walking step peaks a little over the bed)
+/** A heel, then the ground shifting under it. */
+export function step(a: AudioEngine, s: Surface, k: number, pan = 0, at = 0) {
   const g = (0.55 + 0.45 * k) * (s === 'snow' || s === 'sand' ? 2.1 : 1.7);
-  const send = 0.12;
+  const heel = (hz: number, gain: number, dur = 0.058) =>
+    a.tone({ f: [jitter(hz), hz * 0.59], dur, gain: gain * g, attack: 0.002, pan, at, send: 0.1 });
+  const scuff = (hz: number, gain: number, dur: number, after: number, q = 0.9) =>
+    a.noise({ f: [jitter(hz, 0.22), hz * 0.52], gain: gain * g, dur, attack: dur * 0.09, q, pan, at: at + after, send: 0.11 });
+  const ring = (hz: number, gain: number, dur: number) =>
+    a.tone({ f: jitter(hz, 0.045), dur, type: 'sine', gain: gain * g, pan, at, send: 0.33 });
   switch (s) {
     case 'snow':
-      // the squeak of dry snow packing down, then the crust giving
-      a.noise({ dur: 0.13, gain: 0.085 * g, type: 'bandpass', f: [jitter(1500), jitter(720)], q: 1.3, attack: 0.012, pan, send });
-      a.noise({ dur: 0.05, gain: 0.04 * g, type: 'bandpass', f: jitter(3400), q: 3.5, at: 0.02, pan, send });
-      a.tone({ f: [90, 62], dur: 0.07, gain: 0.03 * g, pan });
+      // The crust breaks, then the dry squeak of snow packing down.
+      heel(101, 0.033);
+      scuff(3650, 0.041, 0.028, 0, 1.6);
+      scuff(1540, 0.087, 0.137, 0.013, 1.15);
+      scuff(2260, 0.042, 0.049, jitter(0.083, 0.3), 2.65);
       break;
     case 'ice':
-      a.noise({ dur: 0.03, gain: 0.03 * g, type: 'bandpass', f: 4200, q: 1, pan, send });
-      a.tone({ f: [jitter(980), 760], dur: 0.05, type: 'sine', gain: 0.022 * g, pan, send: 0.3 });
+      heel(161, 0.043);
+      scuff(4300, 0.038, 0.028, 0);
+      ring(847, 0.014, 0.063);
+      scuff(2150, 0.049, 0.084, 0.018, 3.9);
       break;
     case 'grass':
-      a.noise({ dur: 0.1, gain: 0.07 * g, type: 'bandpass', f: [jitter(2100), jitter(1100)], q: 0.7, attack: 0.012, pan, send });
-      a.tone({ f: [84, 58], dur: 0.07, gain: 0.04 * g, pan });
+      heel(91, 0.037);
+      scuff(2060, 0.071, 0.086, 0.008, 0.72);
+      scuff(3900, 0.028, 0.046, jitter(0.047, 0.32));
       break;
     case 'sand':
-      a.noise({ dur: 0.14, gain: 0.075 * g, type: 'lowpass', f: [jitter(1300), 500], q: 0.5, attack: 0.02, pan, send });
+      heel(93, 0.022);
+      a.noise({ dur: 0.14, gain: 0.08 * g, type: 'lowpass', f: [jitter(1300), 500], q: 0.5, attack: 0.016, pan, at, send: 0.08 });
+      scuff(2720, 0.041, 0.11, 0.028);
       break;
     case 'gravel':
-      // several small stones turning under the boot
-      for (let i = 0; i < 3; i++) a.noise({ dur: 0.035, gain: 0.085 * g, type: 'bandpass', f: jitter(3000, 0.3), q: 1.8, at: i * 0.022 + Math.random() * 0.01, pan, send });
-      a.tone({ f: [110, 70], dur: 0.06, gain: 0.035 * g, pan });
+      heel(119, 0.047);
+      for (let i = 0; i < 3; i++) scuff(3300 - i * 560, 0.09 - i * 0.01, jitter(0.041, 0.4), i * 0.026 + Math.random() * 0.009, 1.6);
       break;
     case 'wood':
-      // a board with air under it
-      a.tone({ f: [jitter(168), 104], dur: 0.1, type: 'triangle', gain: 0.085 * g, pan, send: 0.2 });
-      a.noise({ dur: 0.035, gain: 0.05 * g, type: 'bandpass', f: jitter(1100), q: 2, pan, send });
+      // A board with air under it.
+      heel(169, 0.069, 0.085);
+      ring(363, 0.019, 0.094);
+      scuff(1210, 0.081, 0.023, 0, 1.6);
+      scuff(725, 0.051, 0.032, 0.036, 1.9);
       break;
     case 'metal':
-      a.tone({ f: jitter(430, 0.05), dur: 0.16, type: 'sine', gain: 0.04 * g, pan, send: 0.35 });
-      a.tone({ f: jitter(1010, 0.05), dur: 0.09, type: 'sine', gain: 0.022 * g, pan, send: 0.35 });
-      a.noise({ dur: 0.025, gain: 0.02 * g, type: 'bandpass', f: 3000, q: 1.2, pan, send });
-      a.tone({ f: [120, 80], dur: 0.06, gain: 0.04 * g, pan });
+      heel(136, 0.042);
+      ring(417, 0.027, 0.135);
+      ring(1064, 0.013, 0.075);
+      scuff(3230, 0.065, 0.026, 0, 1.4);
       break;
     case 'water':
-      a.noise({ dur: 0.2, gain: 0.08 * g, type: 'bandpass', f: [jitter(1700), 600], q: 0.8, attack: 0.02, pan, send: 0.2 });
+      heel(115, 0.029);
+      scuff(1860, 0.078, 0.18, 0, 0.75);
+      scuff(3150, 0.036, 0.087, 0.045);
       break;
     case 'rock':
     case 'road':
     case 'concrete':
-      a.noise({ dur: 0.03, gain: 0.06 * g, type: 'bandpass', f: jitter(s === 'rock' ? 2200 : 1700), q: 1.2, pan, send });
-      a.tone({ f: [jitter(190), 118], dur: 0.055, gain: 0.055 * g, pan });
+      heel(s === 'road' ? 164 : 205, 0.057);
+      scuff(s === 'rock' ? 2870 : 1950, 0.087, 0.022, 0, 1.2);
+      scuff(s === 'concrete' ? 1010 : 1560, 0.056, 0.049, jitter(0.025, 0.32));
       break;
     default:
-      // earth
-      a.noise({ dur: 0.07, gain: 0.06 * g, type: 'bandpass', f: [jitter(1000), 600], q: 0.8, attack: 0.008, pan, send });
-      a.tone({ f: [96, 60], dur: 0.08, gain: 0.055 * g, pan });
+      heel(103, 0.054, 0.073);
+      scuff(1070, 0.079, 0.075, 0.002);
+      scuff(2690, 0.037, 0.044, jitter(0.026, 0.45));
   }
 }
 
@@ -133,28 +157,26 @@ export function step(a: AudioEngine, s: Surface, k: number, pan = 0) {
  *  off again as soon as it is down: the same sound with a little less weight in it. */
 export function land(a: AudioEngine, s: Surface, k: number, light = false) {
   const w = light ? 0.78 : 1;
-  step(a, s, light ? 0.8 : 1, -0.1);
-  step(a, s, light ? 0.8 : 1, 0.1);
-  a.tone({ f: [120 - k * 30, 46], dur: 0.14 + k * 0.1, gain: (0.07 + k * 0.1) * w, lp: 420 });
-  a.noise({ dur: (0.1 + k * 0.12) * w, gain: (0.05 + k * 0.1) * w, type: 'lowpass', f: 300 + k * 200 });
+  step(a, s, light ? 0.8 : 1, -0.13);
+  step(a, s, light ? 0.56 : 0.86, 0.13, jitter(light ? 0.016 : 0.031, 0.3));
+  a.tone({ f: [138 - k * 36, 47], dur: 0.096 + k * 0.08, gain: (0.077 + k * 0.091) * w, lp: 530, at: 0.007 });
+  a.noise({ dur: (0.1 + k * 0.096) * w, gain: (0.089 + k * 0.116) * w, type: 'lowpass', f: [760 + k * 330, 280] });
 }
 
 /** Coming down from a long way up: the thump of a body arriving, the ground giving under it, whatever
  *  was lying on it flung about, and the air it knocked out coming back off the hills. `k` is how far, 0..1. */
 export function crash(a: AudioEngine, s: Surface, k: number) {
-  // (measured: from as high as there is to fall from, it peaks a few decibels under full scale, and from
-  // the top of a house about as far over an ordinary landing)
   const g = 0.45 + 0.55 * k;
-  // the thump: felt as much as heard
-  a.tone({ f: [96, 28], dur: 0.36 + 0.24 * k, type: 'sine', gain: 0.36 * g });
-  a.tone({ f: [190, 44], dur: 0.14, type: 'triangle', gain: 0.18 * g, lp: 520 });
+  // The feet have landed already. The weight follows a little later.
+  a.tone({ f: [92, 31], dur: 0.27 + 0.19 * k, type: 'sine', gain: 0.184 * g, attack: 0.023, at: 0.048 });
+  a.tone({ f: [203, 62], dur: 0.122, type: 'triangle', gain: 0.092 * g, lp: 530, at: 0.021 });
   // the ground giving
-  a.noise({ dur: 0.32 + 0.3 * k, gain: 0.3 * g, type: 'lowpass', f: [760, 100], q: 0.6 });
+  a.noise({ dur: 0.28 + 0.22 * k, gain: 0.238 * g, at: 0.038, type: 'lowpass', f: [760, 100], q: 0.6 });
   // the crunch: grit and stones, or boards
   const pitch = s === 'wood' ? 900 : s === 'rock' || s === 'gravel' ? 2500 : s === 'sand' || s === 'snow' ? 1100 : 1700;
-  const n = 5 + Math.round(5 * k);
+  const n = 5 + Math.round(4 * k);
   for (let i = 0; i < n; i++) {
-    a.noise({ dur: 0.035 + Math.random() * 0.045, gain: (0.16 - i * 0.01) * g, type: 'bandpass', f: jitter(pitch, 0.4), q: 1.7, at: 0.01 + i * 0.022 + Math.random() * 0.012, pan: (Math.random() - 0.5) * 0.7, send: 0.3 });
+    a.noise({ dur: 0.035 + Math.random() * 0.045, gain: (0.16 - i * 0.01) * g, type: 'bandpass', f: jitter(pitch, 0.4), q: 1.7, at: 0.01 + i * 0.012 + i * i * 0.003 + Math.random() * 0.012, pan: (Math.random() - 0.5) * 1.2, send: 0.3 });
   }
   a.noise({ dur: 0.55, gain: 0.06 * g, type: 'bandpass', f: [520, 190], q: 0.5, attack: 0.04, at: 0.06, send: 0.9 });
 }
@@ -163,5 +185,10 @@ export function crash(a: AudioEngine, s: Surface, k: number) {
 export function splash(a: AudioEngine, k: number) {
   a.noise({ dur: 0.5 + k * 0.4, gain: 0.1 + k * 0.14, type: 'bandpass', f: [2600, 500], q: 0.6, attack: 0.015, send: 0.35 });
   a.noise({ dur: 0.9, gain: 0.05 + k * 0.05, type: 'highpass', f: 3200, attack: 0.12, at: 0.08, send: 0.35 });
-  a.tone({ f: [150, 55], dur: 0.25, gain: 0.07 + k * 0.08, lp: 380 });
+  a.tone({ f: [150, 55], dur: 0.21, gain: 0.07 + k * 0.08, lp: 380 });
+  // Bubbles coming up around the listener, each a little smaller.
+  for (let i = 0; i < 5; i++) {
+    const f = jitter(245 + i * 94, 0.32);
+    a.tone({ f: [f, f * 1.56], dur: 0.041, type: 'sine', gain: (0.014 + k * 0.018) * (1 - 0.13 * i), at: 0.16 + i * 0.084 + Math.random() * 0.074, pan: (Math.random() - 0.5) * 0.9 });
+  }
 }

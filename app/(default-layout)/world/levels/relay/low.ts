@@ -8,7 +8,7 @@
 //   The relay company   the chain itself: the masts on the hilltops, the
 //                       station on this one (No. 7), and under the cloud the
 //                       things a company leaves about: a clerk's desk and day
-//                       book, and the staff (staff.ts), who keep it all lit.
+//                       book, and the still figures with the lamps (staff.ts).
 //   The telephone       a kiosk wherever its cable comes up: a box with its
 //   company             light on, the exchange's cabinet beside it, a marker
 //                       for the cable. Every one of them is on the station's
@@ -42,7 +42,7 @@
 //               chair pushed back, a mug still steaming, the set on low, the
 //               day book open (it says what the staff are told to do, and how to
 //               get home).
-//   The door    It opens. There is brick behind it, and then no light under it.
+//   The door    There is brick behind it for as long as you keep your eye on it.
 //   The         Barriers down, two red lamps turn and turn about, the bell. When
 //   crossing    somebody has stood by it a while a train goes through: all the
 //               sound of one, the ground shaking, the air dragged across the
@@ -62,8 +62,7 @@
 // is ringing, a few strides off. A door stands one way at the edge of the grey,
 // a desk another, a mast a third, and on up the line of the road a crossing
 // winks. The air stands open for them a minute before it closes to its usual
-// breath, and the staff, who were told somebody was coming, are there in
-// seconds and not a minute.
+// breath, with the same immobile staff looking on as everywhere else.
 //
 // THE GROUND goes on. The hill's own mesh stops three and a half kilometres
 // out; past that its lines are carried on at the level of the plain (lowkit.ts),
@@ -74,8 +73,7 @@
 //
 // THE AIR is the same closing grey everywhere under the cloud, and it
 // breathes: thirty metres of sight to seventy and back, over a minute or so.
-// Now and then it closes for a breath altogether (when one of the staff turns
-// out to be a post, and after the horn). Nothing further off than the grey
+// Now and then it closes for a breath altogether after the horn. Nothing further off than the grey
 // allows is to be seen through it: not the moon, not the hills.
 //
 // THE SOUND of it: the underside of the cloud moving; mains hum near anything
@@ -91,6 +89,8 @@ import { customMaterial, psxMaterial } from '../../engine/shaders';
 import { CLOUD, CRAG, type Ground, ISLANDS, MAST, islandHeight } from './land';
 import { type DynLamp, Kit, type LowCtx, PLAIN, type Sense, type Site } from './lowkit';
 import { type Api, type Kind, type Spec, buildPlace } from './lowplaces';
+import { STATIONS, foundation } from './exchange';
+import { Lines } from './line';
 import { Staff } from './staff';
 
 /** the grid the places are scattered on: the side of a square, and where its lines start */
@@ -104,6 +104,7 @@ const DOWN0 = 1;
 /** What each kind of place needs of the ground: how far it reaches (nothing is built that near a hill), over what
  *  distance the ground must be one plane for it, and the corners of whatever of it is built level. */
 const FOOT: Record<Kind, { reach: number; flat: number; pts: [number, number][] }> = {
+  exchange: { reach: 52, flat: 45, pts: [] },
   kiosk: { reach: 14, flat: 6, pts: [[1.8, 1.8], [-1.8, 1.8], [1.8, -1.8], [-1.8, -1.8]] },
   door: { reach: 14, flat: 6, pts: [[1, 1], [-1, 1], [1, -1], [-1, -1]] },
   desk: { reach: 14, flat: 6, pts: [] },
@@ -153,6 +154,7 @@ export class Low implements Api {
   readonly kit: Kit;
   readonly sense: Sense;
   readonly staff: Staff;
+  private lines: Lines;
   readonly sites = new Map<string, Site>();
   /** how many times a receiver has been lifted, anywhere */
   lifts = 0;
@@ -205,6 +207,7 @@ export class Low implements Api {
     };
     this.kit = new Kit(c, this.sense);
     this.staff = new Staff(this.kit);
+    this.lines = new Lines(this.kit);
 
     // where each of the other hills comes down to the plain (as it is drawn: land.ts, index.ts buildFar)
     const rings = [0.62, 0.8, 1, 1.4, 2.1];
@@ -230,6 +233,13 @@ export class Low implements Api {
       return { key: `heart:${kind}`, kind, x, y: this.level(kind, x, z, yaw), z, yaw, seed };
     });
 
+    for (const stop of STATIONS) {
+      this.heart.unshift({ ...stop, kind: 'exchange', y: foundation(this.kit, stop.x, stop.z), seed: 0 });
+    }
+    // A mast beyond the last stop; the same gallery as at the other end.
+    for (const [x, z] of [[49, 462], [-298, 239]]) {
+      this.heart.push({ key: 'foot:' + x, kind: 'mast', x, z, yaw: -1.8, seed: 0, y: this.level('mast', x, z, -1.8) });
+    }
     // The air. Fog hides what is drawn with it; the sky, the moon, and anything made to show through
     // haze from the hilltop are not. So under the cloud there is a bowl of the sky's own colour round
     // the eye, further off than the grey lets anything be seen: what is beyond it is not seen at all.
@@ -325,15 +335,13 @@ export class Low implements Api {
       s.still = 0;
     } else s.still += dt;
     // Somebody coming in on foot faster than anybody runs has been thrown. What they are coming to is made
-    // ready while they are still in the cloud, the air is opened for them, and when they have stopped the
-    // staff are not long.
+    // ready while they are still in the cloud, and the air is opened for them.
     const speed = e.explore.vehicle ? 0 : Math.hypot(pl.vx, pl.vz);
     if (speed > FLUNG) {
       this.flung = true;
       this.wide = 1;
     } else if (this.flung && (pl.onGround || under <= 0) && speed < 2) {
       this.flung = false;
-      if (under > 0.85) this.staff.gather(2);
     }
     if (!this.flung) this.wide = Math.max(0, this.wide - dt / OPEN);
 
@@ -350,6 +358,7 @@ export class Low implements Api {
         for (const sp of g.s) this.kit.glows.color(sp.id, sp.col[0] * k, sp.col[1] * k, sp.col[2] * k);
       }
     });
+    this.lines.update(s);
     this.staff.update(dt, s, this.clear);
     this.sounds(dt);
     this.fetching(dt);
@@ -472,7 +481,9 @@ export class Low implements Api {
   private clear = (x: number, z: number) => {
     let free = true;
     this.sites.forEach((s) => {
-      if (s.kind !== 'row' && Math.hypot(x - s.x, z - s.z) < s.r + 4) free = false;
+      if (s.kind === 'exchange') {
+        if (Math.abs(x - s.x) < 8 && Math.abs(z - s.z) < 46) free = false;
+      } else if (s.kind !== 'row' && Math.hypot(x - s.x, z - s.z) < s.r + 4) free = false;
     });
     return free && !this.island(x, z, 0) && this.kit.ground(x, z) < CLOUD - 12;
   };
@@ -611,7 +622,7 @@ export class Low implements Api {
       const f = a.hz(-12);
       a.tone({ f: [f * 0.985, f], dur: 2, type: 'sawtooth', gain: 0.05, attack: 0.3, lp: 1100, at: 0.7 });
       a.tone({ f: f * 1.498, dur: 2, type: 'sawtooth', gain: 0.028, attack: 0.35, lp: 1100, at: 0.7 });
-      e.hud.toast('The station horn, a long way up. It is on the line, not in the air.', 6);
+
     } else if (n === 1) {
       // their own footsteps, as they came to the box: a little late, and stopping where theirs stopped
       const st = this.steps.slice(-8);
@@ -620,16 +631,16 @@ export class Low implements Api {
         if (i > 0) at += Math.min(1.4, t - st[i - 1]);
         a.noise({ dur: 0.05, gain: 0.1, type: 'bandpass', f: i % 2 ? 820 : 960, q: 2.2, at });
       });
-      e.hud.toast('Footsteps on the line. They stop where yours stopped.', 6);
+
     } else if (n === 2) {
       // five figures and a gap, the way the set in the hut gives them
       for (let g = 0; g < 3; g++) for (let i = 0; i < 5; i++) a.tone({ f: a.hz([0, 2, 3, 7, 10][Math.floor(Math.random() * 5)], 1), dur: 0.2, type: 'square', gain: 0.045, lp: 1500, at: 0.7 + g * 3.2 + i * 0.46 });
-      e.hud.toast('A voice reading figures. Five, and a gap. Five, and a gap.', 6);
+
     } else {
       a.noise({ dur: 5, gain: 0.06, type: 'bandpass', f: [300, 700], q: 0.8, attack: 2, at: 0.5 });
-      e.hud.toast('Wind. Not this wind.', 5);
+
     }
-    if (this.lifts === 2) e.hud.toast('Under it all, an operator, waiting to be asked.', 6);
+
   }
 
   /* ---- being fetched ---------------------------------------------------------------- */
@@ -785,7 +796,6 @@ export class Low implements Api {
     [3, -5, 7].forEach((semi, i) => a.tone({ f: a.hz(-12 + semi), dur: 2, type: 'sawtooth', gain: 0.02 - i * 0.005, attack: 0.6, lp: 240, at: 9 + i * 2.3, pan: (i - 1) * 0.7, send: 1 }));
     this.nextHorn = 270 + Math.random() * 180;
     s.horn = this.time;
-    this.staff.horn(MAST[0], MAST[1]);
   }
 
   /* ---- on foot ------------------------------------------------------------------------ */
@@ -810,7 +820,6 @@ export class Low implements Api {
         pl.z += (oz / d) * (min - d);
       }
     });
-    this.staff.walk(pl);
     // the ground shaking a little, where something heavy is going by
     const sh = this.kit.shake;
     if (sh > 0.001) {
@@ -820,8 +829,6 @@ export class Low implements Api {
   }
 
   hud(hud: Hud) {
-    const f = this.fetch;
-    if (f && f.landed && f.t < DOWN1 + 3) hud.shout('LIGHT ANSWERS LIGHT');
     if (this.white > 0.003) hud.rect(0, 0, hud.w, hud.h, [0.86, 0.94, 1, this.white]);
   }
 
@@ -829,7 +836,8 @@ export class Low implements Api {
   reset() {
     this.sites.forEach((s) => s.dispose());
     this.sites.clear();
-    this.staff.clear(true);
+    this.staff.clear();
+    this.lines.reset();
     this.endFetch();
     this.white = 0;
     this.flung = false;
@@ -844,6 +852,7 @@ export class Low implements Api {
   dispose() {
     this.reset();
     this.staff.dispose();
+    this.lines.dispose();
     this.kit.dispose();
     for (const m of [this.bowl, this.floor, this.column]) {
       m.geometry.dispose();

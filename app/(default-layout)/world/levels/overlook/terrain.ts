@@ -401,6 +401,7 @@ export interface Tree {
   w: number;
   rot: number;
   tint: RGB;
+  windbreak?: boolean;
 }
 
 /** Where the pines stand: a few placed by hand to frame the view, the rest
@@ -466,6 +467,14 @@ export function plantPines(): Tree[] {
     const x = Math.sin(az) * d;
     const z = -Math.cos(az) * d;
     tryAdd(x, z, 13 + r() * 9, SEA + 6);
+  }
+  // Windbreaks on the two sides of the drive-in and a saddle behind it.
+  for (let i = 0; i < 140; i++) {
+    const z = 13 + r() * 130;
+    const x = (i % 2 ? -1 : 1) * (z < 63 ? 16.5 + r() * (i % 2 ? 7 : 3) : 6 + r() * 63);
+    if ((z >= 63 && x > -1 && x < 16) || (z > 55 && z < 75 && x > 0 && x < 25)) continue;
+    add(x, z, 6 + r() * 17);
+    out[out.length - 1].windbreak = true;
   }
   // No pine stands in the road, or in the way to the rope. (They were all planted first and these taken
   // out afterwards, so that every other tree is the one it was. None of them is one of the first few,

@@ -30,6 +30,10 @@ import { type Controls, Player, type Vehicle } from './player';
 import { createShared, postMaterial } from './shaders';
 import type { Solid } from './solid';
 import { Fall } from './fall';
+import { Contact } from './contact';
+import { Moonball } from './moonball';
+import { Wake } from './wake';
+import { Towline } from './towline';
 import { Steps } from './steps';
 import { store } from './store';
 import type { SurfaceAt } from './surface';
@@ -96,6 +100,8 @@ export interface Walk {
   /** where you step in (your feet) and which way you face. Default: right
    *  under the framed camera, facing what it faces. */
   spawn?: { pos: [number, number, number]; yaw: number };
+  /** The mouth of the local road, for somebody driving in from another world. */
+  road?: { pos: [number, number, number]; yaw: number };
   /** things that can be driven */
   vehicles?: Vehicle[];
   /** Whatever else moves and can be stood on (deck.ts), that is the level's own to move and nobody's
@@ -309,7 +315,7 @@ export class Engine {
   /** the name of the view the current page wants ("home", "games", ...) */
   shotName = 'home';
   /** a gate was used: go to another world */
-  onTravel: ((world: string) => void) | null = null;
+  onTravel: ((world: string, via?: 'road') => void) | null = null;
   onCursor: ((pointing: boolean) => void) | null = null;
   /** looking through a telescope began or ended */
   onScope: ((on: boolean) => void) | null = null;
@@ -324,6 +330,10 @@ export class Engine {
   /** whoever is walking about */
   readonly player = new Player();
   private steps = new Steps();
+  readonly tow = new Towline(this);
+  station: 'drift' | 'drive' | 'off' = 'drift';
+  tuning = 0;
+  private dropout = 0;
   /** what a long drop looks and sounds like (fall.ts) */
   readonly fall = new Fall();
   /** what somebody who has hopped their way up to the most that hopping gives has in their hand (knife.ts) */
@@ -353,6 +363,9 @@ export class Engine {
    *  about exactly this moment: see notes.ts). The sound goes on. */
   held = false;
 
+  readonly ball: Moonball;
+  private readonly wake: Wake;
+  private readonly contact: Contact;
   private target: WebGLRenderTarget;
   private postScene = new Scene();
   private postCam = new Camera();
@@ -387,7 +400,7 @@ export class Engine {
   private ray = new Vector3();
   private tmp = new Vector3();
   /** which ball of a thing the pointer was last found to be best on (see pointedAt) */
-  private ball = { center: this.tmp, radius: 0, t: 0 };
+  private hitBall = { center: this.tmp, radius: 0, t: 0 };
   private disposed = false;
   private pointing = false;
 
@@ -411,6 +424,9 @@ export class Engine {
     this.people = new People(this);
     // (the air going past somebody on a long fall stands in the world, not on the glass: fall.ts)
     this.scene.add(this.fall.object);
+    this.ball = new Moonball(this);
+    this.wake = new Wake(this);
+    this.contact = new Contact(this);
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(host);
     this.resize();
@@ -428,6 +444,9 @@ export class Engine {
     this.hud.menu = null;
     this.scope.on = false;
     this.scope.t = 0;
+    this.tow.clear();
+    this.ball.reset();
+    this.wake.reset();
     Object.assign(this.explore, { on: false, t: 0, vehicle: null });
     this.scroll.told = -1;
     this.to = this.named(shot);
@@ -465,6 +484,10 @@ export class Engine {
     this.level = null;
     this.audio.dispose();
     this.hud.dispose();
+    this.ball.dispose();
+    this.contact.dispose();
+    this.wake.dispose();
+    this.tow.dispose();
     this.knife.dispose();
     this.target.dispose();
     this.renderer.dispose();
@@ -711,9 +734,9 @@ export class Engine {
       const score = this.pointedAt(it, dir, walking);
       if (score <= innerScore) {
         innerScore = score;
-        inner = this.ball.center;
-        innerR = this.ball.radius;
-        innerT = this.ball.t;
+        inner = this.hitBall.center;
+        innerR = this.hitBall.radius;
+        innerT = this.hitBall.t;
       }
     }
     // Of everything the pointer is over, take the one whose middle it is
@@ -743,7 +766,7 @@ export class Engine {
 
   /** How squarely the pointer is on a thing that is a ball (or several): 0 at its middle, 1 at its edge,
    *  more than 1 off it; Infinity if it is behind, or too far off to be used. Measured against the size of
-   *  whichever of its balls the pointer is best on, and that ball is left in `ball`, with how far off
+   *  whichever of its balls the pointer is best on, and that ball is left in `hitBall`, with how far off
    *  along the pointer's line it is. */
   private pointedAt(it: Interactable, dir: Vector3, walking: boolean): number {
     const cam = this.camera.position;
@@ -763,9 +786,9 @@ export class Engine {
       const score = (oc.lengthSq() - t * t) / (r * r);
       if (score < best) {
         best = score;
-        this.ball.center = center;
-        this.ball.radius = radius;
-        this.ball.t = t;
+        this.hitBall.center = center;
+        this.hitBall.radius = radius;
+        this.hitBall.t = t;
       }
     }
     return best;
@@ -1050,8 +1073,8 @@ export class Engine {
       // (on foot the view rolls a touch into a sideways step and the lens opens a touch at a run)
       const foot = ex.vehicle ? 0 : k;
       cam.rotation.order = 'YXZ';
-      cam.rotation.set(rad(lerp(pitch, e.pitch, k)), -rad(yaw + dy * k), -rad(this.player.lean) * foot - rad(e.roll ?? 0) * k);
-      cam.fov = lerp(cam.fov, e.fov, k) + this.player.kick * foot;
+      cam.rotation.set(rad(lerp(pitch, e.pitch, k)), -rad(yaw + dy * k), -rad(this.player.lean + this.tow.bank * m) * foot - rad(e.roll ?? 0) * k);
+      cam.fov = lerp(cam.fov, e.fov, k) + (this.player.kick + this.tow.kick * m) * foot;
     }
     // On a phone the page's first panel may stand taller than the view was composed for.
     // The picture is slid up the frame to clear it (the lens is shifted; nothing turns).
@@ -1118,6 +1141,7 @@ export class Engine {
     Object.assign(this.controls, { f: 0, r: 0, run: false, jump: false, up: 0 });
     this.hovered = null;
     level.explore?.(true);
+    this.ball.enter();
     this.asleep = false;
     this.audio.setInside(true);
     this.onExplore?.(true);
@@ -1129,6 +1153,9 @@ export class Engine {
     const ex = this.explore;
     if (!ex.on) return;
     this.board(null);
+    this.tow.clear();
+    this.ball.reset();
+    this.wake.reset();
     this.talk.close();
     ex.on = false;
     ex.t = 0;
@@ -1147,6 +1174,16 @@ export class Engine {
     this.onExplore?.(false);
   }
 
+  switchStation() {
+    if (this.explore.vehicle?.o.kind !== 'car') return;
+    if (!this.audio.wanted) {
+      this.setSound(true);
+      this.station = 'drift';
+    } else this.station = this.station === 'drift' ? 'drive' : this.station === 'drive' ? 'off' : 'drift';
+    this.tuning = 2.25;
+    this.audio.ui(this.station === 'off' ? 'off' : 'pick');
+  }
+
   /** Get into something that can be driven, or (null) out of what you are in. */
   board(v: Vehicle | null) {
     const ex = this.explore;
@@ -1161,6 +1198,7 @@ export class Engine {
       if (at) pl.place(at[0], at[1], at[2], was.heading);
       else pl.place(was.x - Math.cos(hr) * side, was.y + 0.4, was.z - Math.sin(hr) * side, was.heading);
       // (left standing on its own boards, they go on with it from this moment, wherever it is going)
+      if (was.o.kind === 'car') Object.assign(pl, { vx: was.vx, vy: was.vy, vz: was.vz });
       const deck = was.deck;
       if (deck) {
         deck.refresh();
@@ -1170,13 +1208,18 @@ export class Engine {
         }
       }
     }
-    if (v) this.riding = null;
+    if (v) {
+      this.tow.clear();
+      this.riding = null;
+    }
     ex.vehicle = v;
     // (nothing an aeroplane's stick or lever was last asked for is carried into the next thing)
     this.controls.stick = 0;
     this.controls.power = undefined;
     if (v) {
       v.occupied = true;
+      this.tuning = this.audio.wanted ? 2.5 : 0;
+      this.dropout = 0;
       ex.orbit = 0;
       ex.hint = 8;
       pl.pitch = 0;
@@ -1353,6 +1396,7 @@ export class Engine {
     const pl = this.player;
     const water = w.water ?? null;
     ex.hint = Math.max(0, ex.hint - dt);
+    if ((c.f || c.r || c.reel || c.dash) && ex.hint > 1.8) ex.hint = 1.8;
     w.before?.(this.worldDt);
     for (const v of w.vehicles ?? []) {
       if (v === ex.vehicle) v.update(dt, c.r, c.f, c.jump, w.solid, water, w.surface);
@@ -1385,7 +1429,11 @@ export class Engine {
     } else if (this.carry) {
       if (!this.carry(dt, pl)) this.carry = null;
     } else if (!this.lieAbout(dt, c)) this.afoot(dt, c, water);
-    if (v || this.carry || this.lying.t > 0) this.riding = null;
+    if (v || this.carry || this.lying.t > 0) {
+      this.riding = null;
+      this.tow.clear();
+    }
+    if (c.horn && v?.o.kind === 'car' && !v.over) this.people.will?.honk();
     w.tick?.(dt, pl, v);
     // the horn, if the level did not take it for something of its own
     if (c.horn) {
@@ -1412,6 +1460,8 @@ export class Engine {
       vx = (pl.x - x) / dt;
       vz = (pl.z - z) / dt;
     }
+    if (c === this.controls && !pl.flying) this.tow.update(dt, ground);
+    else this.tow.clear();
     pl.update(dt, c, ground, water);
     // which deck they are on now, if any: the floor under their feet (or under their jump) is its floor
     const gap = pl.y - ground.floor(pl.x, pl.z, pl.y + 0.3);
@@ -1469,9 +1519,10 @@ export class Engine {
     const yr = rad(yaw);
     // (tipped up to follow a climb, it also drops below what it follows, so that stays in the picture)
     const tip = rad(v.camPitch * cs);
-    const back = v.o.chase[0] * v.camBack;
+    const pull = v.pullBack;
+    const back = v.o.chase[0] * v.camBack * pull;
     let dist = back * Math.cos(tip) + v.o.chase[1] * Math.sin(tip);
-    let height = v.o.chase[1] * Math.cos(tip) - back * Math.sin(tip);
+    let height = v.o.chase[1] * Math.cos(tip) * (0.55 + 0.45 * pull) - back * Math.sin(tip);
     // Looking up and down swings the camera over the top of what is driven, or down behind it, the way
     // looking left and right swings it round: it stays the same way off and goes on looking at the same
     // place. (It stops just short of straight overhead, and just short of the ground.)
@@ -1496,7 +1547,7 @@ export class Engine {
       }
       if (y < g + 0.5) y = g + 0.5;
     }
-    return { x, y, z, yaw, pitch: deg(rest - lift) - 9 + v.camPitch * cs, fov: 62 + v.camFov, roll: v.camRoll * cs };
+    return { x, y, z, yaw, pitch: deg(rest - lift) - 9 - (1 - pull) * 12 + v.camPitch * cs, fov: 62 + v.camFov + (1 - pull) * 16, roll: v.camRoll * cs };
   }
 
   /* ---- the loop ---- */
@@ -1533,6 +1584,7 @@ export class Engine {
     if (this.explore.on && w && !this.explore.vehicle) this.steps.update(real, this.player, w, this.audio, this.riding?.surface, this.controls.jump);
     this.fall.update(real, this.player, this.explore.on && !this.explore.vehicle && this.lying.t <= 0 && !this.carry, this.audio);
     this.updateCamera(dt, real);
+    this.tow.draw(real);
     const ex = this.explore;
     this.knife.update(real, this.player, ex.on && !ex.vehicle && !this.carry && this.lying.t <= 0 && !this.player.flying && this.scope.t <= 0 && !this.free.on, this.camera);
     // scrolling the page changes the scene (the level decides how), not the view
@@ -1543,9 +1595,17 @@ export class Engine {
       this.level?.scroll?.(sc.page);
     }
     this.level?.update(dt, this.time);
+    this.wake.update(real);
+    this.contact.update();
     this.people.update(real, this.time);
+    this.ball.update(real, this.ground, this.tow.pulling);
     this.talk.update(real);
     this.updateHover();
+    const car = ex.vehicle;
+    this.tuning = Math.max(0, this.tuning - real);
+    this.dropout = car && car.knocked > 11 ? 2.8 : Math.max(0, this.dropout - real);
+    this.audio.setRadio(this.station !== 'off' && car?.o.kind === 'car' && !car.over && !this.dropout,
+      this.station === 'drive' ? 'drive' : 'drift');
     this.audio.update();
     this.hud.draw(real);
 
@@ -1561,6 +1621,7 @@ export class Engine {
       }
     }
     u.uFade.value = f.v;
+    u.uFilm.value = this.explore.t * (1 - this.scope.t);
     this.flashV.multiplyScalar(Math.exp(-real * 9));
     (u.uFlash.value as Vector3).copy(this.flashV);
     const sk = this.scope.t;

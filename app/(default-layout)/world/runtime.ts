@@ -5,6 +5,7 @@
 // It knows nothing about React; World.tsx is a thin shell round it (and so is
 // the little test page the levels are built with).
 import { DEFAULTS, Engine, type IntroKind, type Level, type Settings, stageShare } from './engine/engine';
+import { arrive, departure } from './engine/passage';
 import { clamp } from './engine/math';
 import { store } from './engine/store';
 import { Notes } from './notes';
@@ -82,6 +83,7 @@ export class Runtime {
   private drag = false;
   private locked = false;
   private wanted: string | null = null;
+  private byRoad: string | null = null;
   /** the click that stepped into the world is still being handed round: it is not also a click on the world */
   private stepping = false;
   /** What somebody walking about had when they began a note: the mouse held, the screen filled. */
@@ -122,9 +124,13 @@ export class Runtime {
       this.exploring = on;
       this.onChange?.();
     };
-    e.onTravel = (id) => this.go(id);
+    e.onTravel = (id, via) => {
+      if (this.travelling) return;
+      this.byRoad = via === 'road' ? id : null;
+      this.go(id);
+    };
     e.audio.onChange = () => this.onChange?.();
-    // sound is on unless it was switched off on an earlier visit (it starts at the first click, tap or key)
+    // Sound is opt-in and remembered between visits.
     e.audio.wanted = store.sound;
     e.onSound = () => this.onChange?.();
     // (the frame can change size without the window doing so: a page that was laid out before it was shown)
@@ -211,9 +217,20 @@ export class Runtime {
     if (def.id === this.world) return;
     this.travelling = true;
     this.onChange?.();
-    const walking = e.exploring;
+    const from = departure(e, this.byRoad === id);
+    this.byRoad = null;
     e.audio.ui('travel');
-    await e.fadeTo(1, 0.9);
+    try {
+      // Fetch while the departure is still visible. Never leave a slow connection
+      // with an unloaded world or throw away the scene on a failed chunk.
+      await def.load();
+    } catch {
+      this.travelling = false;
+      this.onChange?.();
+      return;
+    }
+    if (this.disposed) return;
+    await e.fadeTo(1, from ? 0.34 : 0.9);
     if (this.disposed) return;
     const old = this.level;
     this.level = null;
@@ -222,10 +239,17 @@ export class Runtime {
     old?.dispose();
     try {
       // a world plays its opening every time it is come to, unless you arrive on foot
-      const kind: IntroKind = !e.settings.motion ? 'none' : walking ? 'quick' : 'full';
+      const walking = e.exploring;
+      const kind: IntroKind = !e.settings.motion || (walking && from) ? 'none' : walking ? 'quick' : 'full';
       await this.load(def.id, kind);
       e.audio.ui('arrive');
-      if (walking) e.enterExplore();
+      if (walking) {
+        arrive(e, from);
+        if (from && e.settings.motion) {
+          e.setFade(1);
+          void e.fadeTo(0, 0.46);
+        }
+      }
     } finally {
       this.travelling = false;
       this.onChange?.();
@@ -395,7 +419,13 @@ export class Runtime {
       case 'd': case 'arrowright': c.r = down ? 1 : c.r > 0 ? 0 : c.r; break;
       case 'a': case 'arrowleft': c.r = down ? -1 : c.r < 0 ? 0 : c.r; break;
       case 'shift': c.run = down; break;
-      case 'c': case 'control': c.up = down ? -1 : c.up < 0 ? 0 : c.up; break;
+      case 'q': c.reel = down; break;
+      case 'c': case 'control':
+        if (e.player.flying) c.up = down ? -1 : c.up < 0 ? 0 : c.up;
+        else if (down && key.toLowerCase() === 'c') c.dash = true;
+        break;
+      case 'r': if (down) e.switchStation(); break;
+      case 'm': if (down) this.toggleSound(); break;
       case ' ':
         c.jump = down;
         c.up = e.player.flying ? v : c.up < 0 ? c.up : 0;
@@ -583,10 +613,17 @@ export class Runtime {
       e.hud.leverBrake = braking;
     };
 
+    on(window, 'contextmenu', (ev: MouseEvent) => {
+      if (e.exploring && !this.notes.writing) ev.preventDefault();
+    });
     on(window, 'pointerdown', (ev: PointerEvent) => {
       e.touch = ev.pointerType === 'touch';
       // (while a note is being written the world is held: nothing in it is touched, pressed or looked round)
       if (this.notes.writing) return;
+      if (e.exploring && ev.button === 2) {
+        this.walkKey('q', true);
+        return;
+      }
       if (e.exploring && e.touch) {
         const hud = e.hud;
         const [fx, fy] = e.frameXY(ev.clientX, ev.clientY);
@@ -597,6 +634,8 @@ export class Runtime {
           t.role = 'lever';
           hud.leverHeld = true;
           pushLever(fy);
+        } else if (spot === 'reel' || spot === 'dash') {
+          this.walkKey(spot === 'reel' ? 'q' : 'c', true);
         } else if (spot === 'jump') {
           // (the same thumb can go on to look about; the button stays down until it lifts)
           t.role = 'jump';
@@ -617,10 +656,15 @@ export class Runtime {
     });
     const up = (ev: PointerEvent) => {
       this.drag = false;
+      if (ev.button === 2 || ev.type === 'pointercancel') e.controls.reel = false;
       const t = this.touches.get(ev.pointerId);
       if (!t) return;
       this.touches.delete(ev.pointerId);
       const hud = e.hud;
+      if (t.spot === 'reel' || t.spot === 'dash') {
+        this.walkKey(t.spot === 'reel' ? 'q' : 'c', false);
+        return;
+      }
       if (t.role === 'move') {
         Object.assign(e.controls, { f: hud.leverBrake ? -1 : 0, r: 0, run: false, stick: 0 });
         Object.assign(hud.stick, { held: false, at: null, dx: 0, dy: 0 });
@@ -645,12 +689,14 @@ export class Runtime {
         e.audio.ui('pick');
         if (t.spot === 'back') this.exitExplore();
         else if (t.spot === 'full') this.fullscreen();
+        else if (t.spot === 'sound') this.toggleSound();
         else if (t.spot === 'note') this.note();
         else if (t.spot === 'out') {
           if (e.down) e.rise();
           else e.leave();
         }
         else if (t.spot === 'view') e.explore.seat = !e.explore.seat;
+        else if (t.spot === 'radio') e.switchStation();
         else if (t.spot === 'horn') e.controls.horn = true;
         return;
       }
@@ -797,7 +843,7 @@ export class Runtime {
       if (e.free.on) this.flyKey(ev.key, false);
       if (e.exploring) this.walkKey(ev.key, false);
     });
-    on(window, 'blur', () => Object.assign(e.controls, { f: 0, r: 0, run: false, jump: false, up: 0, stick: 0 }));
+    on(window, 'blur', () => Object.assign(e.controls, { f: 0, r: 0, run: false, jump: false, up: 0, stick: 0, reel: false, dash: false }));
     const lost = () => {
       this.live = false;
       this.onChange?.();

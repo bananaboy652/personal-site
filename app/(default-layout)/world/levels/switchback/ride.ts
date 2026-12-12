@@ -36,12 +36,11 @@ import { Builder } from '../../engine/builder';
 import { Detail } from '../../engine/detail';
 import type { Interactable } from '../../engine/engine';
 import { GlowBatch } from '../../engine/fx';
-import { EMBER, type Hud } from '../../engine/hud';
+import type { Hud } from '../../engine/hud';
 import { FarTower } from '../../engine/kit';
 import { type RGB, TAU, clamp, hash2, ridged, rng, smooth } from '../../engine/math';
 import type { Player, Vehicle } from '../../engine/player';
 import { psxMaterial } from '../../engine/shaders';
-import { store } from '../../engine/store';
 import type { Surface } from '../../engine/surface';
 import type { Ctx } from './afield';
 import { type Arcade, TOYS, arcadeFrame, buildArcade } from './arcade';
@@ -98,7 +97,6 @@ export class Rail {
   readonly interactables: Interactable[] = [];
   readonly town: Town;
   private station: Station;
-  private mats: Mats;
   private trainMats: Mats;
   private glows: GlowBatch;
   private lamps: Lamp[] = [];
@@ -144,14 +142,13 @@ export class Rail {
   private smoke = 0;
   /** the covered lane off Main Street (arcade.ts): there once somebody has been near; and what a capsule has just held */
   private arcade: Arcade | null = null;
-  private prize: { name: string; have: number; t: number } | null = null;
+  private prize: { name: string; t: number } | null = null;
   private crankAt = new Vector3();
   private cabinets = [new Vector3(), new Vector3(), new Vector3()];
 
-  constructor(private c: Ctx, kit: Kit) {
+  constructor(private c: Ctx, kit: Kit, private mats: Mats) {
     const { engine, root, tex, local } = c;
     const shared = engine.shared;
-    this.mats = makeMats(shared, tex, local);
     this.trainMats = makeMats(shared, tex, local);
     this.glows = new GlowBatch(shared, 280);
     this.stage.add(this.glows.mesh, this.train);
@@ -163,7 +160,6 @@ export class Rail {
     const base = new Batch(this.mats);
     const town = (this.town = buildTown(kit, c.sparks, base));
     const st = (this.station = buildStation(kit, base, c.station));
-    town.addresses.push(st.address);
     town.lights.push(...st.lights);
     town.ways.push(...st.ways);
     // the station master, on the platform by the door, looking at his train
@@ -329,7 +325,7 @@ export class Rail {
     const MASTER = [
       ['"Evening. That is the sleeper, for the Relay."', '"She is made up. Car three."'],
       ['"She does not come back tonight, mind."', '"Once you are aboard, you are away."'],
-      ['"She runs to time."', '"Not me, without my points heater."'],
+      ['"She runs to time."', '"Been ten past eight in my office since May."'],
     ];
     // (The conductor is on a train that runs to its time. He says where things are and when it gets
     // there; he is not waiting on anybody, and asks nothing of them.)
@@ -381,7 +377,7 @@ export class Rail {
     this.cabinets.forEach((v, i) => {
       this.interactables.push({
         id: `cabinet-${i}`,
-        label: 'Watch the screen',
+        label: 'Press a button',
         center: v,
         radius: 0.45,
         reach: 3,
@@ -389,7 +385,6 @@ export class Rail {
         hidden: () => !this.arcade,
         onClick: () => {
           TUNES[i].forEach((n, q) => a.tone({ f: a.hz(n, 1), dur: 0.09, type: 'square', gain: 0.03, at: q * 0.1, lp: 2400 }));
-          say([['"INSERT COIN"', 'You have a truck, and no coins'], ['"HI SCORE  WIL  999990"'], ['"PRESS START"', 'It is only showing off']][i], 4);
         },
       });
     });
@@ -412,27 +407,20 @@ export class Rail {
     });
   }
 
-  /** A crank is turned: a capsule drops, with one of the dozen toys in it. What has been had is kept. */
+  /** A crank is turned: a capsule drops, with one of the dozen toys in it. */
   private crank() {
     const c = this.c;
     const a = c.engine.audio;
-    const have = store.notes('switchback').filter((s) => s.startsWith('toy:')).map((s) => s.slice(4));
-    const lacking = TOYS.filter((t) => !have.includes(t));
-    // (more often than not it is one they have not got)
-    const from = lacking.length && c.rand() < 0.8 ? lacking : TOYS;
-    const name = from[Math.floor(c.rand() * from.length) % from.length];
-    store.note('switchback', `toy:${name}`);
-    this.prize = { name, have: new Set([...have, name]).size, t: -0.95 };
+    this.prize = { name: TOYS[Math.floor(c.rand() * TOYS.length)], t: -0.95 };
     for (let i = 0; i < 4; i++) a.noise({ dur: 0.03, gain: 0.09, f: 1700 - i * 120, q: 3, at: i * 0.14 });
     a.noise({ dur: 0.09, gain: 0.16, type: 'lowpass', f: 360, at: 0.78 });
     a.tone({ f: [240, 150], dur: 0.12, type: 'triangle', gain: 0.08, at: 0.8 });
     [0, 7, 12].forEach((n, q) => a.chime(n, { at: 1.0 + q * 0.1, gain: 0.07, decay: 2 }));
   }
 
-  /** What is written on the frame: the toy a capsule has just held, and how many of the dozen are had. */
   hud(hud: Hud) {
     const p = this.prize;
-    if (p && p.t > 0) hud.shout(p.name, { words: `${p.have} / ${TOYS.length}`, color: EMBER, kick: p.t < 0.14 });
+    if (p && p.t > 0) hud.shout(p.name);
   }
 
   /** Somebody is aboard (or has gone straight to bed): the doors shut, and it goes. */
@@ -798,6 +786,7 @@ export class Rail {
 
   /** Somebody stepped in, or back out. On the way out everything is as it was found. */
   explore(on: boolean) {
+    this.prize = null;
     if (on) return;
     const line = this.c.line;
     if (this.mode !== 'valley') Object.assign(line, { t: STOP_T, dwell: 14, wait: 7 });

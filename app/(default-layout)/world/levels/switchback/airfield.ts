@@ -122,8 +122,6 @@ export interface Airfield {
   /** the top of the windsock's pole, and the way the wind is blowing there (radians about Y) */
   sock: P3;
   downwind: number;
-  /** the board at the head of the steps */
-  board: P3;
   /** the top of the hut's stovepipe */
   smoke: P3;
   /** what can be used out here: the gate, the benches */
@@ -595,7 +593,6 @@ export function buildAirfield(kit: AirfieldKit): Airfield {
     lights,
     sock: { x: sockAt.x, y: sockAt.y + SOCK_H, z: sockAt.z },
     downwind: DOWNWIND,
-    board: old.board,
     smoke,
     interactables,
     attach(p) {

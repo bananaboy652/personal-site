@@ -71,8 +71,6 @@ export interface Truck {
   windows: Mesh;
   inside: Mesh;
   cones: ShaderMaterial;
-  /** the load, top one first: each is hidden as it is delivered */
-  parcels: Mesh[];
   /** the four wheels, each on its own hub so that it can roll, steer and ride its spring: front left,
    *  front right, back left, back right, as the driver has them */
   wheels: Mesh[];
@@ -106,10 +104,8 @@ export const TRUCK = {
 };
 
 /** A kei truck: a boxy cab over the front wheels and a flat bed with drop
- *  sides, the last few parcels of the round by the tailgate and, in the front
- *  of the bed, somebody's bedding. Seen from the side it is about three and a
- *  half metres long. */
-export function buildTruck(shared: Uniforms, tex: { panel: Texture; parcel: Texture; white: Texture }): Truck {
+ *  sides. Someone has made a bed of the bed. */
+export function buildTruck(shared: Uniforms, tex: { panel: Texture; white: Texture }): Truck {
   const b = new Builder();
   const white: RGB = [0.86, 0.88, 0.93];
   const whiteTop: RGB = [1.02, 1.04, 1.08];
@@ -165,8 +161,7 @@ export function buildTruck(shared: Uniforms, tex: { panel: Texture; parcel: Text
   b.reset().translate(0, 0.4, -1.7).box(1.46, 0.2, 0.05, dark);
   b.reset().translate(0, 0.44, -1.73).box(0.34, 0.12, 0.012, [0.95, 0.94, 0.85]);
   for (const s of [-1, 1]) b.reset().translate(s * 0.82, 1.22, 1.5).box(0.05, 0.2, 0.12, dark);
-  // The bed. The tarpaulin is folded back to the tailgate under the last of the parcels, and the
-  // front half has been made comfortable for somebody waiting out the snow: a quilt on the deck, a
+  // The tarpaulin is folded back under the bedroll. A quilt on the deck, a
   // big cushion in the corner made by the back of the cab and the left-hand side, a heap of bedding,
   // a flask and a can from the machine. (He sits on the truck's left so that, from behind, whoever
   // is driving is seen past him; and nothing on the right, which is the side the bend looks at,
@@ -181,18 +176,16 @@ export function buildTruck(shared: Uniforms, tex: { panel: Texture; parcel: Text
   b.reset().translate(-0.55, 0.73, 0.16).prism(0.045, 0.04, 0.24, 6, { color: [0.18, 0.4, 0.36], colorTop: [0.3, 0.58, 0.52], capTop: true });
   b.reset().translate(-0.55, 0.97, 0.16).prism(0.03, 0.03, 0.05, 6, { color: [0.85, 0.85, 0.8], capTop: true });
   b.reset().translate(-0.36, 0.73, 0.2).prism(0.034, 0.034, 0.12, 6, { color: EMBER, colorTop: [1.2, 0.62, 0.32], capTop: true });
+  // A sleeping bag rolled up against the tailgate, held by two webbing straps.
+  const roll = () => b.reset().translate(-0.53, 0.91, -1.3).rotateZ(-Math.PI / 2);
+  roll().prism(0.22, 0.22, 1.06, 9, { color: [0.94, 0.47, 0.22], colorTop: [0.84, 0.31, 0.12], capTop: true, capBottom: true });
+  for (const d of [0.18, 0.82]) roll().translate(0, d, 0).prism(0.233, 0.233, 0.06, 9, { color: tarp });
+  for (const d of [-0.006, 1.062]) {
+    roll().translate(0, d, 0).prism(0.14, 0.14, 0.004, 9, { color: [1, 0.76, 0.52], capTop: true, capBottom: true });
+    roll().translate(0, d - 0.005, 0).prism(0.065, 0.065, 0.014, 8, { color: EMBER, capTop: true, capBottom: true });
+  }
   const body = new Mesh(b.build(), paint);
 
-  // parcels still to deliver, by the tailgate
-  const p = new Builder();
-  const card: RGB = [1, 0.96, 0.9];
-  // (three meshes, so that each can leave the truck when it is delivered)
-  const parcelMat = psxMaterial(shared, { map: tex.parcel, vertexColors: true });
-  const parcels = [
-    new Mesh(p.reset().translate(-0.27, 1.03, -1.27).rotateY(-0.35).box(0.36, 0.26, 0.34, card, card, 2.8).build(), parcelMat),
-    new Mesh(new Builder().translate(0.3, 0.67, -1.3).rotateY(0.2).box(0.42, 0.3, 0.4, card, card, 2.4).build(), parcelMat),
-    new Mesh(new Builder().translate(-0.3, 0.67, -1.26).box(0.5, 0.36, 0.46, card, card, 2).build(), parcelMat),
-  ];
   // Inside the cab, for when somebody is in it: a bench, a wheel on the right, a dash, the doors up to
   // the sill. It is drawn as brightly as its dome lamp is burning and no more (see `cabin`), which is
   // what a lit cab looks like from out in the dark.
@@ -219,8 +212,12 @@ export function buildTruck(shared: Uniforms, tex: { panel: Texture; parcel: Text
   inside.reset().translate(0, 1.02, 1.5).box(1.36, 0.16, 0.26, black, [0.24, 0.25, 0.31]);
   inside.reset().translate(TRUCK.wheel[0], TRUCK.wheel[1], TRUCK.wheel[2]).rotateX(-0.5 - Math.PI / 2).helm(0.17, [0.1, 0.1, 0.12]);
   strut(inside, [TRUCK.wheel[0], 1.1, 1.5], [TRUCK.wheel[0], TRUCK.wheel[1] - 0.01, TRUCK.wheel[2] + 0.01], 0.05, black);
-  // the delivery sheet on a board on the other seat, and the lamp in the roof
-  inside.reset().translate(0.36, TRUCK.seatY, 0.72).rotateY(0.3).box(0.24, 0.02, 0.32, [0.5, 0.36, 0.24], [1.2, 1.16, 1.04]);
+  // A couple of tapes on the passenger seat.
+  for (const [x, z, turn, c] of [[0.2, 0.69, 0.3, EMBER], [0.37, 0.77, -0.2, fabric]] as const) {
+    inside.reset().translate(x, TRUCK.seatY, z).rotateY(turn).box(0.13, 0.02, 0.09, black);
+    inside.translate(0, 0.02, 0).box(0.11, 0.003, 0.045, c);
+    for (const d of [-0.027, 0.027]) inside.push().translate(d, 0.002, 0).box(0.02, 0.003, 0.02, black).pop();
+  }
   inside.reset().translate(0, y1 - 0.03, 0.9).box(0.16, 0.03, 0.22, [2.2, 1.9, 1.4]);
   const cabin = psxMaterial(shared, { map: tex.panel, lit: false, vertexColors: true, tint: [0.55, 0.5, 0.45] });
   const insideMesh = new Mesh(inside.build(), cabin);
@@ -273,11 +270,11 @@ export function buildTruck(shared: Uniforms, tex: { panel: Texture; parcel: Text
   coneMesh.renderOrder = 13;
 
   const group = new Group();
-  for (const m of [body, ...wheels, ...parcels, insideMesh, new Mesh(h.build(), head), new Mesh(t.build(), tail), new Mesh(k.build(), blink), windows, coneMesh]) {
+  for (const m of [body, ...wheels, insideMesh, new Mesh(h.build(), head), new Mesh(t.build(), tail), new Mesh(k.build(), blink), windows, coneMesh]) {
     m.frustumCulled = false;
     group.add(m);
   }
-  return { group, head, tail, blink, cab, cabin, windows, inside: insideMesh, cones, parcels, wheels, lampsFront, lampsRear, blinkers, exhaust: new Vector3(-0.45, 0.26, -1.74), textures: [win] };
+  return { group, head, tail, blink, cab, cabin, windows, inside: insideMesh, cones, wheels, lampsFront, lampsRear, blinkers, exhaust: new Vector3(-0.45, 0.26, -1.74), textures: [win] };
 }
 
 /* ---- the fox ---------------------------------------------------------------- */
@@ -411,8 +408,7 @@ export function buildShelter(body: Builder, wood: Builder, snow: Builder, x: num
 }
 
 /** A wooden pole carrying the wires, with a street lamp bracketed off it and a
- *  sign below. `lampYaw` is the way the bracket points. Returns where the lamp
- *  and the sign are. */
+ *  sign below. `lampYaw` is the way the bracket points. Returns the lamp and the pole's top. */
 export function buildPole(wood: Builder, body: Builder, x: number, y: number, z: number, lampYaw: number, signYaw: number) {
   wood.reset().translate(x, y - 0.3, z).prism(0.14, 0.1, 8.6, 6, { color: [0.55, 0.5, 0.5], colorTop: [0.8, 0.75, 0.75], uRepeat: 1, vRepeat: 6 });
   wood.reset().translate(x, y + 7.7, z).rotateY(lampYaw + Math.PI / 2).translate(0, 0, 0).box(1.7, 0.1, 0.1, [0.6, 0.55, 0.55]);
@@ -425,6 +421,5 @@ export function buildPole(wood: Builder, body: Builder, x: number, y: number, z:
   body.reset().translate(x, y + 2.5, z).rotateY(signYaw).translate(0, 0, 0.16).box(0.96, 0.66, 0.03, [1.1, 1.1, 1.15]);
   body.reset().translate(x, y + 2.55, z).rotateY(signYaw).translate(0, 0, 0.18).box(0.86, 0.56, 0.03, [0.2, 0.36, 0.85]);
   for (const [sy, w] of [[0.36, 0.6], [0.24, 0.66], [0.12, 0.46]] as const) body.reset().translate(x, y + 2.55 + sy, z).rotateY(signYaw).translate(0, 0, 0.2).box(w, 0.045, 0.02, [1.1, 1.1, 1.15]);
-  const sign = new Vector3(x + Math.sin(signYaw) * 0.2, y + 2.84, z + Math.cos(signYaw) * 0.2);
-  return { lamp, sign, top: new Vector3(x, y + 7.85, z) };
+  return { lamp, top: new Vector3(x, y + 7.85, z) };
 }

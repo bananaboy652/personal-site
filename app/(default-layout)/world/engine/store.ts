@@ -41,7 +41,7 @@ export const store = {
   set sound(on: boolean) {
     write({ ...read(), sound: on });
   },
-  /** The small things a world has asked to have remembered (a round finished, something found). */
+  /** The small things a world has asked to have remembered (a light switched on, something found). */
   notes(world: string): string[] {
     return read().notes[world] ?? [];
   },
@@ -51,13 +51,6 @@ export const store = {
     const have = v.notes[world] ?? [];
     if (have.includes(what)) return;
     v.notes[world] = [...have, what];
-    write(v);
-  },
-  /** Remember one thing of a kind in place of whatever was kept of that kind before: a best time, say
-   *  (`kind` "best:", `what` the seconds). Everything else the world has kept is left as it was. */
-  swap(world: string, kind: string, what: string) {
-    const v = read();
-    v.notes[world] = [...(v.notes[world] ?? []).filter((s) => !s.startsWith(kind)), kind + what];
     write(v);
   },
   /** How many things the worlds have kept between them. */

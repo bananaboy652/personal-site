@@ -448,10 +448,23 @@ export class Vehicle {
     return this.car ? this.car.gears.length : 1;
   }
 
+  /** Start closer behind the parked machine, clear of the bay's trees and gantry. */
+  get pullBack() {
+    if (this.o.kind !== 'car') return 1;
+    const d = Math.hypot(this.x - this.home.x, this.z - this.home.z);
+    return lerp(this.o.make === 'buggy' ? 0.64 : 0.76, 1, smooth(0.6, 6.8, d));
+  }
+
   /** Take some of its speed away (deep snow, a drift, a hedge): 0.7 leaves seven tenths of it. */
   slow(k: number) {
     this.vx *= k;
     this.vz *= k;
+  }
+
+  bounce(speed: number, spin = 0) {
+    if (this.over || this.o.kind !== 'car') return;
+    this.vy = Math.max(speed, this.vy + speed * 0.5);
+    this.rollV += spin;
   }
 
   /** Sound its horn (each make has its own). */
@@ -586,6 +599,17 @@ export class Vehicle {
     // springs can be worked out over (so a slow machine drives the same car as a fast one).
     const n = Math.max(1, Math.min(40, Math.max(Math.ceil(dt * 60 - 1e-6), Math.ceil((Math.hypot(this.vx, this.vy, this.vz) * dt) / 0.3))));
     for (let i = 0; i < n; i++) {
+      // The handbrake is a clutch in the air. Let go and the truck keeps turning.
+      if (this.air > 0.075 && brake && (steer || throttle)) {
+        const h = dt / n;
+        if (this.over) {
+          const spin = ARM.set(-throttle * 5.4, 0, -steer * 6.9).applyQuaternion(this.att);
+          this.tum.lerp(spin, 1 - Math.exp(-h * 5.2));
+        } else {
+          this.pitchV += (-throttle * 5.4 - this.pitchV) * h * 6;
+          this.rollV += (-steer * 6.9 - this.rollV) * h * 6;
+        }
+      }
       if (this.over) this.tumble(dt / n, throttle, solid, water);
       else this.step(dt / n, steer, throttle, brake, solid, water);
     }
@@ -1275,7 +1299,7 @@ export class Vehicle {
     const top = solid.surface(m.x, m.z, Infinity);
     if (top > -1e8) this.place(m.x, top + 0.3, m.z, this.heading);
     // (out over the sea there is nothing under it either, and it is where it should be: afloat)
-    else if (m.y < s.y - 60 && (water === null || m.y < water - 3)) this.place(s.x, s.y + 0.3, s.z, s.heading);
+    else if (m.y < -2500 && (water === null || m.y < water - 3)) this.place(s.x, s.y + 0.3, s.z, s.heading);
   }
 
   /** One end of the car. `roll` and `side`: how fast it is going along its wheels and across them.

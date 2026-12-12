@@ -287,6 +287,26 @@ export function buildBelow(
   lamps.push({ p: junction, range: 27, col: SODIUM });
   glows.add(jx, end.y + 6.45, jz, 1.6, [SODIUM[0] * 1.25, SODIUM[1] * 1.25, SODIUM[2] * 1.25]);
 
+  // Just one lit lane on the empty road. Beyond it the lights are those of the cinema.
+  const lane = 53;
+  const mouth = (x: number, y: number, z: number): V3 => [
+    end.x + end.dx * (3 + x) + end.dz * (lane + z), end.y + y, end.z + end.dz * (3 + x) - end.dx * (lane + z),
+  ];
+  for (const z of [-12, -6, 0]) {
+    const crown = mouth(0, 5.2, z);
+    for (const s of [-1, 1]) {
+      b.conc.reset().translate(...mouth(s * 3.28, -1.8, z)).rotateY(ey).box(0.53, 7.1, 0.52, STEEL);
+      b.paint.reset().translate(...mouth(s * 3.28, 1.3, z)).rotateY(ey).box(0.56, 0.19, 0.56, [1.82, 0.92, 0.32]);
+      strut(b.paint.reset(), mouth(s * 3.14, 3.77, z), mouth(s * 1.7, 5.06, z), 0.17, STEEL);
+    }
+    b.conc.reset().translate(...crown).rotateY(ey).box(0.55, 0.42, 7.4, STEEL);
+    b.paint.reset().translate(...mouth(0, 5.02, z)).rotateY(ey).box(0.35, 0.21, 2.35, [1.8, 3.6, 4]);
+    const p = mouth(0, 4.95, z);
+    lamps.push({ p, range: 12, col: TUBE });
+    glows.add(...p, 1.7, TUBE);
+  }
+  let through = false;
+
   /* ---- sheep, here and there, which is where sheep are ---- */
   const flock: { at: V3; yaw: number }[] = [];
   for (let i = 0; i < 9; i++) {
@@ -340,6 +360,13 @@ export function buildBelow(
         }
       }
     },
-    walk() {},
+    walk(_dt, pl, v) {
+      const at = v ?? pl;
+      const dx = at.x - end.x, dz = at.z - end.z;
+      const inside = Math.abs(dx * end.dx + dz * end.dz - 3) < 3.27
+        && Math.abs(dx * end.dz - dz * end.dx - lane) < 2.4 && Math.abs(at.y - end.y - 2) < 2.6;
+      if (inside && !through && !pl.flying) engine.onTravel?.('overlook', 'road');
+      through = inside;
+    },
   };
 }

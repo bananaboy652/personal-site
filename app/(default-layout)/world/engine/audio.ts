@@ -1,14 +1,16 @@
 // Sound, all of it made here with oscillators and noise: there are no audio
-// files. Three layers:
+// files. Four layers:
 //   music    - slow generative ambient: a drone, soft chords that cross-fade,
 //              a few bell notes with a long echo, all slightly out of tune
 //              and drifting like an old tape
 //   ambience - the place itself: wind, sea, fire, rain, insects, drips...
-//   effects  - short, soft, toy-like blips for anything you touch
+//   effects  - shoes, machinery, and the little bits of a tune in the switches
+//   radio    - in a car, another world for as long as the doors are shut
 // Each world hands over an AudioSpec describing its music and its weather.
 // Nothing plays until the visitor asks for it (browsers insist on that, and
 // so should a web page).
-import { rng } from './math';
+import { clamp, rng } from './math';
+import { CarRadio, type Station } from './radio';
 
 export type Amb =
   | { kind: 'wind'; gain: number; pitch?: number; gust?: number }
@@ -72,6 +74,8 @@ export interface NoiseOptions {
   at?: number;
 }
 
+export type MotionSound = 'cast' | 'catch' | 'release' | 'miss' | 'dash' | 'spring' | 'jump';
+
 export type UiSound = 'hover' | 'pick' | 'open' | 'close' | 'on' | 'off' | 'found' | 'travel' | 'deny' | 'arrive';
 
 const mtof = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
@@ -115,6 +119,10 @@ export class AudioEngine {
 
   private ctx: Ctx | null = null;
   private master!: GainNode;
+  private outside!: GainNode;
+  private radio: CarRadio | null = null;
+  private sleep?: number;
+  private stateChanged = () => this.onChange?.(this.enabled);
   private music!: GainNode;
   private amb!: GainNode;
   private sfx!: GainNode;
@@ -128,8 +136,10 @@ export class AudioEngine {
   private voice: Voice | null = null;
   private r = rng(8128);
   private irSeconds = 0;
-  private lastUi = 0;
-  private since = 0;
+  private lastUi = -1;
+  private lastButton?: UiSound;
+  private wire?: AudioBuffer;
+  private lifted = -1;
   /** when the browser was last asked to let the sound out, and when a click, a tap or a key last had to ask (wake) */
   private asked = -1e9;
   private woke = -1e9;
@@ -140,6 +150,7 @@ export class AudioEngine {
    *  sit back, so that their own footsteps and whatever they touch are what they hear first. */
   setInside(on: boolean) {
     this.inside = on;
+    if (!on) this.setRadio(false);
     const ctx = this.ctx;
     if (!ctx) return;
     const t = ctx.currentTime;
@@ -222,8 +233,8 @@ export class AudioEngine {
 
   /** Turn sound on. Must be called from a click, tap or key press. */
   enable(context?: Ctx) {
+    window.clearTimeout(this.sleep);
     this.enabled = true;
-    this.since = performance.now();
     if (!this.ctx) {
       try {
         const AC = (window as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext ??
@@ -238,7 +249,7 @@ export class AudioEngine {
       }
       this.build(this.ctx);
       // (the browser lets the sound out, or takes it back: whoever shows whether it can be heard should look again)
-      this.ctx.addEventListener('statechange', () => this.onChange?.(this.enabled));
+      this.ctx.addEventListener('statechange', this.stateChanged);
     }
     const ctx = this.ctx as AudioContext;
     if (!this.out) this.asked = performance.now();
@@ -246,13 +257,15 @@ export class AudioEngine {
     const t = this.ctx.currentTime;
     this.master.gain.cancelScheduledValues(t);
     this.master.gain.setValueAtTime(this.master.gain.value, t);
-    this.master.gain.linearRampToValueAtTime(0.85, t + 1.2);
+    // Let the switch itself be heard. The world's own fade-in is much longer.
+    this.master.gain.linearRampToValueAtTime(0.85, t + 0.18);
     if (!this.voice && this.spec) this.startVoice(0, 3);
     this.onChange?.(true);
   }
 
   disable() {
     if (!this.enabled) return;
+    this.setRadio(false);
     this.enabled = false;
     const ctx = this.ctx as AudioContext | null;
     if (ctx) {
@@ -260,8 +273,8 @@ export class AudioEngine {
       this.master.gain.cancelScheduledValues(t);
       this.master.gain.setValueAtTime(this.master.gain.value, t);
       this.master.gain.linearRampToValueAtTime(0, t + 0.5);
-      window.setTimeout(() => {
-        if (!this.enabled && ctx.suspend) void ctx.suspend();
+      this.sleep = window.setTimeout(() => {
+        if (!this.enabled && ctx.suspend) ctx.suspend().catch(() => undefined);
       }, 700);
     }
     this.onChange?.(false);
@@ -287,18 +300,42 @@ export class AudioEngine {
   }
 
   dispose() {
+    window.clearTimeout(this.sleep);
+    this.radio?.tune(null);
+    this.radio = null;
     this.stopVoice(0);
     const ctx = this.ctx as AudioContext | null;
+    ctx?.removeEventListener('statechange', this.stateChanged);
     if (ctx?.close) void ctx.close();
     this.ctx = null;
+    this.irSeconds = 0;
+    this.lastUi = this.lifted = -1;
+    this.wire = undefined;
+    this.enabled = false;
+  }
+
+  /** A car and its radio switch must both be on. Nothing to do on a steady frame. */
+  setRadio(active: boolean, station: Station = 'drift') {
+    const ctx = this.ctx;
+    const channel = active ? station : null;
+    if (!ctx || channel === (this.radio?.station ?? null) || (active && !this.running)) return;
+    const radio = this.radio ?? (this.radio = new CarRadio(ctx, this.master));
+    radio.tune(channel);
+    // The engine and impacts are dry and right here. The world returns much
+    // more slowly than the station cuts out.
+    this.outside.gain.setTargetAtTime(active ? 0.15 : 1, ctx.currentTime, active ? 0.09 : 0.68);
+    if (this.running) this.noise({ f: active ? [450, 4200] : [3000, 600], dur: active ? 0.075 : 0.022, gain: 0.082, attack: 0.001, send: 0 });
   }
 
   /** Called every frame: keeps the music written a little way ahead. */
   update() {
     // (nothing is written while the browser holds the sound back: its clock is stopped, and it would all pile up at one moment)
-    if (!this.ctx || !this.enabled || !this.voice || !this.out) return;
-    this.scheduleUntil(this.ctx.currentTime + 0.7);
-    this.music.gain.setTargetAtTime(0.9 * this.swell, this.ctx.currentTime, 1.2);
+    if (!this.ctx || !this.enabled || !this.out) return;
+    const t = this.ctx.currentTime;
+    this.radio?.scheduleUntil(t + 0.7);
+    if (!this.voice) return;
+    this.scheduleUntil(t + 0.7);
+    this.music.gain.setTargetAtTime((this.inside ? MUSIC_INSIDE : MUSIC) * this.swell, t, 1.2);
   }
 
   /** For voices that go on sounding (an engine, tyres on a road): the clock, where to plug in (the
@@ -331,12 +368,16 @@ export class AudioEngine {
     this.amb.gain.value = 0.9;
     this.sfx = ctx.createGain();
     this.sfx.gain.value = this.inside ? SFX_INSIDE : SFX;
-    for (const bus of [this.music, this.amb, this.sfx]) bus.connect(this.master);
+    this.outside = ctx.createGain();
+    this.outside.connect(this.master);
+    this.music.connect(this.outside);
+    this.amb.connect(this.outside);
+    this.sfx.connect(this.master);
     this.reverbIn = ctx.createGain();
     this.convolver = ctx.createConvolver();
     this.wet = ctx.createGain();
     this.wet.gain.value = 0.5;
-    this.reverbIn.connect(this.convolver).connect(this.wet).connect(this.master);
+    this.reverbIn.connect(this.convolver).connect(this.wet).connect(this.outside);
     this.setReverb(5.5, 0.5);
     // tape wobble: two slow oscillators that every pitched voice listens to
     this.wowGain = ctx.createGain();
@@ -466,7 +507,7 @@ export class AudioEngine {
     // bells go to a long, dull echo as well as the room
     const bellBus = ctx.createGain();
     const delay = ctx.createDelay(2);
-    delay.delayTime.value = (spec.bar / 16) * 3;
+    delay.delayTime.value = Math.min(2, (spec.bar / 16) * 3);
     const fb = ctx.createGain();
     fb.gain.value = 0.42;
     const fbF = ctx.createBiquadFilter();
@@ -978,47 +1019,176 @@ export class AudioEngine {
     }
   }
 
+  /** One little stepped pulse, in tune with whichever place we are in. */
+  private chip(notes: number[], at: number, step: number, level: number, cutoff = 2450) {
+    const ctx = this.ctx;
+    if (!ctx || !this.running) return;
+    const t = ctx.currentTime + 0.005 + at;
+    const o = ctx.createOscillator();
+    o.type = 'square';
+    o.detune.setValueAtTime(64, t);
+    o.detune.setTargetAtTime(0, t, 0.004);
+    const lp = ctx.createBiquadFilter();
+    lp.frequency.setValueAtTime(cutoff, t);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    notes.forEach((note, i) => {
+      const when = t + i * step;
+      o.frequency.setValueAtTime(this.hz(note, 1), when);
+      g.gain.linearRampToValueAtTime(level * 0.83 ** i, when + 0.002);
+      g.gain.linearRampToValueAtTime(level * 0.28, when + step);
+    });
+    const end = t + step * notes.length;
+    g.gain.setTargetAtTime(0, end, 0.015);
+    lp.frequency.exponentialRampToValueAtTime(cutoff * 0.42, end + 0.025);
+    this.route(o.connect(lp).connect(g), 0, 0.13);
+    o.start(t);
+    o.stop(end + 0.12);
+  }
+
+  /** The snap of a catch and the heavier part behind it. */
+  private click(pitch: number, level: number, at = 0) {
+    this.noise({ f: [pitch * 11, pitch * 4], dur: 0.013, attack: 0.001, gain: 0.12 * level, at, send: 0.04 });
+    this.tone({ f: [pitch, pitch * 0.51], dur: 0.034, attack: 0.001, gain: 0.095 * level, at: at + 0.002, send: 0.07 });
+  }
+
+  /** Pluck a short loop of noise. Each trip down the line softens its edges. */
+  private twang(rate: number, bend: number, gain: number, pan: number, after: number) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    if (!this.wire) {
+      const wire = this.wire = ctx.createBuffer(1, 12000, 24000);
+      const d = wire.getChannelData(0);
+      const r = rng(237);
+      const period = 96;
+      for (let i = 0; i < period; i++) d[i] = 0.5 * Math.sin(i * 2 * Math.PI / period) + r() - 0.5;
+      for (let i = period; i < d.length; i++) d[i] = 0.484 * (d[i - period] + d[i - period + 1]);
+    }
+    const t = ctx.currentTime + after + 0.005;
+    const s = ctx.createBufferSource();
+    s.buffer = this.wire;
+    s.playbackRate.setValueAtTime(rate, t);
+    s.playbackRate.exponentialRampToValueAtTime(rate * bend, t + 0.081);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(gain, t + 0.002);
+    g.gain.setTargetAtTime(0, t + 0.048, 0.086);
+    this.route(s.connect(g), pan, 0.19);
+    s.start(t);
+  }
+
+  /** Air, a spring and the different things that can happen to a length of line. */
+  motion(event: MotionSound, strength = 0.75) {
+    if (!this.running) return;
+    // A dash or a pull also takes the feet off the ground, but isn't a jump.
+    if (event === 'jump' && this.now - this.lifted < 0.07) return;
+    if (event === 'dash' || event === 'catch' || event === 'spring') this.lifted = this.now;
+    const k = clamp(strength);
+    const g = 0.48 + 0.39 * k;
+    const r = 0.93 + this.r() * 0.14;
+    switch (event) {
+      case 'cast':
+        this.click(360 * r, 1.15 * g);
+        this.tone({ f: [155, 54], dur: 0.081, gain: 0.14 * g, type: 'sine' });
+        this.noise({ f: [740, 4400 * r], dur: 0.10, gain: 0.18 * g, attack: 0.006, pan: 0.24, send: 0.18 });
+        // Teeth of the spool, closer and closer together.
+        for (const at of [0.021, 0.048, 0.067, 0.078]) {
+          this.noise({ f: 1100 + 15000 * at, dur: 0.01, attack: 0.001, gain: 0.21 * g, q: 2.7, pan: 0.36 - 5 * at, at, send: 0 });
+        }
+        break;
+      case 'catch':
+        this.click(475 * r, 1.13 * g);
+        this.tone({ f: [205, 54], dur: 0.105, gain: 0.17 * g, lp: 720 });
+        this.noise({ f: [2240, 430], dur: 0.081, gain: 0.18 * g, q: 0.68 });
+        this.twang(1.65 - k * 0.76, 1.22, 0.14 * g, -0.28, 0.014 + 0.018 * k);
+        this.chip([7, 19], 0.033, 0.026, 0.042 * g);
+        break;
+      case 'release':
+        this.click(410 * r, 0.7 * g);
+        this.twang((0.91 + 0.98 * k) * r, 0.57, 0.132 * g, -0.26, 0.008);
+        this.noise({ f: [3950, 910], dur: 0.11, gain: 0.122 * g, pan: -0.21, attack: 0.013 });
+        if (k > 0.4) this.noise({ f: [850, 2330], dur: 0.084, gain: 0.13 * k, pan: 0.57, attack: 0.016, at: 0.023 });
+        break;
+      case 'miss':
+        this.noise({ f: [2700, 580], dur: 0.118, gain: 0.102 * g, q: 1.7, pan: -0.27 });
+        this.chip([5, 0, -5], 0.018, 0.025, 0.031 * g, 1280);
+        this.click(238 * r, 0.72 * g, 0.106);
+        break;
+      case 'dash':
+        // A pressure front, then the air going by each ear a little apart.
+        this.noise({ f: [2700, 960], dur: 0.024, gain: 0.216 * g, attack: 0.001, q: 0.76 });
+        this.tone({ f: [185 * r, 42], dur: 0.132, type: 'sine', gain: 0.21 * g, attack: 0.002 });
+        this.noise({ f: [1150, 140], type: 'lowpass', dur: 0.178, gain: 0.29 * g, q: 0.62 });
+        for (const pan of [-0.64, 0.64]) {
+          this.noise({ f: [2700 + 460 * pan, 350], dur: 0.20 + pan * 0.032, attack: 0.026, gain: 0.16 * g, q: 0.72, at: 0.019 + pan * 0.02, pan, send: 0.23 });
+        }
+        this.noise({ f: [360, 1220], dur: 0.139, gain: 0.096 * g, attack: 0.043, at: 0.097, send: 0.28 });
+        this.chip([12, 7, 0, -12], 0.022, 0.015, 0.028 * g, 1290);
+        break;
+      case 'spring':
+        this.click(206 * r, 1.1 * g);
+        this.tone({ f: [67, 229 + 131 * k], dur: 0.119, gain: 0.151 * g, vib: [31, 64] });
+        this.twang(0.73, 1.75 + 0.45 * k, 0.158 * g, 0.33, 0.019);
+        this.noise({ f: [520, 3100], dur: 0.164, gain: 0.179 * g, q: 0.8, attack: 0.016, pan: -0.36 });
+        this.chip(k > 0.8 ? [0, 7, 14, 19] : [0, 7, 12], 0.073, 0.032, 0.048 * g);
+        break;
+      case 'jump':
+        // The sole unbends. No jingle on every hop.
+        this.tone({ f: [82 * r, 184 * r], dur: 0.062, gain: 0.093 * g, lp: 520 });
+        this.noise({ f: [400, 1760 * r], dur: 0.108, gain: 0.181 * g, q: 0.54, attack: 0.014, send: 0.08 });
+        if (k > 0.5) this.noise({ f: [2340, 910], dur: 0.048, gain: 0.087 * g, pan: 0.29, at: 0.027, send: 0.1 });
+        break;
+    }
+  }
+
   /** The interface's own small sounds. */
   ui(name: UiSound) {
     if (!this.running) return;
-    const now = this.now;
+    const since = this.now - this.lastUi;
+    // One touch can switch both sound and the radio on.
+    if (name === 'hover' && since < 0.065) return;
+    if (since < 0.035 && (name === this.lastButton || (name === 'pick' && this.lastButton === 'on'))) return;
+    this.lastButton = name;
+    this.lastUi = this.now;
     if (name === 'hover') {
-      if (now - this.lastUi < 0.06) return;
-      this.lastUi = now;
-      this.tone({ f: this.hz(12, 2), dur: 0.04, gain: 0.035, send: 0.1 });
+      this.click(490 + this.r() * 55, 0.36);
+      this.chip([12], 0.003, 0.019, 0.018);
       return;
     }
-    const n = (semi: number, at: number, dur = 0.09, gain = 0.1) => this.tone({ f: this.hz(semi, 1), dur, gain, at, send: 0.3 });
     switch (name) {
       case 'pick':
-        n(7, 0);
-        n(12, 0.07, 0.13);
+        this.click(292, 0.92);
+        this.chip([7, 12, 19], 0.011, 0.026, 0.057);
         break;
       case 'open':
-        n(0, 0, 0.06, 0.08);
-        n(7, 0.055, 0.06, 0.08);
-        n(12, 0.11, 0.1, 0.08);
+        this.click(227, 0.83);
+        this.noise({ f: [720, 3100], dur: 0.067, gain: 0.078, send: 0.03 });
+        this.chip([0, 7, 14], 0.014, 0.041, 0.052);
         break;
       case 'close':
-        n(12, 0, 0.06, 0.07);
-        n(5, 0.06, 0.1, 0.07);
+        this.click(328, 0.65);
+        this.chip([12, 7, 0], 0.004, 0.032, 0.044, 1800);
+        this.click(183, 0.54, 0.059);
         break;
       case 'on':
-        this.noise({ dur: 0.12, gain: 0.05, f: [900, 4200], q: 2 });
-        n(0, 0.05, 0.08);
-        n(7, 0.13, 0.08);
-        n(14, 0.21, 0.2);
+        this.click(203, 1, 0.032);
+        this.noise({ dur: 0.12, gain: 0.07, f: [900, 4200], q: 2 });
+        this.chip([0, 7, 12, 14], 0.066, 0.048, 0.07);
+        this.chime(14, { at: 0.22, gain: 0.058, decay: 1.2 });
         break;
       case 'off':
-        n(7, 0, 0.07, 0.08);
-        n(0, 0.08, 0.16, 0.08);
+        this.chip([14, 7, 0], 0, 0.041, 0.052, 1800);
+        this.click(182, 0.79, 0.088);
         break;
       case 'deny':
-        this.tone({ f: this.hz(-12, 1), dur: 0.07, type: 'square', gain: 0.04, lp: 900 });
-        this.tone({ f: this.hz(-13, 1), dur: 0.09, type: 'square', gain: 0.04, at: 0.09, lp: 900 });
+        this.click(130, 0.83);
+        this.chip([-5, -6], 0.01, 0.063, 0.051, 790);
+        this.click(135, 0.48, 0.073);
         break;
       case 'found':
-        [0, 7, 12, 14, 19, 24].forEach((s, i) => this.chime(s, { at: i * 0.11, gain: 0.13, decay: 3.2 }));
+        this.click(386, 0.91);
+        this.chip([0, 7, 14, 19], 0.014, 0.04, 0.061);
+        [7, 14, 19, 24].forEach((s, i) => this.chime(s, { at: 0.1 + i * 0.11, gain: 0.1, decay: 3.2 }));
         break;
       case 'travel':
         this.noise({ dur: 1.3, gain: 0.16, f: [220, 3600], q: 1.4, attack: 0.5, send: 0.6 });
@@ -1050,6 +1220,7 @@ export class AudioEngine {
     }
     // effects to hear against it: give each an `at`, in seconds from the start
     o.play?.(a);
+    a.radio?.scheduleUntil(seconds);
     return ctx.startRendering();
   }
 }

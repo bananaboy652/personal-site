@@ -275,6 +275,70 @@ class Host {
     }
   }
 
+  private lastHonk = -10;
+  private honks = 0;
+
+  honk() {
+    const { explore, audio } = this.engine;
+    const v = explore.vehicle;
+    if (!v || Math.hypot(this.face.x - v.x, this.face.z - v.z, this.face.y - v.y) > 16) return;
+    if (this.clock - this.lastHonk > 4) this.honks = 0;
+    this.honks++;
+    this.lastHonk = this.clock;
+    if (this.honks === 2) {
+      this.figure.emote('shake');
+      this.say('Wrong button.');
+      for (const at of [0.25, 0.47]) audio.tone({ f: [359, 341], type: 'sawtooth', gain: 0.074, dur: 0.13, lp: 900, at });
+    }
+    if (this.honks < 3) return;
+    this.honks = 0;
+    this.figure.emote('laugh');
+    this.figure.express('wink', 1.5);
+    this.say('That one.');
+    audio.motion('spring', 1);
+    v.bounce(13, v.vx > 0 ? -1.4 : 1.4);
+  }
+
+  private lastTug = -10;
+  private flyingSince = 0;
+  private noticed = -10;
+
+  /** He catches the end of the line. Try again while he's still looking. */
+  tug() {
+    const e = this.engine;
+    if (this.clock - this.lastTug < 0.4 || this.caught) return;
+    const twice = this.clock - this.lastTug < 7;
+    this.lastTug = this.clock;
+    this.figure.emote(twice ? 'laugh' : 'shake');
+    this.figure.express(twice ? 'wink' : 'surprised', 1.4);
+    this.say(twice ? 'My turn.' : 'Not a tree.');
+    const p = e.player;
+    const dir = this.tmp.set(p.x - this.face.x, 0, p.z - this.face.z).normalize();
+    const force = twice ? 36 : 8;
+    p.onGround = p.swimming = false;
+    p.vx += dir.x * force;
+    p.vz += dir.z * force;
+    p.vy = Math.max(p.vy, twice ? 23 : 6);
+    e.audio.motion('spring', twice ? 1 : 0.5);
+  }
+
+  private watchStunts(dt: number, distance: number) {
+    const { explore, player, talk } = this.engine;
+    const v = explore.vehicle;
+    const riding = !!v && v.o.object === this.spot.parent;
+    const air = v ? v.airborne : !player.onGround && !player.swimming;
+    const previous = this.flyingSince;
+    this.flyingSince = air && explore.on ? previous + dt : 0;
+    if ((v && !riding) || !explore.on || talk.open || this.caught || this.bubble || this.clock - this.noticed < 12 || distance > 14) return;
+    const landed = !air && previous > 0.8;
+    if (!landed && !(riding && v.over) && !(this.engine.tow.latched && Math.hypot(player.vx, player.vz) > 13)) return;
+    this.noticed = this.clock;
+    this.figure.emote('laugh');
+    this.figure.express('happy', 2);
+    if (riding) this.say(v.over ? 'Still got the high score.' : 'Do that again.');
+    else if (distance < 9) this.say(landed ? 'Stuck it.' : 'Oh, that looks fun.');
+  }
+
   /** He can be trodden on, wherever he is down on the ground: whoever comes down on him on foot, or
    *  walks onto him, is thrown back up as off a mattress, and he says so. Kept up, he does something
    *  about it (see hoist). */
@@ -405,6 +469,7 @@ class Host {
     if (followed) e.people.you.eyePos(this.eye);
     else this.eye.copy(e.camera.position);
     const dist = this.eye.distanceTo(this.face);
+    this.watchStunts(dt, dist);
     const walking = e.exploring;
     const hovered = e.hovered === this.interactables[0];
     const talking = e.talk.open;
@@ -418,7 +483,7 @@ class Host {
     fig.gaze = attend ? this.eye : null;
     // somebody has walked up: he says hello, once each time they step in
     if (!walking) this.greeted = false;
-    else if (!this.greeted && dist < 6 && !talking && !e.resting) {
+    else if (!this.greeted && dist < 6 && !talking && !e.resting && !ex.vehicle) {
       this.greeted = true;
       this.hello();
     }
@@ -447,7 +512,7 @@ class Host {
   /** The bubble over his head: kept inside the part of the frame the page leaves clear. */
   hud(hud: Hud) {
     const b = this.bubble;
-    if (!b || !hud.place(this.head, this.at)) return;
+    if (!b || !hud.place(this.head, this.at) || (this.engine.exploring && this.near() < 0.5)) return;
     const u = hud.unit;
     const s = hud.safe;
     const max = Math.min(150 * u, (s.x1 - s.x0) * hud.w - 12 * u);
@@ -473,7 +538,8 @@ class Host {
     const wantX = Math.round(this.at.x - bw / 2);
     const wantY = Math.round(this.at.y - bh - 7 * u);
     const x = Math.round(Math.max(x0, Math.min(x1, wantX)));
-    const y = Math.round(Math.max(y0, Math.min(y1, wantY)));
+    const thumbs = this.engine.touch && this.engine.exploring ? hud.css(188) : 0;
+    const y = Math.round(Math.max(y0, Math.min(y1 - thumbs, wantY)));
     hud.panel(x, y, bw, bh, fade);
     let at = 0;
     rows.forEach((r, i) => {

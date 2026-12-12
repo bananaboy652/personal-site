@@ -8,9 +8,9 @@ const words = `
 [surprised] Oof. | [surprised] Hey! | [surprised] Mind the console! | There's a whole island to stand on.
 
 # start
-[wave] Oh, hey. Welcome to the Overlook.
-I'd get up, but I'm *right* at a boss.
-(He does not look like he is at a boss.)
+[wave] Hey. Mind the cable.
+(He takes a plug out of his pocket.)
+Actually, you're grand. It's this end that's loose.
 -> menu
 
 # again
@@ -21,7 +21,7 @@ Back again? | Oh, you again. Good. | [happy] There you are.
 > What is this place? -> place
 > What are you playing? -> game
 > Who are you? -> who
-> Any tips? -> tips
+> You camping here? -> camping
 > See you around. -> bye
 
 # place
@@ -30,25 +30,28 @@ Most people put a photo of themselves on theirs. I put a cliff.
 [think] The tower was here when I arrived. It does its own thing.
 
 # game
-[focus] Something with far too many menus.
-I've been at this fire for... a while.
-The battery is a *mystery*.
+[focus] I was trying to get the water right on this tiny little screen.
+So I brought it down here to compare.
+[happy] It's two pixels deep. I'm delighted with it.
+> Can I see? -> see
+> Fair enough. -> menu
+
+# see
+(He tilts the screen. For a second the reflection and the picture are exactly the same.)
+I did make a slightly bigger one.
 
 # who
 [happy] I'm Will. I make things, and then I make things to put the things on.
 You're standing in one of them.
 
-# tips
-[think] Hmm.
-The pickup behind the pines isn't locked.
-There's a plane somewhere. I'm not saying where.
-And the arch out in the bay goes somewhere colder.
-> Colder? -> colder
-> Thanks! -> menu
+# camping
+I came up here on a Thursday for the sunset.
+[think] I'll head down when I get bored.
+> Which Thursday? -> thursday
+> Good plan. -> menu
 
-# colder
-[nod] Snow. A road. A vending machine.
-You'll like it.
+# thursday
+[happy] Exactly.
 
 # bye
 [wave] Mind the cliff! | [wave] Come back whenever. | Watch out for the owl. He judges.

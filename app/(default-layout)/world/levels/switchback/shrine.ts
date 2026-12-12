@@ -33,9 +33,9 @@ import { type Group, Mesh, type ShaderMaterial, type Texture, Vector3 } from 'th
 import type { BakedLight, V3 } from '../../engine/builder';
 import { Builder } from '../../engine/builder';
 import type { Engine, Interactable } from '../../engine/engine';
-import { G, runeRows } from '../../engine/font';
+import { runeRows } from '../../engine/font';
 import { type GlowBatch, Particles } from '../../engine/fx';
-import { EMBER as HUD_EMBER, type Hud, type RGBA } from '../../engine/hud';
+import type { Hud } from '../../engine/hud';
 import type { Gate } from '../../engine/kit';
 import { type RGB, clamp, lerp, rad, smooth } from '../../engine/math';
 import type { Player } from '../../engine/player';
@@ -67,15 +67,12 @@ export interface Shrine {
   /** where the fox sits when it gets there */
   seat: P3;
   seatYaw: number;
-  /** the offering box, and the bell above it */
-  box: P3;
+  /** the bell over the offering box */
   bell: P3;
-  /** the little house at the back, whose doors glow once the parcel owed it has been left */
+  /** the light in the little house */
   hearth: P3;
   /** three stones, one to each place on the way round: the middle of each one's sign */
   stones: P3[];
-  /** a notice at the foot of the stair */
-  notice: P3;
   /** The gate at the front of the stage: the middle of its foot, the way through it (out over the
    *  valley), and how wide and how high the opening is. */
   gate: { x: number; y: number; z: number; fx: number; fz: number; width: number; height: number };
@@ -610,13 +607,6 @@ export function buildShrine(kit: ShrineKit): Shrine {
   const box = tp(C, BACK + 2.3);
   hull.add(wood, () => wood.reset().translate(box.x, Y, box.z).rotateY(YAW_T).box(0.5, 0.52, 0.95, [0.44, 0.34, 0.28], TIMBER, 1.5), false);
   for (const s of [-0.3, -0.1, 0.1, 0.3]) bits.reset().translate(box.x, Y + 0.52, box.z).rotateY(YAW_T).translate(0, 0, s).box(0.42, 0.02, 0.05, [0.12, 0.1, 0.1]);
-  // (a delivery slip stuck to the front of it, gone pale: what the box is owed. See Afield.offer.)
-  {
-    const slip = (b: Builder) => b.reset().translate(box.x, Y, box.z).rotateY(YAW_N).translate(-0.2, 0.17, 0.255);
-    slip(bits).box(0.22, 0.27, 0.012, PAPER);
-    slip(bits).translate(0, 0.2, 0.008).box(0.22, 0.05, 0.006, EMBER);
-    for (const y of [0.13, 0.08]) slip(bits).translate(-0.02, y, 0.008).box(0.14, 0.02, 0.006, [0.2, 0.2, 0.24]);
-  }
   for (const s of [-1, 1]) {
     const q = tp(C + s * 0.72, BACK + 2.3);
     wood.reset().translate(q.x, Y, q.z).box(0.09, 2.5, 0.09, [0.7, 0.24, 0.14], VERMILION);
@@ -670,11 +660,9 @@ export function buildShrine(kit: ShrineKit): Shrine {
     way,
     seat: way[way.length - 1],
     seatYaw: YAW_N,
-    box: { x: box.x, y: Y + 0.6, z: box.z },
     bell: { x: box.x, y: Y + 1.9, z: box.z },
     hearth: { x: hearth.x + N[0] * 0.1, y: Y + 1.12, z: hearth.z + N[1] * 0.1 },
     stones,
-    notice: { x: np.x, y: np.y + 1.3, z: np.z },
     gate: { x: g2.x, y: Y, z: g2.z, fx: N[0], fz: N[1], width: GW - 0.34, height: 3.5 - 0.82 },
     // (turned to look straight out, a little down: the loop bridge, the road going away, the town)
     bench: { at: { x: bench.x, y: Y + 0.42, z: bench.z }, yaw: (Math.atan2(N[0], -N[1]) * 180) / Math.PI, pitch: -13 },
@@ -698,7 +686,6 @@ export interface PassageCtx {
   mouth: { x: number; y: number; z: number };
   /** this mountain's own stone was used with no way open: the tower is hailed, and answers */
   hail(): void;
-  say(lines: string[], seconds?: number): void;
   rand(): number;
 }
 
@@ -720,8 +707,6 @@ export class Passage {
   /** how far past the gate the walker was a moment ago (null: not in its opening) */
   private last: number | null = null;
   private hum = 0;
-  /** something being said plainly in the middle of the frame, and how much longer it is up for */
-  private said: { words: string; more: string; color: RGBA; t: number } | null = null;
 
   constructor(private c: PassageCtx, private shrine: Shrine) {
     const e = c.engine;
@@ -743,11 +728,7 @@ export class Passage {
         walkOnly: true,
         marker: false,
         hidden: () => e.carried,
-        onClick: () => {
-          const before = this.warp.bound;
-          use();
-          this.told(i, before !== null);
-        },
+        onClick: use,
       });
     });
 
@@ -764,23 +745,6 @@ export class Passage {
     this.veil.visible = false;
     c.root.add(this.veil);
     this.glow = c.glows.add(g.x, g.y + g.height * 0.5, g.z, 2.4, [0, 0, 0]);
-  }
-
-  /** What using a stone came to. A way that has opened is said plainly, with what to do about it. */
-  private told(i: number, wasOpen: boolean) {
-    const w = WORLDS[i];
-    const to = this.warp.bound;
-    const c = SIGNS[i];
-    if (to === w) this.shout(`The way to ${w.title} is open.`, 'Walk through the gate.', [Math.min(1, c[0]), Math.min(1, c[1]), Math.min(1, c[2]), 1]);
-    else if (wasOpen && !to) {
-      this.said = null;
-      this.c.say(['The way is shut'], 3);
-    } else if (!to && w.id === this.c.engine.level?.id) this.c.say([`${G.rune(w.rune)}  ${w.title}`, 'This mountain. The fox keeps it'], 5);
-  }
-
-  /** Say something plainly in the middle of the frame for a few seconds: a line, and a shorter one under it. */
-  shout(words: string, more: string, color: RGBA = HUD_EMBER, seconds = 4.5) {
-    this.said = { words, more, color, t: seconds };
   }
 
   /** While somebody is walking about. */
@@ -809,7 +773,6 @@ export class Passage {
   /** Every frame that any of it is drawn. `on` is 0 when nobody is out there to see it. */
   update(dt: number, time: number, on: number) {
     const g = this.c.glows;
-    if (this.said && (this.said.t -= dt) <= 0) this.said = null;
     // the three stones burn low, each in its own place's colour
     this.idle.forEach((id, i) => {
       const k = on * (0.75 + 0.25 * Math.sin(time * 2.1 + i * 2));
@@ -834,18 +797,14 @@ export class Passage {
     this.sparks.update(dt, time);
   }
 
-  /** The gate's light filling the frame as somebody is taken; and whatever is being said. */
   hud(hud: Hud) {
     this.warp.hud(hud);
-    const e = this.c.engine;
-    if (this.said && e.exploring && !e.inScope && !this.warp.taking) hud.shout(this.said.words, { words: this.said.more, color: this.said.color });
   }
 
   /** Somebody stepped in, or back out: no way is open. */
   explore(on: boolean) {
     this.warp.explore(on);
     this.last = null;
-    this.said = null;
     this.veil.visible = false;
   }
 }

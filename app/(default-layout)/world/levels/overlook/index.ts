@@ -35,7 +35,7 @@ import { FlameBatch, GlowBatch, Particles, morse } from '../../engine/fx';
 import { G } from '../../engine/font';
 import type { Hud } from '../../engine/hud';
 import { EMBER as HUD_EMBER, MUTED } from '../../engine/hud';
-import { Gate, Radio } from '../../engine/kit';
+import { Gate, Radio, Skyway } from '../../engine/kit';
 import { Vehicle } from '../../engine/player';
 import { type RGB, TAU, clamp, hex, lerp, mixRGB, noise2, rad, rng, scaleRGB, smooth } from '../../engine/math';
 import { psxMaterial, ripple, starMaterial, swellAt, waterMaterial } from '../../engine/shaders';
@@ -45,6 +45,7 @@ import { Sky } from '../../engine/sky';
 import { type Textures, createTextures } from '../../engine/textures';
 import { Timeline, easeOut } from '../../engine/timeline';
 import { WORLDS } from '../../engine/worlds';
+import { Cinema } from './cinema';
 import { Afield } from './afield';
 import { Explore, FELLED, buildTelescope, cabinShell, candleAt } from './explore';
 import { EASE, HASTE, HOURS, Heavens, MOON_SIZE, onward } from './heavens';
@@ -161,7 +162,7 @@ export default class Overlook implements Level {
   debug: [string, () => void][] = [
     ['Wake the tower', () => this.wake()],
     ['Let it sleep', () => this.sleep()],
-    ['Stoke three times', () => this.acknowledge()],
+    ['Tower: close the ring', () => this.acknowledge()],
     ['Close the ring', () => this.closeRing()],
     ['Let a day go by', () => this.turnDay()],
     ['Something surfaces', () => (this.whaleIn = 0)],
@@ -200,6 +201,7 @@ export default class Overlook implements Level {
   private towerCut!: Mesh;
   private ring!: Object3D;
   private ringTilt!: Object3D;
+  private skyway!: Skyway;
   private mendMat!: ShaderMaterial;
   /** The ring whole again, for a while: 1 while the tower holds it closed. `mend` follows it. */
   private whole = 0;
@@ -239,7 +241,8 @@ export default class Overlook implements Level {
   /** 0 = cold ashes, 1 = burning */
   private fireLit = 1;
   private heat = 1;
-  private stokes: number[] = [];
+  private cinema?: Cinema;
+  private pageTrees = 0;
   /** how many of the lamps have come on (they light in order, nearest first) */
   private lampsOn = 99;
   private beaconOn = true;
@@ -248,7 +251,7 @@ export default class Overlook implements Level {
   private a = 1;
   private wakeT = 99;
   private pulse = 0;
-  private code = morse('FIRE 3');
+  private code = morse('FILM');
   private codeT = 0;
   private beacon = 0;
   private hail = 0;
@@ -377,13 +380,9 @@ export default class Overlook implements Level {
         this.whaleIn = 0;
       },
       surfaced: () => this.whaleT >= 0,
-      // (the lamps in the tower have lined up for somebody: it answers as it does the fire)
+      // (the lamps in the tower have lined up)
       answer: () => this.acknowledge(),
-      // (called on from the stones on the beach: it is hailed, and it answers there and then)
-      hail: () => {
-        this.hailTower();
-        this.acknowledge();
-      },
+      hail: () => this.hailTower(),
       rand: this.r,
       light: () => this.now,
       hour: () => this.mood,
@@ -421,6 +420,7 @@ export default class Overlook implements Level {
     this.walk = {
       solid: this.solid,
       water: SEA,
+      road: { pos: [7, heightAt(7, 97) + 0.24, 97], yaw: 0 },
       surface: (x, z, y) => this.surfaceAt(x, z, y),
       vehicles: [this.boatV, this.pickup.vehicle, this.extra.dock.plane],
       tick: (dt, player, vehicle) => {
@@ -436,6 +436,8 @@ export default class Overlook implements Level {
     if (built) return built;
     const g = heightAt(x, z);
     // standing well clear of the land, on something that is not boards: a boulder, a sea stack, an island, the arch
+    if (z > 62 && z < 150 && Math.abs(x - 7) < 3.5 && y < g + 1) return 'gravel';
+    if (z > 5 && z <= 55 && Math.abs(x) < 13 && y > g + 0.35) return 'wood';
     if (y > g + 0.35) return 'rock';
     if (y < SEA - 0.25) return 'water';
     // (the path along the shore is cobbled)
@@ -446,6 +448,7 @@ export default class Overlook implements Level {
   /** Somebody stepped into the scene, or back out of it. */
   explore(on: boolean) {
     this.extra.explore(on);
+    if (on && !this.cinema) this.cinema = new Cinema(this.engine, this.root, this.solid, this.tex, FIRE, () => this.acknowledge());
     this.pines.t = 0;
     if (!on) {
       this.nearPines(null);
@@ -454,7 +457,10 @@ export default class Overlook implements Level {
     }
     // the pines in the way of the ramp are there for the page's view, and gone for anybody walking
     for (const i of FELLED) for (const mesh of this.pines.far) mesh.setMatrixAt(i, on ? this.pines.none : this.pines.at[i]);
-    for (const mesh of this.pines.far) mesh.instanceMatrix.needsUpdate = true;
+    for (const mesh of this.pines.far) {
+      mesh.count = on ? this.pines.trees.length : this.pageTrees;
+      mesh.instanceMatrix.needsUpdate = true;
+    }
   }
 
   /** Scrolling the page turns the hour on: by the foot of the page the night has passed. */
@@ -619,7 +625,6 @@ export default class Overlook implements Level {
   }
 
   stoke() {
-    const t = this.engine.time;
     const audio = this.engine.audio;
     this.fireLit = 1;
     this.heat = Math.min(this.heat + 0.55, 2);
@@ -627,12 +632,6 @@ export default class Overlook implements Level {
     for (let i = 0; i < 2; i++) this.puff();
     audio.noise({ dur: 0.45, gain: 0.1, f: [500, 1700], q: 0.8, attack: 0.03, send: 0.2 });
     for (let i = 0; i < 4; i++) audio.noise({ dur: 0.02, gain: 0.16, f: 1500 + Math.random() * 3000, q: 3, at: 0.05 + Math.random() * 0.35 });
-    this.stokes = this.stokes.filter((s) => t - s < 5);
-    this.stokes.push(t);
-    if (this.stokes.length >= 3) {
-      this.stokes.length = 0;
-      this.acknowledge();
-    }
   }
 
   /** The tower wakes: beam, aurora, the figure in the stars. */
@@ -650,12 +649,9 @@ export default class Overlook implements Level {
     this.awake = 0;
   }
 
-  /** Its beacon spells a word and a number, over and over: FIRE 3. Stoke the fire three times, quickly,
-   *  and it answers: three notes back, and it closes its ring there and then. */
   acknowledge() {
     const audio = this.engine.audio;
     for (let i = 0; i < 3; i++) audio.tone({ f: audio.hz(-12), dur: 0.5, type: 'sine', gain: 0.12, at: 0.3 + i * 0.7, attack: 0.05, send: 0.9 });
-    this.engine.hud.toast('The tower answers', 3);
     this.engine.people.towerAnswers();
     // (the owl looks round at it too, if it has nothing else on its mind)
     const o = this.owl;
@@ -727,6 +723,7 @@ export default class Overlook implements Level {
       crownB.pop();
     });
     const trees = plantPines();
+    this.pageTrees = trees.findIndex((t) => t.windbreak);
     // (two of them stand where the pickup's ramp runs: they are taken away while somebody is in the world, and
     // so are never something to bump into)
     const felled = new Set(FELLED);
@@ -780,6 +777,7 @@ export default class Overlook implements Level {
       else cells.set(k, [i]);
     });
     for (const mesh of [nearTrunk, nearBoughs, nearHeart]) mesh.count = FRAMING;
+    bark.count = crown.count = this.pageTrees;
     this.pines = { trees, at, none, far: [bark, crown], near: [nearTrunk, nearBoughs, nearHeart], slots: new Array<number>(CAP).fill(-1), slotOf: new Map(), cells, t: 0 };
 
     // rocks: along the cliff edge, tumbled at its foot, and standing in the sea
@@ -859,6 +857,7 @@ export default class Overlook implements Level {
       if (this.boulders.some(([bx, bz, size]) => Math.hypot(x - bx, z - bz) < size * 1.25 + s * 0.6)) continue;
       // (nor in the path at the head of the stair)
       if (offWay(TOP_WAY, x, z) < 1) continue;
+      if (z > 2 && (Math.abs(x - (z > 12 ? -2 : 0)) < 2.2 || Math.abs(x - 14) < 1.8 || (z > 10 && z < 16 && x > 5 && x < 10))) continue;
       for (let j = 0; j < 2; j++) {
         tuft.rotateY(Math.PI / 2);
         tuft.quad([-s, 0, 0], [s, 0, 0], [s, s * 1.3, 0], [-s, s * 1.3, 0], [0, 0, 1, 1], [k, k, k * 0.9]);
@@ -1428,6 +1427,7 @@ export default class Overlook implements Level {
     tilt.add(ringMesh);
     this.ring = ringMesh;
     this.ringTilt = tilt;
+    this.skyway = new Skyway(this.engine, tilt);
     this.topPos.set(tx, TOWER_BASE + TOWER_H + 150, tz);
     this.root.add(tilt);
     for (const i of [0, 2, 6, 8, 11]) {
@@ -1861,7 +1861,7 @@ export default class Overlook implements Level {
             const t = P.trees[i];
             const d = Math.hypot(t.x - eye.x, t.z - eye.z, (t.y - eye.y) * 0.5);
             // (a margin on the way out, so a tree at the edge of range does not flicker)
-            if (d < (P.slotOf.has(i) ? 66 : 54)) found.push([d, i]);
+            if (d < (P.slotOf.has(i) ? 66 : 54) * (t.windbreak ? 0.39 : 1)) found.push([d, i]);
           }
         }
       }
@@ -2030,6 +2030,7 @@ export default class Overlook implements Level {
     // own turns as well, and close it by itself every so many of them: to anybody in the valley it had
     // gone off, with its notes and its signs, for no reason at all.)
     this.ring.updateWorldMatrix(true, false);
+    this.skyway.update();
     for (const g of this.ringGlows) {
       const p = this.tmp.copy(g.local).applyMatrix4(this.ring.matrixWorld);
       this.glows.setPos(g.id, p.x, p.y, p.z);
@@ -2077,6 +2078,7 @@ export default class Overlook implements Level {
       }
     }
     this.extra.update(dt, time);
+    this.cinema?.update(dt);
     this.radio.update(dt, time);
     // Somebody inside the tower sees the heads of its four buttresses, which lean in through its wall, and
     // the underside of a collar far overhead: no moon shines on those in there. So the tower's own plating
@@ -2236,5 +2238,6 @@ export default class Overlook implements Level {
     this.boughTex.dispose();
     this.pickup.dispose();
     this.afield.dispose();
+    this.cinema?.dispose();
   }
 }

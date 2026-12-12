@@ -1,16 +1,16 @@
-// Will at the Switchback: in the back of the truck, among the parcels.
+// Will at the Switchback: a weekend in the snow.
 // How to write this is explained in index.ts.
 const words = `
 # hello
-[wave] Hey! Cold enough for you? | Oh, hi! Don't mind me. | [happy] You found the lay-by.
+[wave] Hey! Cold enough for you? | Oh, hi! Don't mind me. | [happy] I get to pick the music.
 
 # trodden
-[surprised] Oof. | [surprised] Hey! | I'm not a parcel. | [surprised] Mind the console!
+[surprised] Oof. | [wink] That's one. | I just saved! | [surprised] I'll remember that.
 
 # start
-[wave] Hello! Welcome to the Switchback.
-I'm supposed to be delivering these.
-I'm *also* supposed to be on level four.
+[wave] Oh, hey. Got the place to ourselves.
+I came up to watch it start snowing.
+[happy] That was Friday.
 -> menu
 
 # again
@@ -18,46 +18,47 @@ Still snowing? Good. | Back for more snow? | [happy] Hey again.
 -> menu
 
 # menu
-> What are you doing back here? -> truck
-> Can I drive the truck? -> drive
+> What are you playing? -> game
+> Can I drive? -> drive
+> Did you just honk? -> horn
 > Is that a fox? -> fox
-> Where does the tunnel go? -> tunnel
 > Stay warm. -> bye
 
-# truck
-It's warmer than it looks. Parcels are *excellent* insulation.
-And nobody asks you to do things when you're cargo.
+# game
+It's this little racing game. You can get off the track just past the first bend.
+[happy] There's a whole town back there.
+No idea who built it. There isn't even a road in.
 
 # drive
 [nod] Keys are in it. I'll stay back here.
-Take the corners gently. I'm not strapped in.
-(He does not look worried.)
+(He tightens the wrist strap.)
+[happy] Reckon we can get all four wheels off?
+
+# horn
+[shake] Couldn't have been me. I'm back here.
+(He puts a small remote in his pocket.)
 
 # fox
-[happy] That's a fox.
-He knows somewhere good. Follow him if he goes.
-
-# tunnel
-Up to the Relay. It's quiet up there. Good sky.
+He comes up here when he hears the music.
+[think] Or the rustle of the crisps.
 
 # bye
-[wave] Mind the ice! | [wave] Drive safe. Or don't, I'm in the back.
+[wave] Mind the ice! | [wink] Bet you can clear the bridge.
 -> end
 
-// ---- in the village's bath, across the water from whoever drove him down to it ----
-// (soakin is what he says as he settles; soak is where talking to him there begins)
+// ---- across the water from whoever drove him down to the bath ----
 
 # soakin
-[happy] Ohh. That's the stuff. | [happy] Now *this* is a delivery. | Don't tell the depot.
+[happy] Ohh. That's the stuff. | [sleepy] Can't feel my knees. | [happy] Good call.
 
 # soak
-[happy] The parcels can wait. They're parcels. | [sleepy] I live here now. | [happy] Good, isn't it?
+[happy] Snow in my hair, toes cooking. | [sleepy] I live here now. | [happy] Good, isn't it?
 -> soakmenu
 
 # soakmenu
 > Whose bath is this? -> soakwhose
 > What are we looking at? -> soakview
-> Shouldn't we be delivering? -> soakwork
+> Where's the handheld? -> soakgame
 > Mm. -> soakbye
 
 # soakwhose
@@ -67,11 +68,12 @@ You wash at the spout first. I'm told there's a sign.
 
 # soakview
 The town, down there. That string of lights is the road to it.
-The tall one's the tower. It answers, sometimes.
+Sometimes you can hear the last train from here.
 
-# soakwork
-[think] In a minute.
-(He does not say which minute.)
+# soakgame
+[think] In the truck.
+(He checks under the water.)
+Definitely in the truck.
 
 # soakbye
 [happy] Mm. | [sleepy] Five more minutes. | [wave] I'll be right here.

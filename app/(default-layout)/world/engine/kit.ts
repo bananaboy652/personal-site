@@ -251,6 +251,36 @@ export interface FarTowerOptions {
   white: Texture;
 }
 
+// Fly through the existing ring, not a checkpoint out in the sky. Its own
+// tilted plane is the threshold; the whole sky either side is still open.
+export class Skyway {
+  private local = new Vector3();
+  private last = NaN;
+  private heard = false;
+
+  constructor(private e: Engine, private tilt: Object3D, private scale = 1) {}
+
+  update() {
+    const v = this.e.explore.vehicle;
+    if (!v || v.o.kind !== 'plane' || !v.airborne) {
+      this.last = NaN;
+      this.heard = false;
+      return;
+    }
+    const p = this.tilt.worldToLocal(this.local.set(v.x, v.y, v.z)).divideScalar(this.scale);
+    const d = Math.hypot(p.x, p.z);
+    if (d < 205 && Math.abs(p.y) < 105 && !this.heard) {
+      this.heard = true;
+      this.e.audio.chime(14, { gain: 0.12, decay: 6 });
+    }
+    if (d > 280) this.heard = false;
+    if (d > 14 && d < 93 && this.last * p.y <= 0 && this.last !== 0 && Math.abs(p.y - this.last) < 26) {
+      this.e.onTravel?.(nextWorld(this.e.level?.id).id);
+    }
+    this.last = p.y;
+  }
+}
+
 /** The tower with the broken ring, as every world but the Overlook sees it: a
  *  long way off, its beam standing on the horizon. It is the one thing all
  *  worlds have in common. Set `awake` (0..1) for how brightly it burns,
@@ -262,6 +292,7 @@ export class FarTower {
   /** a point half-way up, for aiming a camera or a light at */
   readonly mid: Vector3;
   private ring: Mesh;
+  private skyway: Skyway;
   private beamMat: ShaderMaterial;
   private beacon: number;
   private ringGlows: { id: number; local: Vector3 }[] = [];
@@ -301,6 +332,7 @@ export class FarTower {
     tilt.position.set(o.x, o.base + H * 0.64, o.z);
     tilt.rotation.set(0.3, 0, 0.17);
     tilt.add(this.ring);
+    this.skyway = new Skyway(engine, tilt, k);
     parent.add(tilt);
     for (const i of [0, 6, 11]) {
       const a = (i / SEG) * TAU;
@@ -333,6 +365,7 @@ export class FarTower {
     const a = this.awake * (0.9 + 0.1 * Math.sin(time * 0.23)) + beat * 0.6;
     this.ring.rotation.y += dt * (0.06 + a * 0.2 + beat * 0.5);
     this.ring.updateWorldMatrix(true, false);
+    this.skyway.update();
     for (const g of this.ringGlows) {
       const p = this.tmp.copy(g.local).applyMatrix4(this.ring.matrixWorld);
       this.glows.setPos(g.id, p.x, p.y, p.z);

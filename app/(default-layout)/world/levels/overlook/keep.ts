@@ -429,7 +429,7 @@ export class Keep {
     const book = H(-4.05, F + 0.84, 3.05);
     k.thing('keep-book', 'Read the book', book, 0.3, () =>
       k.read('keep-book', [
-        ['LAMPS TRIMMED: ALL OF THEM.', 'RING CLOSED AT THE HOUR.', 'HELD IT. LET IT GO.'],
+        ['LAMPS TRIMMED: ALL OF THEM.', 'RING HELD: HALF A MINUTE.', 'LEFT IT OPEN.'],
         ['A FIRE ON THE CLIFF AGAIN', 'TONIGHT. SOMEBODY IS HOME', 'OVER THERE.'],
         ['IF YOU ARE READING THIS', 'I AM UP ON THE RING.', 'THE KETTLE IS HOT. SIT.'],
       ], book),
@@ -437,7 +437,7 @@ export class Keep {
     );
     const screen = H(-4.75, F + 1.0, 2.62);
     k.thing('keep-screen', 'Look at the screen', screen, 0.3, () =>
-      k.read('keep-screen', [['THREE PLACES IN SIGHT.', 'ONE WAY ROUND THEM.', 'ALL LAMPS BURNING.'], ['NEXT CLOSING OF THE RING:', 'WHEN IT HAS GONE ROUND', 'ENOUGH. IT KEEPS COUNT.']], screen),
+      k.read('keep-screen', [['THREE PLACES IN SIGHT.', 'ONE WAY ROUND THEM.', 'ALL LAMPS BURNING.'], ['OUTER LIGHT: TWO FLASHES.', 'FOG SIGNAL: TWO LONG.', 'TIDE GAUGE: STUCK.']], screen),
       3.2,
     );
     const kettle = H(-6.8, F + 0.95, 6.4);

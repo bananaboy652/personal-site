@@ -15,6 +15,7 @@ import type { Solid } from '../../engine/solid';
 import type { Textures } from '../../engine/textures';
 import { lanternHead } from './dock';
 import { CABIN, TRACK_TOP, TRACK_VALLEY, TRESTLE, cabinPoint } from './explore';
+import { FOOTPATH, HAUL } from './harbour';
 import { PATH, ROAD, ROPE_WAY, ROPE_WAY0, SEA, TOP_WAY, groundAt, heightAt } from './terrain';
 import { laid, layWay, rounded, setStone } from './ways';
 
@@ -81,6 +82,11 @@ function off(line: [number, number][], x: number, z: number) {
     best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t));
   }
   return best;
+}
+
+// The line of the landing stair and the few paces on into the gate.
+function gateWay(x: number, z: number) {
+  return z > -604 && z < -537 && Math.abs(x - (z < -578 ? 63 - (z + 578) * 0.32 : 63)) < 5.2;
 }
 
 export class Afield {
@@ -182,6 +188,12 @@ export class Afield {
         // (not through the cabin's floor; and nothing grows or lies about inside the tower, or in its doorway)
         if (Math.hypot(x - CABIN.x, z - CABIN.z) < 5.4) continue;
         if (Math.hypot(x - c.tower[0], z - c.tower[1]) < 25.5) continue;
+        if (z < -135 && z > -225 && x < -22 && (off(HAUL, x, z) < 3.35 || off(FOOTPATH, x, z) < 1.12 || (x > -51 && z < -192))) continue;
+        if (o.bare) {
+          const [tx, tz] = c.tower;
+          const q = c.quay;
+          if (off([[tx, tz], [q.x, q.z]], x, z) < 4.6 || gateWay(x, z)) continue;
+        }
         const land = heightAt(x, z);
         if (!o.bare) {
           // on the land itself (not on a roof, a pier or a boulder)
@@ -413,7 +425,7 @@ export class Afield {
       const tip = (r() - 0.5) * 0.5;
       const size = 1.1 + r() * 2.2;
       const drum = r() < 0.4;
-      if (y < SEA + 0.3) continue;
+      if (y < SEA + 0.3 || gateWay(x, z)) continue;
       stone.reset().translate(x, y - size * 0.3, z).rotateY(turn).rotateZ(tip);
       if (drum) stone.rotateX(Math.PI / 2).translate(0, -size * 0.5, 0).prism(size * 0.55, size * 0.55, size, 8, { color: cA, colorTop: cB, uRepeat: 3, vRepeat: 1, capTop: true, capBottom: true });
       else stone.box(size * 1.3, size * 0.8, size, cA, cB, 0.35);

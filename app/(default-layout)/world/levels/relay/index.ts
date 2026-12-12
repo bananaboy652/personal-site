@@ -48,6 +48,7 @@ import { BufferGeometry, Float32BufferAttribute, Group, LineSegments, Matrix4, M
 import { GEAR } from '../../engine/airframe';
 import { type Atmos, applyAtmos, blend, pointLight, spotLight } from '../../engine/atmos';
 import type { Amb, AudioSpec } from '../../engine/audio';
+import { Drop } from './drop';
 import { BaseLevel } from '../../engine/base';
 import { Builder, type V3 } from '../../engine/builder';
 import { Deck, DeckShape } from '../../engine/deck';
@@ -459,6 +460,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   private belowFor = 0;
   /** seconds until the grass next moves by the ear of somebody lying in it */
   private rustleT = 4;
+  private drop?: Drop;
   private land = new Land();
   private detail = new Detail();
   private tower: FarTower;
@@ -556,9 +558,6 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   /** hand over hand up the mast: how far through the reach for the next rung, 0..1, and how many have been taken */
   private rideBeat = 0;
   private rideGrips = 0;
-  /** the words over the mast's door: how much longer they are up, and whether they have been said */
-  private shoutT = 0;
-  private toldClimb = false;
   private inGate = false;
   /** when the station next passes a light down the chain without being asked */
   private nextRound = 1e9;
@@ -646,7 +645,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       // given room round its lamp generous enough for a thumb. (Pressing the lamp itself sends a light to
       // the nearest of them: the whole way down the chain.)
       ...this.relays.map((rl, i): Interactable => (rl.it = {
-        id: `relay-${i}`,
+        id: `relay-${i}`, frameOnly: true,
         label: `Relay ${rl.num}`,
         center: rl.top,
         radius: Math.max(12, rl.top.length() * 0.03),
@@ -655,7 +654,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
         hidden: () => this.inside || this.under > 0.3 || rl.far > this.now.reach + 0.05,
         onClick: () => this.send(rl),
       })),
-      { id: 'tower', label: 'The tower', center: this.tower.mid, radius: 190, reach: 1e5, marker: false, hidden: () => this.inside || this.under > 0.3, onClick: () => this.send(null) },
+      { id: 'tower', label: 'The tower', frameOnly: true, center: this.tower.mid, radius: 190, reach: 1e5, marker: false, hidden: () => this.inside || this.under > 0.3, onClick: () => this.send(null) },
       { id: 'lamp', label: 'The signal lamp', center: this.pivot, radius: 0.9, marker: false, frameOnly: true, onClick: () => this.send(this.relays[0]) },
       this.buggy.interactable,
       this.plane.interactable,
@@ -664,8 +663,10 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       ...this.footThings(),
     );
     this.setAtmos(HOURS.bluehour);
+    const approach = ROAD[6];
     this.walk = {
       solid: this.solid,
+      road: { pos: [approach.x, approach.y + 0.16, approach.z], yaw: Math.atan2(approach.dx, -approach.dz) * 180 / Math.PI },
       eye: 1.7,
       spawn: { pos: [0, 0.05, 0], yaw: 0 },
       vehicles: [this.buggy, this.plane],
@@ -912,7 +913,6 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     rl.woken = true;
     store.note(this.id, `woke-${rl.num}`);
     const n = this.relays.filter((o) => o.woken).length;
-    this.engine.hud.toast(`Relay ${rl.num} answers   ${n} / ${this.relays.length}`, 4.5);
     if (n === this.relays.length) this.after(2.8, () => this.chainAwake());
   }
 
@@ -939,7 +939,6 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.tower.awake = 1;
     this.tower.flash();
     audio.tone({ f: [audio.hz(-24), audio.hz(-12)], dur: 3.2, type: 'sine', gain: 0.17, attack: 1, send: 0.95 });
-    e.hud.toast('The tower answers', 4);
     e.people.towerAnswers();
     this.relays.forEach((rl, i) =>
       this.after(3.2 + i * 0.56, () => {
@@ -986,8 +985,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.tower.flash();
     const audio = this.engine.audio;
     audio.tone({ f: [audio.hz(-24), audio.hz(-12)], dur: 2.6, type: 'sine', gain: 0.16, attack: 0.9, send: 0.9 });
-    this.engine.hud.toast('The tower answers', 3);
-    this.engine.people.towerAnswers();
+    if (this.manned) this.engine.people.towerAnswers();
     [0, 7, 12, 14].forEach((s, i) => audio.chime(s, { at: 0.3 + i * 0.18, gain: 0.12, decay: 3.4 }));
     this.ripple(1.2, true, false, false);
   }
@@ -1642,6 +1640,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.detail.update(e.camera.position);
     this.below?.update(dt, time, this.glows, under);
     this.low.update(dt, time, under);
+    this.drop?.update(dt, time);
     // (The sky turns far faster than a real one, which is right for a picture and wrong for lying under:
     // it slows almost to a stop, so that the only things seen to move up there are the things that do.)
     this.sky.update(dt * lerp(1, 0.025, nk));
@@ -1896,7 +1895,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     if (this.timeline) return;                             // the opening has the tower in hand
     let off = 9;
     for (const p of this.towerMarks) off = Math.min(off, this.tmp.copy(p).sub(this.lens).normalize().angleTo(this.beamDir));
-    const onIt = this.lampOn > 0.8 && this.aimHeld > 0 && off < rad(3.2);
+    const onIt = (this.manned || !e.exploring) && this.lampOn > 0.8 && this.aimHeld > 0 && off < rad(3.2);
     const before = this.hold;
     if (onIt && this.armed) this.hold += dt;
     else this.hold = Math.max(0, this.hold - dt * 2);
@@ -2122,7 +2121,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
           onClick: () => {
             this.engine.audio.noise({ dur: 0.12, gain: 0.3, type: 'lowpass', f: 140, attack: 0.002, send: 0.6 });
             this.engine.audio.tone({ f: [70, 52], dur: 1.4, type: 'sine', gain: 0.16, attack: 0.02, send: 0.9 });
-            this.engine.hud.toast('Shut from this side. The gate goes round to the bay it stands in.', 7);
+            this.engine.onTravel?.('overlook');
           },
         });
         this.root.add(g);
@@ -2259,7 +2258,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     const foot = (id: string, label: string | (() => string), center: Vector3, radius: number, onClick: () => void, o: Partial<Interactable> = {}): Interactable => ({ id, label, center, radius, walkOnly: true, marker: false, onClick, ...o });
     const [mx, mz] = MAST;
     const out: Interactable[] = [
-      foot('plate', 'Light answers light', v(LAMP_PIVOT, -0.95), 0.4, () => this.tap(), { reach: 3 }),
+      foot('plate', 'Tap the brass', v(LAMP_PIVOT, -0.95), 0.4, () => this.tap(), { reach: 3 }),
       foot('man', () => (this.manned ? 'Let go of the lamp' : 'Take hold of the lamp'), this.pivot, 0.7, () => this.man(!this.manned), { reach: 3.2 }),
       foot('bench', () => (this.sitting ? 'Get up' : 'Sit a while'), new Vector3(BENCH[0] - 0.58, this.land.ground(BENCH[0], BENCH[1]) + 0.5, BENCH[1]), 0.55, () => this.sit(BENCH[0] - 0.56, BENCH[1] + 0.05, 0), { reach: 3 }),
       foot('brow', () => (this.sitting ? 'Get up' : 'Sit a while'), new Vector3(BROW[0], this.land.ground(BROW[0], BROW[1]) + 0.5, BROW[1]), 0.9, () => this.sit(BROW[0], BROW[1], BROW_YAW), { reach: 3 }),
@@ -2404,7 +2403,6 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   private tap() {
     this.engine.audio.noise({ dur: 0.03, gain: 0.3, f: 2400, q: 3 });
     this.engine.audio.tone({ f: 620, dur: 0.06, gain: 0.14 });
-    this.engine.hud.toast('LIGHT ANSWERS LIGHT', 3);
   }
 
   private man(on: boolean) {
@@ -2419,7 +2417,6 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.mannedAt = [e.player.x, e.player.z];
     e.audio.noise({ dur: 0.06, gain: 0.36, type: 'lowpass', f: 420, attack: 0.002, send: 0.3 });
     e.audio.tone({ f: on ? [150, 300] : [300, 150], dur: 0.25, type: 'triangle', gain: 0.14, lp: 1200, send: 0.3 });
-    if (on) e.hud.toast('It follows your eye.', 3.5);
   }
 
   /** Take hold of a ladder at a height. From then on forward and back are up and down. */
@@ -2521,8 +2518,8 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       '19:40  Cloud at the gate again. Road shut below the grid.',
       '21:15  Relay 4 slow to answer. Told them.',
       '23:50  Signal from the crag. Not one of ours.',
-      '00:10  Tried the roof lamp on it. Held it three seconds. It answered.',
-      '00:12  Light answers light. Put that on a plate.',
+      '00:10  A porch light, just above the inversion.',
+      '00:12  Same light, this time underneath us.',
       '04:30  All of them in step for a minute, then not. Nobody asked them to.',
       '05:10  Sent a light round. The tower was last to answer, as ever.',
       '06:20  Mowed the strip. Sock says north-west. Lamps left on for whoever is coming.',
@@ -2627,15 +2624,6 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       }
     }
 
-    // the first time anybody comes up to the mast's door on foot, they are told what it is for
-    this.shoutT = Math.max(0, this.shoutT - dt);
-    if (!v && !this.toldClimb && !this.ride && !pl.flying && Math.abs(pl.y - YARD) < 1.2 && Math.hypot(pl.x - MAST_DOOR[0], pl.z - MAST_DOOR[2] - 1.5) < 5.5) {
-      this.toldClimb = true;
-      this.shoutT = 2.4;
-      a.tone({ f: 660, dur: 0.05, type: 'square', gain: 0.05, lp: 2400 });
-      a.tone({ f: 990, dur: 0.07, type: 'square', gain: 0.05, lp: 2400, at: 0.055 });
-    }
-
     // sat on the bench: you stay put until you move
     const s = this.sitting;
     if (s) {
@@ -2698,6 +2686,14 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   explore(on: boolean) {
     const e = this.engine;
     if (on) {
+      if (!this.drop) {
+        const drop = this.drop = new Drop(e, this.root, this.solid, this.tex, this.land, this.interactables, () => {
+          this.solve();
+          e.people.towerAnswers();
+        });
+        this.walk.decks = [drop.deck];
+        this.walk.before = (dt) => drop.before(dt);
+      }
       // Somebody who fell asleep on the way here (the bunk on the Switchback's train) does not arrive on their
       // feet on the tor: they wake where anybody would have lain down, in the grass beside Will, flat on
       // their back with the whole night out over them, and get up when they move. Their eyes come open slowly.
@@ -2711,8 +2707,6 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     // stepped back out to the page: the place is put back as the page shows it
     this.climbing = null;
     this.ride = null;
-    this.shoutT = 0;
-    this.toldClimb = false;
     this.manned = false;
     this.sitting = null;
     this.inGate = false;
@@ -2729,6 +2723,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.sync = 0;
     if (this.mood !== 'bluehour' && !this.timeline) this.rest();
     this.detail.reset();
+    this.drop?.reset();
     this.low.reset();
     this.under = 0;
     this.nightK = this.nightWas = 0;
@@ -2746,7 +2741,6 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
 
   hud(hud: Hud) {
     // (the frame's loud type, see Hud.shout: there at once and gone at once)
-    if (this.shoutT > 0 && this.engine.exploring && !this.engine.inScope) hud.shout('CLIMB THE TOWER');
     this.low.hud(hud);
     // (the radio's own sign is for people near it, not for somebody in the hut a hundred metres off)
     const cam = this.engine.camera.position;

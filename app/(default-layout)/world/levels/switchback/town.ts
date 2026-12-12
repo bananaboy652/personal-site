@@ -10,8 +10,7 @@
 //   the station forecourt and over the line by a level crossing (station.ts).
 //   Two streets cross it, both following the river as the first houses did:
 //     UPPER STREET, a hundred and twenty metres back from the water, crossing
-//       Main Street at the SQUARE (the post office and parcel depot the truck
-//       belongs to stands there, and people stop to talk);
+//       Main Street at the SQUARE (the post office, where people stop to talk);
 //     RIVER STREET, under the levee, crossing at the foot of the bridge.
 //   Four LANES run between those two, and one of them goes on up the slope to
 //   the last houses. The streets were there first and the houses came after:
@@ -72,17 +71,6 @@ const STEEL: RGB = [0.4, 0.42, 0.5];
 export const PACKED: RGB = [0.56, 0.61, 0.78];
 const LAMP: RGB = [1.5, 0.9, 0.42];
 
-export interface Address {
-  name: string;
-  thanks: string;
-  /** where the truck has to stop: on the road outside */
-  stop: P3;
-  /** where the parcel is left */
-  door: P3;
-  /** where its windows are, for the light that comes on when it arrives */
-  windows: P3[];
-}
-
 export interface TownLamp {
   at: P3;
   color: RGB;
@@ -98,7 +86,6 @@ export interface Way {
 }
 
 export interface Town {
-  addresses: Address[];
   /** street lamps: lit only for somebody walking about, so the far view keeps its own scatter of lights */
   lamps: TownLamp[];
   /** what those lamps (and the ones that were always there) throw on the things round them */
@@ -107,8 +94,6 @@ export interface Town {
   square: P3;
   /** people you can say hello to, with what they say */
   folk: { at: P3; says: string[]; r: number }[];
-  /** the door of the depot the truck belongs to */
-  depot: P3;
   /** the streets that are not the road down */
   ways: Way[];
   /** smoke comes out here: the bath-house chimney */
@@ -118,8 +103,6 @@ export interface Town {
 export interface Kit {
   /** walls with windows that glow */
   lit: Builder;
-  /** one for each address: their windows are dark until the parcel comes */
-  dark: Builder[];
   wood: Builder;
   stone: Builder;
   snow: Builder;
@@ -230,11 +213,10 @@ function cut(pts: [number, number][], a0: number, a1: number, k = 0): [number, n
 }
 
 export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
-  const { lit, dark, wood, stone, snow, bits, hull, ghost, ground } = kit;
+  const { lit, wood, stone, snow, bits, hull, ghost, ground } = kit;
   const lamps: TownLamp[] = [];
   const lights: BakedLight[] = [];
   const folk: Town['folk'] = [];
-  const addresses: Address[] = [];
   const ways: Way[] = [];
   const r = rng(77);
   /** something that lights what is round it: said to both lots of builders (the old ones and the new) */
@@ -308,10 +290,9 @@ export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
   /* ---- the main street: its own buildings down both sides, lamps between ---- */
 
   const fronts = FRONTS.map(([side, n, w, d, h, kind]) => {
-    const b = kind === 'no3' ? dark[0] : kind === 'bakery' ? dark[1] : lit;
     const [x, z] = at(MAIN_T + side * (8 + d / 2), n);
     const yaw = side < 0 ? YAW_T : YAW_T + Math.PI;
-    const y = house(b, x, z, yaw, w, d, h);
+    const y = house(lit, x, z, yaw, w, d, h);
     const [fx, fz] = [Math.sin(yaw), Math.cos(yaw)];
     /** somewhere on its front: `along` the street from its middle (toward the river on the left side), `up` from its floor, `out` from the wall */
     const face = (bd: Builder, along: number, up: number, out: number) => bd.reset().translate(x + fx * (d / 2 + out), y + up, z + fz * (d / 2 + out)).rotateY(yaw).translate(along, 0, 0);
@@ -320,7 +301,7 @@ export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
   const front = (kind: Front) => fronts.find((f) => f.kind === kind)!;
   for (const f of fronts) {
     if (f.kind === 'north' || f.kind === 'eat') continue;
-    const at0 = door(f.x + f.fx * (f.d / 2), f.y, f.z + f.fz * (f.d / 2), f.fx, f.fz, f.kind === 'post' || f.kind === 'bath' ? 0 : 1.6);
+    door(f.x + f.fx * (f.d / 2), f.y, f.z + f.fz * (f.d / 2), f.fx, f.fz, f.kind === 'post' || f.kind === 'bath' ? 0 : 1.6);
     if (f.kind !== 'no3' && f.kind !== 'bakery') continue;
     // a letter box on a post by the road, its flag up
     const kx = f.x + f.fx * (f.d / 2 + 3.6);
@@ -329,21 +310,12 @@ export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
     wood.reset().translate(kx, ky - 0.3, kz).box(0.1, 1.3, 0.1, [0.6, 0.55, 0.5]);
     bits.reset().translate(kx, ky + 1.0, kz).rotateY(f.yaw).box(0.3, 0.26, 0.5, [0.75, 0.78, 0.88]);
     bits.reset().translate(kx, ky + 1.1, kz).rotateY(f.yaw).translate(0.18, 0, 0).box(0.04, 0.3, 0.16, EMBER);
-    const [sx, sz] = at(MAIN_T + f.side * 1.4, f.n);
-    addresses.push({
-      name: f.kind === 'no3' ? 'No. 3' : 'The bakery',
-      thanks: f.kind === 'no3' ? '"Oh! I had given it up."' : '"Flour! You have saved the morning."',
-      stop: { x: sx, y: ground(sx, sz), z: sz },
-      door: { x: at0.x, y: at0.y + 0.04, z: at0.z },
-      windows: [-1, 1].map((q) => ({ x: f.x + f.fx * (f.d / 2 + 0.3) - f.fz * q * f.w * 0.27, y: f.y + 2.2, z: f.z + f.fz * (f.d / 2 + 0.3) + f.fx * q * f.w * 0.27 })),
-    });
   }
   const sign = (f: (typeof fronts)[number], words: string, along: number, up: number, wide: number, board: RGB, ink: RGB, size = 0.34) => {
     f.face(k.on('panel'), along, up, 0.07).box(wide, size + 0.26, 0.06, board);
     write(f.face(k.on('text'), along, up + 0.13, 0.115), words, size, ink);
   };
-  // The post office, which is also the parcel depot the truck belongs to: the company's stripe, its
-  // sign, a roller door for the trucks, a bench for the drivers, and a pillar box by the kerb.
+  // The post office: a shutter, a bench for the drivers, and a pillar box by the kerb.
   const dp = front('post');
   dp.face(bits, 0, 3.5, 0.06).box(13, 0.5, 0.06, EMBER);
   sign(dp, 'POST', -3.2, 4.1, 3.2, [0.95, 0.94, 0.85], [0.75, 0.2, 0.16], 0.44);
@@ -570,9 +542,9 @@ export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
     const size = garb.size ?? 1;
     folk.push({ at: { x, y: y + 1.45 * size, z }, says, r: 0.45 * size });
   };
-  stand(MAIN_T + 6.4, 2268, YAW_T + Math.PI + 0.4, { coat: [0.3, 0.42, 0.4], legs: [0.2, 0.22, 0.28], scarf: [0.2, 0.62, 0.6], wool: [0.5, 0.2, 0.2] }, ['"You are late."', '"They always wait up, though."']);
-  stand(MAIN_T + 7.3, 2270.3, YAW_T + Math.PI + 0.9, { coat: [0.75, 0.5, 0.2], legs: [0.25, 0.27, 0.36], scarf: [0.85, 0.3, 0.25], wool: [0.9, 0.86, 0.7], size: 0.62 }, ['"Are you the one from the top?"']);
-  stand(MAIN_T - 6.2, 2296, YAW_T - 0.5, { coat: [0.34, 0.34, 0.5], legs: [0.2, 0.2, 0.24], scarf: [0.3, 0.4, 0.85], hair: [0.7, 0.7, 0.74], size: 0.96 }, ['"The tower blinks at us, you know."', '"Go dark up top, and it looks back."']);
+  stand(MAIN_T + 6.4, 2268, YAW_T + Math.PI + 0.4, { coat: [0.3, 0.42, 0.4], legs: [0.2, 0.22, 0.28], scarf: [0.2, 0.62, 0.6], wool: [0.5, 0.2, 0.2] }, ['"We take a walk here every night."', '"Even if it snows. Especially if it snows."']);
+  stand(MAIN_T + 7.3, 2270.3, YAW_T + Math.PI + 0.9, { coat: [0.75, 0.5, 0.2], legs: [0.25, 0.27, 0.36], scarf: [0.85, 0.3, 0.25], wool: [0.9, 0.86, 0.7], size: 0.62 }, ['"Was that you in the little white truck?"']);
+  stand(MAIN_T - 6.2, 2296, YAW_T - 0.5, { coat: [0.34, 0.34, 0.5], legs: [0.2, 0.2, 0.24], scarf: [0.3, 0.4, 0.85], hair: [0.7, 0.7, 0.74], size: 0.96 }, ['"Sometimes the ice sings like a kettle."', '"Took me years to realise it was the ice."']);
 
   /* ---- the bridge: up, over the ice on its piers, and down onto the station's forecourt ---- */
 
@@ -642,8 +614,7 @@ export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
     lampPost(x, z, 5.6, LAMP, true);
   }
 
-  const dpDoor = { x: dp.x + dp.fx * (dp.d / 2 + 0.8), y: dp.y + 1.2, z: dp.z + dp.fz * (dp.d / 2 + 0.8) };
-  return { addresses, lamps, lights, square, folk, depot: dpDoor, ways, smoke: { x: chx, y: chy + 14.5, z: chz } };
+  return { lamps, lights, square, folk, ways, smoke: { x: chx, y: chy + 14.5, z: chz } };
 }
 
 /** The night's one train, along the line (`t` is where its nose is). It comes in under the tower, draws

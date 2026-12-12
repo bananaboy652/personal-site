@@ -3,7 +3,7 @@
 // ones are walls. A level hands over its meshes and that is all: there are no
 // invisible fences, so you can walk off the edge of anything.
 import type { BufferAttribute, Mesh } from 'three';
-import { Vector3 } from 'three';
+import { Ray, Vector3 } from 'three';
 
 // Triangles are filed in grids of several cell sizes, each in the smallest
 // one it fits, so that a pebble and a mountainside are both quick to find.
@@ -101,6 +101,45 @@ export class Solid implements Footing {
       }
     }
     return this;
+  }
+
+  /** Nearest point along a cast, in metres. Only visit buckets crossed by the line, once per cast. */
+  cast(ray: Ray, range: number) {
+    const { origin: o, direction: d } = ray;
+    const p = new Vector3();
+    let near = range;
+    const scan = (grid: Map<number, number[]>, size: number, test: (i: number) => void) => {
+      let x = Math.floor(o.x / size), z = Math.floor(o.z / size);
+      const dx = Math.sign(d.x), dz = Math.sign(d.z);
+      const sx = size / Math.abs(d.x), sz = size / Math.abs(d.z);
+      let tx = dx ? ((x + (dx > 0 ? 1 : 0)) * size - o.x) / d.x : Infinity;
+      let tz = dz ? ((z + (dz > 0 ? 1 : 0)) * size - o.z) / d.z : Infinity;
+      for (;;) {
+        grid.get(key(x, z))?.forEach(test);
+        if (!(Math.min(tx, tz) < near)) break;
+        if (tx < tz) { x += dx; tx += sx; }
+        else { z += dz; tz += sz; }
+      }
+    };
+    const face = (i: number) => {
+      const j = 9 * i;
+      if (ray.intersectTriangle(this.a.fromArray(this.t, j), this.b.fromArray(this.t, j + 3), this.c.fromArray(this.t, j + 6), false, p)) {
+        near = Math.min(near, p.distanceTo(o));
+      }
+    };
+    SIZES.forEach((s, i) => scan(this.grids[i], s, face));
+    const h = d.x * d.x + d.z * d.z;
+    const cs = this.circles;
+    if (h > 1e-8) scan(this.circleGrid, 8, (i) => {
+      const x = cs[i] - o.x, z = cs[i + 1] - o.z;
+      const dot = x * d.x + z * d.z;
+      const disc = dot * dot - h * (x * x + z * z - cs[i + 2] ** 2);
+      if (disc < 0) return;
+      const t = (dot - Math.sqrt(disc)) / h;
+      const y = o.y + d.y * t;
+      if (t > 0 && t < near && y >= cs[i + 3] && y <= cs[i + 4]) near = t;
+    });
+    return near;
   }
 
   /** The highest floor at (x, z) that is not above maxY. -Infinity where there is none. */

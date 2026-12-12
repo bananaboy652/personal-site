@@ -181,6 +181,8 @@ export class Motor {
   private bog = 0;
   private clock = 0;
   private pop = 0;
+  private nextKnock = 0;
+  private lastBlow = 0;
   private beep = 0;
   private slap = 0;
   private lastStroke = 0;
@@ -219,8 +221,12 @@ export class Motor {
     if (s.on !== this.wasOn) {
       this.wasOn = s.on;
       if (!boat) {
-        this.burst(n, t, 'lowpass', 320, 180, 0.7, 0.09, 0.3);
-        this.burst(n, t + 0.02, 'bandpass', 1900, 1900, 3, 0.03, 0.1);
+        // The latch, the air in the cab and the little rattle of the catch.
+        const at = t + (s.on ? 0.035 : 0);
+        this.burst(n, at, 'bandpass', 2400, 1200, 1.7, 0.026, 0.34, 0.001);
+        this.tone(n, at + 0.016, s.on ? 142 : 194, 72, 0.092, 0.32, 'triangle', 790);
+        this.burst(n, at + 0.022, 'lowpass', 540, 170, 0.7, 0.125, 0.51);
+        this.burst(n, at + 0.058, 'bandpass', 1730, 1450, 3, 0.035, 0.19);
       }
       if (s.on && v && boat) {
         this.crank = 0.5;
@@ -230,8 +236,9 @@ export class Motor {
         this.crank = 0.5;
         // the starter: a few quick heaves
         for (let i = 0; i < 4; i++) {
-          this.tone(n, t + 0.06 + i * 0.105, 78 + i * 7, 112 + i * 6, 0.085, 0.13, 'sawtooth', 620);
-          this.burst(n, t + 0.06 + i * 0.105, 'bandpass', 1500, 1900, 2, 0.06, 0.035);
+          const at = t + 0.096 + i * 0.126 - i * i * 0.009;
+          this.tone(n, at, 78 + i * 7, 112 + i * 6, 0.085, 0.15, 'sawtooth', 620);
+          this.burst(n, at, 'bandpass', 860, 1780, 1.1, 0.072, 0.115);
         }
       } else if (!s.on && v && !boat) this.burst(n, t + 0.45, 'bandpass', 3100, 2600, 9, 0.04, 0.05);     // and a tick as it cools
     }
@@ -258,9 +265,12 @@ export class Motor {
       n.lp.frequency.setTargetAtTime((v.lp[0] + v.lp[1] * rpm + v.lp[2] * load) * (1 - 0.35 * this.bog), t, 0.05);
       n.hissBand.frequency.setTargetAtTime(v.hiss[1] + v.hiss[2] * rpm, t, 0.05);
       n.hissGain.gain.setTargetAtTime(v.hiss[0] * (0.5 + 0.5 * load), t, 0.05);
-      // (ticking over, most of the note is too low to hear: what is left of it is brought up)
-      const level = v.level * this.run * (0.5 + 0.5 * load) * (0.75 + 0.25 * rpm) * (1 + 1.5 * still) * (1 + v.lope[1] * lope) * (s.inside ? 1.25 : 1);
-      n.eng.gain.setTargetAtTime(level, t, 0.04);
+      // Bring the idle up, but not while it's pulling against a wall. Leave
+      // room in the cab for the radio and the first knock after a tumble.
+      const idle = 1 + 1.5 * still * (boat ? 1 : 1 - 0.8 * load);
+      const cab = boat ? (s.inside ? 1.25 : 1) : (s.inside ? 0.84 : 1) * (1 - 0.55 * this.bog);
+      const level = v.level * this.run * (0.5 + 0.5 * load) * (0.75 + 0.25 * rpm) * idle * (1 + v.lope[1] * lope);
+      n.eng.gain.setTargetAtTime(level * cab, t, 0.04);
 
       // lifting off at speed, it pops and burbles down the pipe
       this.pop -= dt;
@@ -272,8 +282,10 @@ export class Motor {
       }
       // a change of gear: the clunk of it (the revs falling is the engine's own doing)
       if (s.shifted && !boat) {
-        this.tone(n, t, 160, 85, 0.05, 0.1, 'triangle');
-        this.burst(n, t + 0.01, 'bandpass', 2300, 2300, 4, 0.02, 0.07);
+        const up = s.shifted > 0;
+        this.burst(n, t, 'bandpass', 2100, 830, 1.6, 0.022, 0.25, 0.001);
+        this.tone(n, t + 0.014, up ? 175 : 126, up ? 85 : 218, 0.064, 0.23, 'triangle');
+        this.burst(n, t + 0.037, 'bandpass', up ? 1680 : 810, up ? 680 : 1950, 0.72, 0.092, 0.18);
       }
       // a small truck going backwards says so
       if (this.make === 'kei' && s.on && s.gear < 0 && (speed > 0.3 || s.load > 0.1)) {
@@ -347,9 +359,10 @@ export class Motor {
       const heavy = this.make === 'pickup' ? 0.82 : this.make === 'buggy' ? 1.25 : 1;
       this.tone(n, t, 88 * heavy, 40 * heavy, 0.24, 0.5 * k, 'sine');                          // the body
       this.burst(n, t, 'lowpass', 240, 120, 0.7, 0.2, 0.55 * k);
-      this.burst(n, t + 0.04, 'bandpass', 2400, 2000, 6, 0.05, 0.1 * k);                          // the springs
-      this.burst(n, t + 0.15, 'bandpass', 2100, 1700, 6, 0.06, 0.07 * k);
-      this.tone(n, t + 0.02, 540, 470, 0.07, 0.08 * k, 'triangle');
+      this.burst(n, t + 0.026, 'bandpass', 2400, 1060, 2, 0.051, 0.32 * k, 0.003, -0.32);          // the springs
+      this.burst(n, t + 0.124, 'bandpass', 930, 1690, 2.5, 0.099, 0.21 * k, 0.02, 0.34);
+      this.tone(n, t + 0.042, 510 * heavy, 435 * heavy, 0.076, 0.083 * k, 'triangle');
+      this.tone(n, t + 0.135, 144 * heavy, 86 * heavy, 0.081, 0.159 * k, 'triangle');
       // and the tyres: a crunch on anything loose, a chirp on a hard road
       if (ground.grain > 0.4) this.burst(n, t + 0.01, 'bandpass', ground.mid[0], ground.mid[0] * 0.7, 0.7, 0.24, 0.5 * k);
       else this.burst(n, t + 0.01, 'bandpass', 1500, 950, 8, 0.11, 0.22 * k);
@@ -357,17 +370,29 @@ export class Motor {
     }
 
     // -- running into things
-    if (s.knocked > 0.7) {
+    if (s.knocked > 0.7 && (this.clock >= this.nextKnock || s.knocked > this.lastBlow * 2)) {
+      this.nextKnock = this.clock + 0.075;
+      this.lastBlow = s.knocked;
       const k = Math.pow(clamp(s.knocked / 11), 0.8);
       if (boat) {
         // (wood on something: two dull thumps of noise, one inside the other)
         this.burst(n, t, 'lowpass', 190, 100, 0.7, 0.2, 0.5 * k, 0.008);
         this.burst(n, t, 'lowpass', 420, 200, 0.7, 0.18, 0.3 * k, 0.01);
       } else {
-        this.burst(n, t, 'lowpass', 780, 220, 0.8, 0.17, 0.7 * k);
-        this.tone(n, t, 190, 110, 0.13, 0.32 * k, 'triangle');
-        for (let i = 0; i < 3; i++) this.burst(n, t + 0.03 + i * 0.045, 'bandpass', 2600 + i * 500, 2200, 3, 0.035, 0.12 * k * (1 - i * 0.25));
-        if (k > 0.55) for (let i = 0; i < 4; i++) this.tone(n, t + 0.05 + this.r() * 0.2, 3000 + this.r() * 2600, 2800, 0.05, 0.03 * k, 'sine');
+        this.burst(n, t, 'lowpass', 1160, 220, 0.8, 0.17, 0.81 * k);
+        this.tone(n, t, 201, 83, 0.123, 0.42 * k, 'triangle');
+        this.burst(n, t, 'bandpass', 3700, 1130, 0.82, 0.034, 0.61 * k, 0.001);
+        if (k > 0.55) {
+          this.bog = 1;
+          this.tone(n, t + 0.041, 91, 35, 0.22, 0.51 * k, 'sine');
+          this.burst(n, t + 0.039, 'bandpass', 890, 320, 0.54, 0.26, 0.58 * k, 0.017);
+          // Loose things after the impact, further apart as they settle.
+          let side = this.r() < 0.5 ? -0.47 : 0.47;
+          for (const at of [0.059, 0.106, 0.208, 0.376]) {
+            this.burst(n, t + at, 'bandpass', 1510 + this.r() * 1350, 840, 1.5, 0.052, 0.5 * k * (1 - 2 * at), 0.002, side);
+            side = -side;
+          }
+        }
       }
     }
 
@@ -408,8 +433,9 @@ export class Motor {
       return;
     }
     const [f0, f1, dur, wave] = v.horn;
-    this.tone(n, t, f0, f0, dur, 0.13, wave, 2400);
-    if (f1 !== f0) this.tone(n, t, f1, f1, dur, 0.11, wave, 2400);
+    this.burst(n, t, 'bandpass', 1620, 930, 1.5, 0.025, 0.23);
+    this.tone(n, t, f0 * 0.99, f0, dur, 0.13, wave, 2400);
+    if (f1 !== f0) this.tone(n, t + 0.013, f1 * 1.01, f1, dur * 0.87, 0.11, wave, 2400);
   }
 
   dispose() {
@@ -586,7 +612,7 @@ export class Motor {
 
   /** A puff, thump or crunch of filtered noise, into this vehicle's own bus. `attack`: how long it
    *  takes to come up, seconds (a few thousandths is a knock; a few hundredths has no edge at all). */
-  private burst(n: Nodes, t: number, type: BiquadFilterType, f0: number, f1: number, q: number, dur: number, level: number, attack = 0.004) {
+  private burst(n: Nodes, t: number, type: BiquadFilterType, f0: number, f1: number, q: number, dur: number, level: number, attack = 0.004, pan = 0) {
     const ctx = n.ctx;
     const s = ctx.createBufferSource();
     s.buffer = n.white;
@@ -600,7 +626,12 @@ export class Motor {
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(level, t + attack);
     g.gain.setTargetAtTime(0, t + Math.max(attack, dur * 0.4), dur * 0.28);
-    s.connect(b).connect(g).connect(n.bus);
+    s.connect(b).connect(g);
+    if (pan && ctx.createStereoPanner) {
+      const p = ctx.createStereoPanner();
+      p.pan.value = pan;
+      g.connect(p).connect(n.bus);
+    } else g.connect(n.bus);
     s.start(t, this.r() * 2.5);
     s.stop(t + dur * 2.4 + 0.1);
   }

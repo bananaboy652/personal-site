@@ -30,7 +30,7 @@
 // bend and each set of snowmen is made the first time somebody comes within a
 // couple of hundred metres (engine/detail.ts) and put away again behind them,
 // and the lamps on the boards are only lit while their bend is being drawn.
-import { Color, type Group, InstancedMesh, Matrix4, Mesh, type Object3D, Quaternion, type ShaderMaterial, Vector3 } from 'three';
+import { Color, InstancedMesh, Matrix4, Mesh, type Object3D, Quaternion, type ShaderMaterial, Vector3 } from 'three';
 import { type BakedLight, Builder, type V3 } from '../../engine/builder';
 import { Detail } from '../../engine/detail';
 import type { Engine, Interactable } from '../../engine/engine';
@@ -38,8 +38,10 @@ import type { GlowBatch, Particles } from '../../engine/fx';
 import { type RGB, clamp, lerp, rad, rng, smooth } from '../../engine/math';
 import type { Player, Vehicle } from '../../engine/player';
 import { psxMaterial } from '../../engine/shaders';
+import { Gallery } from './gallery';
+import { type PowerCtx, powerLine } from './power';
 import { EMBER } from './props';
-import { type Ground, type P3, across, nearest } from './road';
+import { type P3, across, nearest } from './road';
 import { DESCENT, at } from './terrain';
 import type { LocalTextures } from './textures';
 
@@ -126,29 +128,14 @@ export function ridgeBy(heaps: Heap[], p: P3) {
   return k;
 }
 
-/** What the road tells whoever is keeping count. */
-export interface Happenings {
-  /** A snowman went down to whatever is being driven, or to a part of another that it sent flying.
-   *  `flying`: whatever hit it was off the ground at the time. */
-  down(flying: boolean): void;
-  /** every one of the skittles went down in one go */
-  strike(): void;
-}
-
-export interface WaysideCtx {
+export interface WaysideCtx extends PowerCtx {
   engine: Engine;
-  /** hung in the world, but only shown while somebody is out in it */
-  root: Group;
   local: LocalTextures;
   glows: GlowBatch;
-  ground: Ground;
   puffs: Particles;
-  /** the old road, as it is driven */
-  road: P3[];
   heaps: Heap[];
   /** the lamps down the old road, as light to bake into what stands under them */
   lamps: BakedLight[];
-  on: Happenings;
 }
 
 /** Something that goes flying when it is driven into: a snowman, or a snow pole. */
@@ -167,7 +154,7 @@ interface Item {
   /** which of the mesh's triangles are its */
   from: number;
   to: number;
-  /** standing; and if not, who knocked it down: 1 somebody driving, 2 the plough */
+  /** standing; and if not, who knocked it down: 1 a visitor, 2 the plough */
   up: boolean;
   by: number;
 }
@@ -185,10 +172,6 @@ interface Bunch {
   /** its triangles as they were built, to put a knocked-down one back from */
   home: Float32Array | null;
   shown: boolean;
-  /** skittles: when the first of them went down, and whether the strike has been called */
-  skittles: boolean;
-  first: number;
-  struck: boolean;
 }
 
 interface Bend extends Heap {
@@ -230,13 +213,11 @@ interface Bit {
 }
 
 export class Wayside {
-  /** how many snowmen there are in all, and how many have gone down to somebody driving */
-  readonly total: number;
-  down = 0;
   /** things along the road that can be used (the telephone) */
   readonly interactables: Interactable[] = [];
 
   private detail = new Detail();
+  private galleries: Gallery[] = [];
   private bunches: Bunch[] = [];
   private bends: Bend[] = [];
   /** what stands still and is lit by the lamps it stands under (snow, and painted things), and what flies */
@@ -250,7 +231,6 @@ export class Wayside {
   private caps: Bit[] = [];
   private poles: Bit[] = [];
   private was = false;
-  private clock = 0;
   private thump = 0;
   private calls = 0;
   private m4 = new Matrix4();
@@ -287,7 +267,7 @@ export class Wayside {
     this.sticks = pool(stick, STICKS);
 
     this.layOut();
-    this.total = this.bunches.reduce((n, g) => n + g.items.filter((m) => !m.pole).length, 0);
+    powerLine(c, this.detail);
     for (const g of this.bunches) {
       this.detail.add({ at: g.at, within: 170 + g.span, build: () => this.raise(g), onShow: (shown) => this.showed(g, shown) });
     }
@@ -329,17 +309,24 @@ export class Wayside {
     const corners = DESCENT.map(([t, n]) => sOf(...at(t, n)));
     const lamps = c.lamps.map((l) => sOf(l.pos[0], l.pos[2])).sort((a, b) => a - b);
     const lampNear = (s: number) => lamps.reduce((best, l, i) => (Math.abs(l - s) < Math.abs(lamps[best] - s) ? i : best), 0);
+    // Two roofed stretches of the pass, each between a pair of standards. The ramp comes
+    // up the side opposite the first standard, leaving the road itself open all the way.
+    for (const [t, n, length] of [[52, 649, 22], [236, 1351, 34]]) {
+      const i = lampNear(sOf(...at(t, n)));
+      const s = (lamps[i] + lamps[i + 1]) * 0.5;
+      this.galleries.push(new Gallery(c, this.detail, along(s - length / 2), along(s + length / 2), i % 2 ? -1 : 1));
+    }
     const item = (pole0: boolean, x: number, y: number, z: number, size: number, yaw: number): Item => ({ pole: pole0, x, y, z, size, yaw, scarf: SCARVES[Math.floor(r() * SCARVES.length)], lumps: r() < 0.6 ? 3 : 2, hat: r() < 0.55, seed: Math.floor(r() * 1e5), from: 0, to: 0, up: true, by: 0 });
     // (a child's snowman comes up to a grown-up's belt; they look up the road, at whoever is coming down it)
     const man = (p: ReturnType<typeof along>, du: number, dw: number) => item(false, p.x + p.tx * du + p.rx * dw, p.y, p.z + p.tz * du + p.rz * dw, 0.56 + r() * 0.26, Math.atan2(-p.tx, -p.tz) + (r() - 0.5) * 1.1);
-    const bunch = (items: Item[], skittles = false): Bunch => {
+    const bunch = (items: Item[]): Bunch => {
       const mid: [number, number, number] = [0, 0, 0];
       for (const m of items) {
         mid[0] += m.x / items.length;
         mid[1] += m.y / items.length;
         mid[2] += m.z / items.length;
       }
-      const g: Bunch = { at: mid, span: Math.max(...items.map((m) => Math.hypot(m.x - mid[0], m.z - mid[2]))), items, posts: [], mesh: null, home: null, shown: false, skittles, first: -9, struck: false };
+      const g: Bunch = { at: mid, span: Math.max(...items.map((m) => Math.hypot(m.x - mid[0], m.z - mid[2]))), items, posts: [], mesh: null, home: null, shown: false };
       this.bunches.push(g);
       return g;
     };
@@ -358,7 +345,7 @@ export class Wayside {
           if (!men.some((o) => Math.hypot(o.x - m.x, o.z - m.z) < 1.2)) men.push(m);
         }
       }
-      bunch(men, kind === 'skittles');
+      bunch(men);
     }
 
     // Snow poles, in pairs. None is stood where something already stands: a lamp's standard, one of the
@@ -392,7 +379,7 @@ export class Wayside {
         const p = along(s);
         for (const side of [-1, 1]) {
           const [x, z] = [p.x + p.rx * (ROAD_HALF + POLE.out) * side, p.z + p.rz * (ROAD_HALF + POLE.out) * side];
-          if (!taken.some(([tx, tz]) => Math.hypot(tx - x, tz - z) < 2.4)) stretch.push(item(true, x, p.y, z, 1, Math.atan2(p.tx, p.tz)));
+          if (this.galleries.every((g) => g.clear(x, z)) && !taken.some(([tx, tz]) => Math.hypot(tx - x, tz - z) < 2.4)) stretch.push(item(true, x, p.y, z, 1, Math.atan2(p.tx, p.tz)));
         }
       }
       if (++since >= 6) close();
@@ -406,6 +393,7 @@ export class Wayside {
       if (bend !== undefined) s = corners[bend] - 44;
       const p = along(s);
       const [x, z] = [p.x - p.rx * (ROAD_HALF + 1.3), p.z - p.rz * (ROAD_HALF + 1.3)];
+      if (this.galleries.some((g) => !g.clear(x, z))) continue;
       const home = this.bunches.filter((g) => g.items[0].pole).reduce((best, g) => (Math.hypot(g.at[0] - x, g.at[2] - z) < Math.hypot(best.at[0] - x, best.at[2] - z) ? g : best));
       home.posts.push({ x, y: p.y, z, yaw: Math.atan2(-p.tx, -p.tz), says: Math.round((foot - s) / 100) });
     }
@@ -697,7 +685,6 @@ export class Wayside {
   /** While somebody is walking or driving about: `v` is whatever they are driving. The plough is in
    *  it too: where it is, which way it is going, and whether it is near enough to be drawn. */
   tick(dt: number, pl: Player, v: Vehicle | null, plough: { x: number; y: number; z: number; fx: number; fz: number; mesh: { visible: boolean } }) {
-    this.clock += dt;
     this.thump -= dt;
     const [x, y, z] = v ? [v.x, v.y, v.z] : [pl.x, pl.y, pl.z];
     let fx = 0, fz = 0, hw = 0, hl = 0, speed = 0;
@@ -737,9 +724,13 @@ export class Wayside {
         if (!near) continue;
         const [dx, dz] = [m.x - x, m.z - z];
         if (!v) {
-          // on foot it is simply in the way
+          // A walk brushes past one. A running start is as good as a truck.
           const d = Math.hypot(dx, dz);
           if (d < r + 0.3 && d > 1e-3 && Math.abs(y - m.y) < 1.6) {
+            if (pl.vx * dx + pl.vz * dz > 5.5 * d) {
+              this.fell(g, m, pl.vx, pl.vy, pl.vz, 1);
+              continue;
+            }
             pl.x -= (dx / d) * (r + 0.3 - d);
             pl.z -= (dz / d) * (r + 0.3 - d);
           }
@@ -748,25 +739,12 @@ export class Wayside {
         if (Math.abs(dx * fx + dz * fz) > hl + r || Math.abs(dx * fz - dz * fx) > hw + r || y > m.y + (m.pole ? POLE.tall : 2 * m.size) || y < m.y - 1.6 || speed < 0.6) continue;
         this.fell(g, m, v.vx, v.vy, v.vz, 1);
         if (!m.pole) {
-          this.count(g, v.airborne);
           // (there is something to a snowman: it costs a little speed)
           v.slow(0.985);
         }
       }
     }
     this.fly(dt);
-  }
-
-  /** A snowman has gone down to somebody driving: say so, and if that was the last of the skittles, say that too. */
-  private count(g: Bunch, flying: boolean) {
-    this.down++;
-    this.c.on.down(flying);
-    if (!g.skittles || g.struck) return;
-    if (g.first < 0) g.first = this.clock;
-    if (g.items.every((o) => !o.up && o.by === 1) && this.clock - g.first < 3) {
-      g.struck = true;
-      this.c.on.strike();
-    }
   }
 
   /** The parts in the air: they fall, bounce, roll to a stop and sink into the snow; and a lump of
@@ -821,7 +799,6 @@ export class Wayside {
         for (const m of g.items) {
           if (!m.up || Math.hypot(b.x - m.x, b.z - m.z) > b.r + 0.4 * m.size || b.y > m.y + 2 * m.size + b.r || b.y < m.y - 0.5) continue;
           this.fell(g, m, b.vx * 0.75, 0, b.vz * 0.75, b.by);
-          if (b.by === 1) this.count(g, false);
           b.vx *= 0.6;
           b.vz *= 0.6;
         }
@@ -856,6 +833,7 @@ export class Wayside {
     if (shown) this.detail.update(c.engine.camera.position);
     else if (this.was) this.detail.reset();
     this.was = shown;
+    for (const g of this.galleries) g.update();
     // the lamps on the chevron boards: one, then the other; out unless their bend is being drawn
     const beat = Math.floor(time / 0.55) % 2;
     for (const h of this.bends) {
@@ -868,12 +846,7 @@ export class Wayside {
 
   /** Everything as it was found: every snowman and every pole standing, nothing in the air. */
   reset() {
-    for (const g of this.bunches) {
-      g.first = -9;
-      g.struck = false;
-      for (const m of g.items) if (!m.up) this.stand(g, m);
-    }
-    this.down = 0;
+    for (const g of this.bunches) for (const m of g.items) if (!m.up) this.stand(g, m);
     this.flying.length = this.caps.length = this.poles.length = 0;
     for (const m of [this.balls, this.hats, this.sticks]) {
       m.count = 0;

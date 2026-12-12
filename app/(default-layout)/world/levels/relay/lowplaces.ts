@@ -2,15 +2,16 @@
 // and why is in the plan at the top of low.ts; this is only how they are made.
 // Each is built in its own frame (lowkit.ts: Site): x to its right, y up, z out
 // toward whoever it faces.
-import type { ShaderMaterial } from 'three';
 import type { Builder, V3 } from '../../engine/builder';
-import { GlowBatch } from '../../engine/fx';
+import { exchange } from './exchange';
+import { elsewhere } from './elsewhere';
+import { copies } from './copies';
 import { type RGB, TAU, lerp, noise2, smooth } from '../../engine/math';
 import { type Glow, KIOSK, type Kit, type LowLadder, type Mat, type Part, RED_LAMP, SODIUM, type Sense, Site, TUNGSTEN } from './lowkit';
 import { LOW_SIGN } from './lowtex';
 import { RED as BAND_RED, bandColour, strut } from './station';
 
-export type Kind = 'kiosk' | 'row' | 'desk' | 'door' | 'mast' | 'crossing';
+export type Kind = 'kiosk' | 'row' | 'desk' | 'door' | 'mast' | 'crossing' | 'exchange';
 
 /** Where a place is, and which: worked out from its square of the grid and nothing else, so that it is always the same place. */
 export interface Spec {
@@ -191,9 +192,9 @@ const DAYBOOK = [
   '07:10  Bus due.   07:10  Bus due.   07:10  Bus due.',
   'Received from No. 7: one light. Passed on: one light.',
   'Staff present: seven. Staff on site: none.',
-  'A visitor on the low ground. Staff to keep twelve metres and show a light.',
+  'The light at the window has been there since Tuesday.',
   'Lamps to be left on for whoever is coming.',
-  'Anybody lost: lift any receiver twice, and ask.',
+  'Dial tone in the rain again.',
   'Tea made. Nobody to drink it.',
 ];
 
@@ -299,7 +300,10 @@ function door(s: Site, kit: Kit) {
   s.at('conc', 0, y - 0.6, 0.2).box(1.6, 0.6, 0.95, [0.6, 0.6, 0.62], [0.8, 0.8, 0.82], 0.5);
   for (const sx of [-0.5, 0.5]) s.at('paint', sx, y, 0).box(0.1, 2.08, 0.16, [0.9, 0.88, 0.82], white);
   s.at('paint', 0, y + 2.08, 0).box(1.1, 0.1, 0.16, white);
-  s.at('brick', 0, y, -0.03).box(0.9, 2.08, 0.1, [1, 1, 1], [1, 1, 1], 1.67);
+  const otherSide = elsewhere(s);
+  const back = s.part([0, 0, 0]);
+  const blocking = s.seg(-0.45, 0, 0.45, 0, y, 2);
+  back.at('brick', 0, y, -0.03).box(0.9, 2.08, 0.1, [1, 1, 1], [1, 1, 1], 1.67);
   // the door: four panels, a letter box, a knob, its number. Hung on the left; it opens toward you.
   const leaf = s.part([-0.45, y + 0.05, 0.055]);
   const green: RGB = [0.16, 0.3, 0.24], greenHi: RGB = [0.22, 0.4, 0.32];
@@ -335,22 +339,42 @@ function door(s: Site, kit: Kit) {
   // open, the leaf stands out from the frame: something to walk round
   const OPEN = -1.75;
   const swung = s.seg(-0.45, 0.06, -0.45 + 0.9 * Math.cos(OPEN), 0.06 - 0.9 * Math.sin(OPEN), y, 2, false);
-  let open = false, at = 0;
-  const handle = s.thing('door', () => (open ? 'Shut the door' : 'Open the door'), s.p(0.28, y + 1.25, 0.1), 0.36, () => {
+  let open = false, at = 0, away = 0, through = false, used = false;
+  const handle = s.thing('door', () => (open ? 'Shut the door' : 'Open the door'), s.p(0, y + 1.14, 0.1), 0.61, () => {
     open = !open;
     swung.on = open;
-    const c = open ? s.p(-0.55, y + 1.2, 0.55) : s.p(0.28, y + 1.25, 0.1);
+    if (!open) {
+      away = 0;
+      through = false;
+      back.group.visible = blocking.on = true;
+      otherSide(false);
+    }
+    const c = open ? s.p(-0.55, y + 1.2, 0.55) : s.p(0, y + 1.14, 0.1);
+    handle.radius = open ? 0.36 : 0.61;
     handle.center!.set(c[0], c[1], c[2]);
     if (open) {
       a.noise({ dur: 0.03, gain: 0.2, f: 1800, q: 4 });
       a.tone({ f: [140, 96], dur: 0.7, type: 'sawtooth', gain: 0.028, lp: 500, attack: 0.1, vib: [9, 30] });
     } else a.noise({ dur: 0.09, gain: 0.2, type: 'lowpass', f: 220, at: 0.45 });
   }, 2.8);
-  s.thing('letters', 'The letter box', s.p(-0.02, y + 0.97, 0.1), 0.15, () => {
-    e.hud.toast(open ? 'Brick.' : 'A hall. A coat on a hook. A light on at the far end.', 5);
-    a.noise({ dur: 0.04, gain: 0.16, f: 1400, q: 3 });
-  }, 2.2);
-  s.tick = (dt) => {
+  s.tick = (dt, se) => {
+    if (open && at > 0.9 && !used) {
+      const dx = se.who.x - s.x, dz = se.who.z - s.z;
+      const gap = Math.hypot(dx, dz);
+      if (!through) {
+        away = gap < 24 && gap > 1 && !se.seen(s.x, s.y + 1.1, s.z, 1.4) ? away + dt : 0;
+        if (away >= 0.62) {
+          through = true;
+          back.group.visible = blocking.on = false;
+          otherSide(true);
+          a.noise({ dur: 1.9, type: 'lowpass', f: [2100, 430], gain: 0.075, attack: 0.4, send: 0.48 });
+          a.chime(7, { gain: 0.053, decay: 5 });
+        }
+      } else if (gap < 0.42 && Math.abs(se.who.y - s.y) < 0.8 && !e.explore.vehicle) {
+        used = true;
+        e.onTravel?.('overlook');
+      }
+    }
     at += ((open ? 1 : 0) - at) * Math.min(1, dt * 4.5);
     leaf.turn(OPEN * at);
     // (the light is only under it while it is shut)
@@ -439,43 +463,10 @@ function mast(s: Site, kit: Kit) {
     s.at('glow', cx * 1.12, base + 15.08, cz * 1.12).prism(0.06, 0.045, 0.1, 6, { color: [1, 0.1, 0.07], capTop: true });
   }
   s.glow(s.p(0, base + 15.15, 0), 0.5, k3(RED_LAMP, 0.7), 3);
-  // and the others. From the gallery there is nothing to be seen but red lamps at the heights this one
-  // carries them, in rows, going away in every direction: a great many masts. From the ground there are none.
-  const N = 9, GAP = 60;
-  const field = new GlowBatch(e.shared, 2 * (2 * N + 1) ** 2);
-  field.mesh.renderOrder = 21;
-  kit.c.root.add(field.mesh);
-  s.owned.push({
-    dispose: () => {
-      kit.c.root.remove(field.mesh);
-      field.mesh.geometry.dispose();
-      (field.mesh.material as ShaderMaterial).dispose();
-    },
-  });
-  const far: { id: number; d: number }[] = [];
-  for (let i = -N; i <= N; i++) {
-    for (let j = -N; j <= N; j++) {
-      if (!i && !j) continue;
-      for (const h of [gy + 1.2, base + 15.15]) {
-        const w = s.p(i * GAP, h, j * GAP);
-        far.push({ id: field.add(w[0], w[1], w[2], 0.6, [0, 0, 0]), d: Math.hypot(i, j) * GAP });
-      }
-    }
-  }
-  let shown = -1;
+  const tick = copies(s, gy, base);
   s.tick = (_dt, se) => {
     head.k = 0.2 + 0.8 * Math.pow(0.5 - 0.5 * Math.cos((se.time / 4.8) * TAU), 1.5);
-    const up = Math.hypot(se.eye.x - s.x, se.eye.z - s.z) < 14 ? smooth(15, 27, se.eye.y - s.y) : 0;
-    // (when the horn sounds they answer it: the nearest first, and so on out to the last that can be seen)
-    const since = se.time - se.horn;
-    if (up === shown && (up === 0 || since > 14)) return;
-    shown = up;
-    for (const f of far) {
-      const flare = Math.max(0, 1 - Math.abs(since - (2 + f.d / 80)) / 0.4);
-      const b = up * up * Math.exp(-f.d / 420) * (1 + 1.8 * flare);
-      field.setColor(f.id, RED_LAMP[0] * b, RED_LAMP[1] * b, RED_LAMP[2] * b);
-    }
-    field.commit();
+    tick(se);
   };
 
   // the ladder: taken hold of at the foot, from outside the face it is on; and at the gallery
@@ -663,6 +654,7 @@ export function buildPlace(kit: Kit, spec: Spec, api: Api): Site {
   else if (spec.kind === 'desk') desk(s, spec, kit);
   else if (spec.kind === 'door') door(s, kit);
   else if (spec.kind === 'mast') mast(s, kit);
+  else if (spec.kind === 'exchange') exchange(s);
   else crossing(s, kit);
   s.finish();
   return s;

@@ -18,18 +18,28 @@ Still here. Still stars. | [happy] Back again?
 > What are you looking at? -> looking
 > What is this place? -> place
 > Is that your cat? -> cat
+> What is that sound? -> sound
 > Leave him to it. -> bye
 
 # looking
-The sky. It's the good one tonight.
-If you watch long enough, some of the stars *move*.
-Those are satellites. Don't tell them I called them stars.
+I was following one of the little satellites.
+Then I blinked and there were two.
+[happy] I'm trying to keep an eye on both of them now.
 
 # place
-[think] A relay station. It passes things along.
-I used to watch a mast like that one from my bedroom window. One red light, all night.
-It's just out here. Broadcasting. Always on.
-I think that's nice.
+[think] I really like those lights they put on the tops of masts.
+I'm meant to be looking at the stars and every few seconds I'm looking at the mast again.
+I think I just like knowing it's still on.
+
+# sound
+The wire singing?
+> No, the other one. -> noise
+> Yeah. -> menu
+
+# noise
+(He takes one earbud out.)
+...
+[think] I thought that was you.
 
 # cat
 Nobody's cat. Everybody's cat.

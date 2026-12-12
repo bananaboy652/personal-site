@@ -89,6 +89,7 @@ export class PlaneVoice {
   private bog = 0;
   private caught = false;
   private chuff = 0;
+  private buffeting = false;
   private last = 0;
   private r = rng(1903);
 
@@ -122,7 +123,8 @@ export class PlaneVoice {
         this.caught = s.running > 0.5;
         if (!this.caught) {
           // the clack of the solenoid, the whine of the starter, and the blades being heaved through
-          this.burst(n, t, 'bandpass', 2600, 2200, 5, 0.03, 0.12);
+          this.burst(n, t + 0.046, 'bandpass', 2700, 1210, 1.7, 0.03, 0.32);
+          this.tone(n, t + 0.056, 317, 141, 0.047, 0.23, 'triangle');
           this.tone(n, t + 0.04, 210, 330, 0.8, 0.07, 'sawtooth', 1500);
           for (let i = 0; i < 5; i++) {
             const at = t + 0.12 + i * 0.165 - i * i * 0.008;
@@ -191,6 +193,13 @@ export class PlaneVoice {
     n.whistle.gain.setTargetAtTime(0.06 * Math.pow(air, 3), t, 0.12);
     // a wing about to let go shudders (the rush is beaten at a few times a second), and the reed in its leading edge squeals
     const st = s.airborne ? clamp(s.stall) : 0;
+    // The first loose flap of canvas before the steady buffet.
+    if (!this.buffeting && st > 0.44) {
+      this.buffeting = true;
+      this.burst(n, t, 'lowpass', 690, 180, 0.7, 0.118, 0.54);
+      this.burst(n, t + 0.043, 'bandpass', 1540, 730, 1.1, 0.083, 0.27);
+      this.tone(n, t + 0.092, 146, 79, 0.09, 0.15, 'triangle');
+    } else if (st < 0.15) this.buffeting = false;
     n.flutter.gain.setTargetAtTime(st * 0.9, t, 0.06);
     n.shudder.gain.setTargetAtTime(0.5 * st * clamp(0.35 + v / 30), t, 0.06);
     n.reed.gain.setTargetAtTime(0.022 * smooth(0.25, 0.7, st), t, 0.05);
@@ -215,8 +224,12 @@ export class PlaneVoice {
       this.tone(n, t, 110, 36, 0.36, 0.55 * k, 'sine');
       this.burst(n, t, 'lowpass', 1100, 180, 0.8, 0.26, 0.8 * k);
       this.burst(n, t + 0.02, 'bandpass', 700, 380, 1.2, 0.18, 0.4 * k);
-      for (let i = 0; i < 5; i++) this.burst(n, t + 0.03 + i * 0.05 + this.r() * 0.03, 'bandpass', 2300 + this.r() * 2200, 2000, 4, 0.04, 0.16 * k * (1 - i * 0.15));
-      if (k > 0.5) for (let i = 0; i < 5; i++) this.tone(n, t + 0.1 + this.r() * 0.5, 2600 + this.r() * 3000, 2400, 0.06, 0.035 * k, 'sine');
+      this.burst(n, t, 'bandpass', 3450, 1270, 0.9, 0.045, 0.72 * k);
+      this.tone(n, t + 0.011, 497, 272, 0.084, 0.18 * k, 'triangle');
+      for (let i = 0; i < 5; i++) {
+        const at = t + 0.045 + i * i * 0.019 + this.r() * 0.027;
+        this.burst(n, at, 'bandpass', 1540 + this.r() * 1600, 780, 1.4, 0.068, 0.36 * k * (1 - i * 0.17));
+      }
     }
 
     // -- from where it is heard: in the cabin it is all boom and no edge

@@ -384,10 +384,10 @@ export class Plane extends Vehicle {
     this.stood = false;
     // The prompt to get out is only shown once it has stopped: in the air there is nothing to point at.
     // (E gets them out all the same, wherever it is; a click of the mouse does not: see canLeave.) And
-    // flying on by itself it cannot be got back into, however near it still is to whoever just left it.
+    // A pilot who catches up to the cockpit after bailing can climb back aboard.
     const it = this.interactable;
     it.label = () => (this.occupied ? 'Get out' : label);
-    it.hidden = () => (this.occupied ? !this.parked : !this.grounded);
+    it.hidden = () => this.occupied && !this.parked;
     it.onClick = () => {
       if (!this.occupied) engine.board(this);
       else engine.leave();
@@ -517,6 +517,19 @@ export class Plane extends Vehicle {
     this.camYaw = heading;
     this.camY = this.y;
     this.stood = false;
+    this.sync();
+  }
+
+  /** Out of the light, still in flight, now on the gear the local strip calls for. */
+  arrive(x: number, y: number, z: number, yaw: number, speed: number, up: number, flight: { pitch: number; bank: number; power: number }) {
+    this.halt();
+    this.face(yaw, flight.pitch, flight.bank);
+    this.vx = speed * Math.sin(rad(yaw));
+    this.vz = -speed * Math.cos(rad(yaw));
+    this.vy = up;
+    this.gCmd = Math.atan2(up, speed);
+    Object.assign(this, { x, y, z, power: flight.power, camYaw: yaw, camY: y, running: 1, starter: 2,
+      stood: true, dozing: false, grounded: false, airborne: true, aloft: 1, aboard: true });
     this.sync();
   }
 
