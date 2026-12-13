@@ -28,7 +28,7 @@
 import { AXLES, BROW, FRONT, HEADLIGHTS, SLOPE, SNOUT, bogies, buildDiesel, runningGear, windowFrame } from './diesel';
 import type { Builder } from '../../engine/builder';
 import type { RGB } from '../../engine/math';
-import { type Batch, BRASS, type Face, IRON, type V, pendant, person, wall, wallSolid, write } from './make';
+import { type Batch, BRASS, type Face, IRON, type V, pendant, wall, wallSolid, write } from './make';
 
 /** the floor and the ceiling, above the rails; half its width outside and inside */
 export const FY = 1.12;
@@ -404,9 +404,6 @@ export function furnishTrain(k: Batch) {
     at(k.on('mark')).quad([x0 + 2.5, FY + 0.006, 0.3], [x0 + 15.1, FY + 0.006, 0.3], [x0 + 15.1, FY + 0.006, -0.3], [x0 + 2.5, FY + 0.006, -0.3], [0, 0, 12, 1], [0.39, 0.29, 0.24]);
     // the vestibule: the car's number
     write(at(k.on('text'), x0 + 18.7, FY + 1.6, IW - 0.01).rotateY(Math.PI), 'CAR 1', 0.11, GOLD);
-    // the conductor
-    const [cx, cy, cz] = SPOTS.conductor;
-    person(k, (b) => at(b, cx, cy, cz).rotateY(Math.atan2(SPOTS.conductorFaces[0], SPOTS.conductorFaces[1])), { coat: [0.15, 0.2, 0.42], legs: [0.12, 0.14, 0.24], cap: [0.15, 0.2, 0.42], peak: true, trim: GOLD, scarf: [0.85, 0.82, 0.7] });
   }
 
   /* ---- car 2: the dining car ---- */

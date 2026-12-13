@@ -27,8 +27,9 @@ import type { Surface } from '../../engine/surface';
 import { WATER, buildShore } from './coast';
 import type { Ctx } from './afield';
 import { type Arcade, TOYS, arcadeFrame, buildArcade } from './arcade';
-import { Batch, Frame, type Mats, type V, dim, makeMats, person } from './make';
+import { Batch, Frame, type Mats, type V, dim, makeMats } from './make';
 import { fitStreet } from './village';
+import { Crew } from './crew';
 import { FlagStop } from './flag';
 import { PlatformSound } from './railSound';
 import { EAST, END, HEADLAND, MOUTH, PIER, PIER_NOSE, PIER_STOP, WEST, crossing, inFrame, lineAt } from './railway';
@@ -69,6 +70,8 @@ export class Rail {
   readonly interactables: Interactable[] = [];
   readonly town: Town;
   private station: Station;
+  private master: Crew;
+  private guard: Crew;
   readonly mats: Mats;
   private trainMats: Mats;
   private glows: GlowBatch;
@@ -152,7 +155,8 @@ export class Rail {
     town.lights.push(...st.lights);
     town.ways.push(...st.ways);
     // the station master, on the platform by the door, looking at his train
-    person(base, (b) => b.reset().translate(st.master.x, st.master.y, st.master.z).rotateY(this.F.yaw + Math.PI - 0.5), { coat: [0.16, 0.2, 0.36], legs: [0.12, 0.14, 0.22], cap: [0.16, 0.2, 0.36], peak: true, trim: [1.3, 1.0, 0.42], hair: [0.7, 0.7, 0.74], scarf: [0.2, 0.36, 0.85] });
+    this.master = new Crew(c.engine, root, [st.master.x, st.master.y, st.master.z], this.F.yaw - 0.5, true);
+    this.guard = new Crew(c.engine, this.train, SPOTS.conductor, Math.PI + Math.atan2(...SPOTS.conductorFaces), false);
     for (const m of base.finish(root, c.ground)) m.frustumCulled = false;
     c.ground.circle(st.master.x, st.master.z, 0.3, st.master.y - 0.5, st.master.y + 2);
     for (const f of town.folk) c.ground.circle(f.at.x, f.at.z, f.r * 0.7, f.at.y - 2, f.at.y + 0.8);
@@ -370,6 +374,7 @@ export class Rail {
       {
         id: 'master', label: 'Talk to the station master', center: this.pos.master, radius: 0.45, ...walk,
         onClick: () => {
+          this.master.greet();
           hello(200);
           say(MASTER[m++ % MASTER.length]);
         },
@@ -391,6 +396,7 @@ export class Rail {
       {
         id: 'conductor', label: 'Talk to the conductor', hidden: () => !this.aboard, center: this.pos.conductor, radius: 0.45, ...walk,
         onClick: () => {
+          this.guard.greet();
           hello(260);
           say(!this.parked ? GUARD[g++ % GUARD.length] : ['"Mind the doors."', '"Away on the minute. Next stop, the Relay."']);
         },
@@ -636,6 +642,8 @@ export class Rail {
     if (near && !this.inside) this.furnish();
     for (const m of this.inside ?? []) m.visible = near;
     if (!away) this.detail.update(cam);
+    this.master.update(dt, time, !away, !this.aboard);
+    this.guard.update(dt, time, near, this.aboard && cam.y - this.at.y < 3.76);
     const hk = this.train.visible ? 1 : 0;
     for (const id of this.ids.head) g.setColor(id, 0.81 * hk, 0.77 * hk, 0.69 * hk);
     g.setColor(this.ids.tail, 0.9 * hk, 0.08 * hk, 0.05 * hk);
@@ -764,6 +772,8 @@ export class Rail {
   }
 
   dispose() {
+    this.master.dispose();
+    this.guard.dispose();
     this.approach.stop();
   }
 

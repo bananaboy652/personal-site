@@ -22,6 +22,8 @@ export interface Person {
   head: number;
   /** which way the fringe is swept: -1 to his left, 1 to his right */
   sweep: number;
+  /** Keep the crown smooth under a fitted hat. */
+  tucked?: boolean;
 }
 
 // Shared rig lengths so all world seat anchors match.
@@ -298,8 +300,9 @@ function head(kit: Kit, p: Person, c: { skin: RGB; shade: RGB; hair: RGB; strand
       along(0.108, 0.1, 0.11, mul(hair, 0.86), 0, cy),
       along(0.14, 0.05, 0.056, mul(hair, 0.8), 0, cy - 0.004),
     ],
-    { ...Z_LOFT, sides: 10, uv: c.strands, start: 'flat', end: 'round', sq: 2.1, warp: (_i, _k, _a, q) => [q[0], Math.max(q[1], line(q[2], q[0])), q[2]] },
+    { ...Z_LOFT, sides: 10, uv: c.strands, start: 'flat', end: 'round', sq: 2.1, warp: (_i, _k, _a, q) => [q[0], Math.min(p.tucked ? 0.253 : Infinity, Math.max(q[1], line(q[2], q[0]))), q[2]] },
   );
+  if (p.tucked) return;
   // locks: a spike of hair from a place toward a way (`full` gives it a belly)
   const lock = (x: number, y: number, z: number, dx: number, dy: number, dz: number, len: number, wide: number, k = 1, full = true) => spike(h, [s * x, cy + y, z], [s * dx, dy, dz], len, wide, mul(hair, k), c.strands, 0.5, full);
   // the fringe: from the far side of the crown it falls forward and across the brow, and flicks out past the temple

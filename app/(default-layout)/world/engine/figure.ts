@@ -36,6 +36,7 @@ import {
   Quaternion,
   type ShaderMaterial,
   Vector3,
+  type Vector4,
 } from 'three';
 import type { Engine } from './engine';
 import { type RGB, TAU, clamp, hex, lerp, smooth } from './math';
@@ -894,6 +895,15 @@ export class Figure {
 
   get look() {
     return this.current;
+  }
+
+  /** Give one light to a figure whose surroundings are lit by lamps
+   * baked into the scenery. Keep the other three with the world and
+   * never move a light for anyone sharing the same scene. */
+  underLamp(pos: Vector4, color: Vector3) {
+    const u = this.mat.uniforms;
+    u.uPointPos = { value: [...this.engine.shared.uPointPos.value.slice(0, 3), pos] };
+    u.uPointCol = { value: [...this.engine.shared.uPointCol.value.slice(0, 3), color] };
   }
 
   /** Change the model for another look of the same character, keeping what it is doing. */
