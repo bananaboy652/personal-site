@@ -415,3 +415,22 @@ test('A catch keeps the swing across the line and the dash ready in either direc
     assert.equal(p.motion.ready, 1);
   }
 });
+
+test('The approach piers clear the carriageway on both lower turns of the spiral', async () => {
+  const { loopPath, loopWorks, Hull, across, ROAD_W } = await world('levels/switchback/road');
+  const { Solid } = await world('engine/solid');
+  const { Builder } = await world('engine/builder');
+  const ground = new Solid();
+  const hull = new Hull();
+  const concrete = new Builder();
+  const loop = loopPath(-0.2, -19.26);
+  loopWorks(concrete, new Builder(), hull, loop, () => -31);
+  hull.commit(ground, concrete, concrete.build());
+  loop.pts.forEach(({ x, y, z }, i) => {
+    const [a, b] = across(loop.pts, i);
+    for (const side of [-1, 0, 1]) {
+      const w = side * (ROAD_W / 2 - 0.93);
+      assert.ok(!ground.push({ x: x + a * w, z: z + b * w }, y, 0.8, [0.32, 1.2, 1.9]), 'turn at ' + i);
+    }
+  });
+});

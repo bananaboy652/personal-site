@@ -187,7 +187,14 @@ export class Afield {
       const [ax, az] = across(road, n.i);
       const side = i % 2 ? 1 : -1;
       const p = road[n.i];
-      const [px, pz] = [lerp(p.x, road[n.i + 1].x, n.k) + ax * 4.5 * side, lerp(p.z, road[n.i + 1].z, n.k) + az * 4.5 * side];
+      // On the inside of a hairpin the next length of road can
+      // be closer than the one the lamp is lighting.
+      let px = lerp(p.x, road[n.i + 1].x, n.k) + ax * 4.5 * side;
+      let pz = lerp(p.z, road[n.i + 1].z, n.k) + az * 4.5 * side;
+      if (nearest(road, px, pz).d < 4.1) {
+        px -= ax * 9 * side;
+        pz -= az * 9 * side;
+      }
       const reach = Math.hypot(x - px, z - pz);
       const steel: RGB = [0.36, 0.38, 0.46];
       hull.add(conc, () => conc.reset().translate(px, n.y - 2.4, pz).box(0.2, top - n.y + 2.6, 0.2, steel), false);

@@ -174,14 +174,14 @@ export function buildTruck(shared: Uniforms, tex: { panel: Texture; white: Textu
   b.reset().translate(0, 0.67, -0.93).box(1.3, 0.09, 0.14, tarp, [0.7, 0.76, 0.9]);
   b.reset().translate(-0.01, 0.67, -0.27).box(1.3, 0.06, 1.12, [0.42, 0.12, 0.1], [0.74, 0.23, 0.17], 2);
   b.reset().translate(-0.01, 0.67, -0.79).box(1.31, 0.068, 0.11, [0.72, 0.68, 0.58], [0.95, 0.9, 0.78]);
-  b.reset().translate(0.385, 0.73, 0.2).rotateY(0.436).rotateX(0.1).box(0.6, 0.46, 0.13, [0.5, 0.33, 0.2], [0.8, 0.56, 0.3], 2);
-  b.reset().translate(-0.4, 0.84, -0.34).blob(0.25, { seed: 31, jitter: 0.12, detail: 0, squash: [1.0, 0.5, 1.5], color: [0.16, 0.2, 0.36], colorTop: [0.34, 0.42, 0.66], uvScale: 2 });
+  b.reset().translate(0.305, 0.73, 0.113).rotateY(0.55).rotateX(0.1).box(0.6, 0.46, 0.13, [0.5, 0.33, 0.2], [0.8, 0.56, 0.3], 2);
+  b.reset().translate(-0.467, 0.84, -0.311).blob(0.25, { seed: 31, jitter: 0.12, detail: 0, squash: [1.0, 0.5, 1.5], color: [0.16, 0.2, 0.36], colorTop: [0.34, 0.42, 0.66], uvScale: 2 });
   b.reset().translate(-0.55, 0.73, 0.16).prism(0.045, 0.04, 0.24, 6, { color: [0.18, 0.4, 0.36], colorTop: [0.3, 0.58, 0.52], capTop: true });
   b.reset().translate(-0.55, 0.97, 0.16).prism(0.03, 0.03, 0.05, 6, { color: [0.85, 0.85, 0.8], capTop: true });
   b.reset().translate(-0.36, 0.73, 0.2).prism(0.034, 0.034, 0.12, 6, { color: EMBER, colorTop: [1.2, 0.62, 0.32], capTop: true });
   // Ice chest with a folding handle. A second-hand foam mat is strapped
   // down against the tailgate, the spiral of its cut end facing the road.
-  const gear = () => b.reset().translate(-0.28, 0.68, -1.29).rotateY(-0.18);
+  const gear = () => b.reset().translate(-0.28, 0.68, -1.374).rotateY(-0.18);
   const rim: RGB = [0.93, 0.94, 0.86];
   const strap: RGB = [0.16, 0.16, 0.18];
   gear().box(0.54, 0.33, 0.39, [0.22, 0.42, 0.52], [0.38, 0.61, 0.69]);

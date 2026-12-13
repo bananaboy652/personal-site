@@ -121,8 +121,6 @@ export class Drive {
     // Off the road a small truck can get itself somewhere it cannot climb out of. Asked to go and
     // going nowhere for a while, the driver is told the way out: the horn brings the plough, which
     // tows it back to the last stretch of road it was on.
-    // (It is parked nose-in at the end of the lay-by, so the first thing anybody does is drive it
-    // into the rail: the first thing they are told is to try the other way.)
     const going = Math.hypot(v.vx, v.vz);
     if (driving && going < 0.7 && !v.airborne) {
       if (v.throttle > 0.3) this.stuck += dt;

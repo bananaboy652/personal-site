@@ -160,7 +160,7 @@ export function loopPath(startY: number, endY: number): Loop {
 const BENCH: [number, number][] = [[47, 26], [46.8, 36], [45.6, 48], [44.6, 62], [44.5, 80], [44.5, 100], [45, 122], [45.5, 145], ROAD_HEAD[0]];
 
 /** How far a spot is from the line of that road, metres. */
-function benchNear(x: number, z: number) {
+export function benchNear(x: number, z: number) {
   const t = tOf(x, z);
   const n = nOf(x, z);
   let best = Infinity;
@@ -529,21 +529,27 @@ export function loopWorks(conc: Builder, snow: Builder, hull: Hull, loop: Loop, 
     if (top - g < 1) return;
     hull.add(conc, () => conc.reset().translate(x, g, z).box(0.8, top - g, 0.8, cA, cB, 0.25), false);
   };
-  const o = h + 0.75;
+  const o = h + 0.96;
   // Where a pier stands, out from the middle of the deck on side `s`. One that would come down in
   // the road along the bench (which leaves the foot of the loop and passes under its other turns)
   // is stood beyond the road's far edge instead, and the beam is carried out over the road to it.
+  // The straight approach crosses both turns. Leave the entire
+  // carriageway below it clear, including the inside parapet.
+  const clear = (x: number, z: number) => {
+    const radius = Math.hypot(tOf(x, z) - LOOP_C[0], nOf(x, z) - LOOP_C[1]);
+    return Math.abs(radius - LOOP_R) > h + 0.91 && benchNear(x, z) > h + 1.1;
+  };
   const stand = (i: number, s: number) => {
     const p = pts[i];
     const [ax, az] = across(pts, i);
     let d = o;
-    while (d < o + 14 && benchNear(p.x + ax * d * s, p.z + az * d * s) < h + 1.1) d += 0.5;
+    while (d < o + 14 && !clear(p.x + ax * d * s, p.z + az * d * s)) d += 0.5;
     return d;
   };
   const beam = (i: number) => {
     const p = pts[i];
     const [ax, az] = across(pts, i);
-    conc.reset().translate(p.x, p.y - T - 0.6, p.z).rotateY(Math.atan2(ax, az)).box(0.8, 0.6, ROAD_W + 2.2, cA, cB, 0.25);
+    conc.reset().translate(p.x, p.y - T - 0.6, p.z).rotateY(Math.atan2(ax, az)).box(0.8, 0.6, ROAD_W + 2.78, cA, cB, 0.25);
     for (const s of [-1, 1]) {
       const d = stand(i, s);
       if (d > o) conc.reset().translate(p.x + (ax * s * (o + d)) / 2, p.y - T - 0.6, p.z + (az * s * (o + d)) / 2).rotateY(Math.atan2(ax, az)).box(0.8, 0.6, d - o + 0.8, cA, cB, 0.25);
@@ -581,8 +587,10 @@ export function loopWorks(conc: Builder, snow: Builder, hull: Hull, loop: Loop, 
     const p = pts[i];
     const [ax, az] = across(pts, i);
     beam(i);
-    pier(p.x + ax * o, p.z + az * o, p.y - T);
-    pier(p.x - ax * o, p.z - az * o, p.y - T);
+    for (const s of [-1, 1]) {
+      const d = stand(i, s);
+      pier(p.x + ax * d * s, p.z + az * d * s, p.y - T);
+    }
     lamps.push({ x: p.x + ax * (h - 0.05), y: p.y + K + 0.1, z: p.z + az * (h - 0.05) });
   }
   return { lamps };

@@ -55,7 +55,7 @@ import { Passenger } from './passenger';
 import { buildShrine, shrineCedars } from './gate';
 import { EMBER, type Fox, TRUCK, type Truck, buildFox, buildPole, buildShelter, buildTruck, buildVending } from './props';
 import { stairGap } from './springWalk';
-import { Ground, Hull, type P3, inGap } from './road';
+import { Ground, Hull, type P3, benchNear, inGap } from './road';
 import { Emitters, lampBuzz, machineHum, sockFlap, wireSong } from './sound';
 import { TRACE, onTrace } from './traverse';
 import { nOf, tOf, FLOOR, HEAD_SHORTER, type RoadPoint, TRACK_N, at, backwoods, buildTerrain, descent, heightAt, plantPines, springGlade, polar, railLine, riverN } from './terrain';
@@ -157,14 +157,14 @@ const TOWER_AZ = 22;
 const TOWER_AT = polar(TOWER_AZ, 5990);
 /** the truck's parking place, and the way its nose points */
 const PARK = polar(37, 18.3);
-const PARK_HEADING = -60;
-/** where it turns in off the road, heading straight out */
-const ENTER: [number, number] = [15.5, -1.0];
+const PARK_HEADING = 157;
+/** The driver backs in from the mouth of the loop. */
+const ENTER: [number, number] = [18.64, 0.28];
 const POLE = polar(39, 20.8);
-const MACHINE = polar(44.9, 16.2);
+const MACHINE = polar(44.9, 15.44);
 /** (Back toward the rim of the lay-by: where it first stood, three paces nearer the bend, the truck drove
  *  straight through it on its way in.) */
-const SHELTER = polar(57, 20.3);
+const SHELTER = polar(55.45, 20.67);
 /** the bearing of the board of arrows on the rim: the shelter's roof begins at about 52.4 and the machine ends at about 46.6 */
 const CHEVRON_AZ = 49.5;
 const CRATE = polar(37.5, 4.7);
@@ -177,7 +177,7 @@ const COOL: RGB = [0.36, 0.53, 0.64];
  *  page looks from, and enough that somebody who walks up under it finds themselves in it. */
 const MIRROR_TILT = 0.24;
 /** where Will sits in the bed of the truck, and which way he faces, in the truck's own space as it is driven (see `cast`) */
-const WILL: [number, number, number] = [-0.26, 0.02, 152];
+const WILL: [number, number, number] = [-0.1, 0.305, 134];
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -863,8 +863,8 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
 
   /** Where the truck is along its way in: a curve from the road to its place. */
   private truckAt(kk: number, out: Vector3, fwd: Vector3) {
-    const h0 = rad(-3);
-    const h1 = rad(PARK_HEADING);
+    const h0 = rad(-25);
+    const h1 = rad(PARK_HEADING - 180);
     const [ax, az] = ENTER;
     const [bx, bz] = PARK;
     const c1x = ax + Math.sin(h0) * 5.5;
@@ -877,7 +877,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     const dx = 3 * u * u * (c1x - ax) + 6 * u * kk * (c2x - c1x) + 3 * kk * kk * (bx - c2x);
     const dz = 3 * u * u * (c1z - az) + 6 * u * kk * (c2z - c1z) + 3 * kk * kk * (bz - c2z);
     out.set(x, heightAt(x, z), z);
-    fwd.set(dx, 0, dz).normalize();
+    fwd.set(-dx, 0, -dz).normalize();
   }
 
   private placeTruck() {
@@ -893,7 +893,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       this.truckAt(this.truckK, this.truckPos, this.truckFwd);
       // (as it pulls in, its wheels go round)
       const rolled = this.truckPos.distanceTo(g.position);
-      if (rolled > 1e-4 && rolled < 2) for (const w of this.truck.wheels) w.rotation.x += rolled / 0.27;
+      if (rolled > 1e-4 && rolled < 2) for (const w of this.truck.wheels) w.rotation.x -= rolled / 0.27;
       g.position.copy(this.truckPos);
       g.rotation.set(0, Math.atan2(this.truckFwd.x, this.truckFwd.z) + Math.PI, 0);
       g.updateMatrixWorld(true);
@@ -942,7 +942,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     const trees = [
       ...backwoods(snowline), ...pines,
       ...shrineCedars(this.drawn), ...springGlade(this.drawn).pines,
-    ].filter(({ x, z }) => !PASS_LINE.clear(x, z) && !onTrace(tOf(x, z), nOf(x, z), 3.28));
+    ].filter(({ x, z }) => benchNear(x, z) > 4.38 && !PASS_LINE.clear(x, z) && !onTrace(tOf(x, z), nOf(x, z), 3.28));
     for (const t of trees) shade.tree(t.x, t.z, t.h * t.w);
     const [x, , z] = PASS_LINE.point(2.63, 0, 284);
     shade.press(x, z, 6.4, 9, 0.74, PASS_LINE.yaw);
