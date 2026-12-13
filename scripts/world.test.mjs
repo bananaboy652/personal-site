@@ -813,6 +813,33 @@ test('a held button cannot accumulate a queue of flashes', () => {
   assert.equal(watch.signal(), false);
 });
 
+test('The little truck can crawl over a kerb and still roll off a high bank at speed', async () => {
+  const { Group } = await import('three');
+  const { Vehicle } = await world('engine/vehicle');
+  const { createShared } = await world('engine/shaders');
+  const engine = { shared: createShared(), camera: new Group(), audio: { graph: () => null }, explore: {}, controls: {} };
+  for (const hz of [15, 30, 60, 120, 144]) {
+    for (const bank of [false, true]) {
+      const v = new Vehicle(engine, {
+        object: new Group(), kind: 'car', make: 'kei', half: [0.74, 1.72], axles: [1.12, 1.08],
+        track: 0.63, wheel: 0.27, chase: [6.2, 2.7],
+      });
+      const floor = (x, z) => z > 0 ? 0 : bank ? (x > 0 ? Math.min(-z * 0.74, 1.3) : 0) : 0.19;
+      const ground = { floor, surface: floor, push: () => false };
+      const speed = bank ? 16 : 2;
+      v.occupied = true;
+      v.place(0, 0, 2.15, 0);
+      v.vz = -speed;
+      for (let i = 0; i < 2 * hz && !v.over; i++) {
+        v.update(1 / hz, 0, Math.max(-1, Math.min(1, (speed - v.speed) * 0.9 + 0.1)), false, ground, null, () => 'snow');
+        if (!bank) assert.ok(v.y < 0.34 && Math.abs(v.pitch) < 0.33, 'kerb at ' + hz + ' Hz');
+      }
+      assert.equal(v.over, bank);
+      if (!bank) assert.ok(v.z < -1, 'rear wheels clear');
+    }
+  }
+});
+
 test('The pickup climbs the logging incline from a standstill and comes down with the road in view', async () => {
   const { Group, Mesh, Texture } = await import('three');
   const { Solid } = await world('engine/solid');

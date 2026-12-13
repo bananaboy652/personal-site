@@ -693,6 +693,7 @@ export class Vehicle {
         wh.e = wh.travel = -c.droop;
         continue;
       }
+      const step = floor - this.under[i];
       this.under[i] = floor;
       const e = floor - corner;                        // how far the spring is pushed past where it rests
       wh.travel = clamp(e, -c.droop, c.bump);
@@ -711,6 +712,15 @@ export class Vehicle {
           this.landed = Math.max(this.landed, rate * 0.6);
           this.thud = 0.3;
         }
+      }
+      // A point sample at the axle can see a whole kerb in one
+      // tick. A tyre rolls up it. The damper and bump stop cannot
+      // kick the body faster than the wheel came into the step.
+      if (wh.grounded && step > 0.004 && rate > 0) {
+        const closing = Math.max(0, -this.vy - lf * this.pitchV - ls * this.rollV);
+        const rolling = Math.hypot(this.vx, this.vz);
+        const impulse = closing + Math.min(step / h, rolling * 0.28);
+        push = Math.min(push, share * (FALL + G.om2 * Math.min(c.bump, e) + impulse / h));
       }
       wh.grounded = true;
       wh.e = e;
