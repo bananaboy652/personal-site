@@ -72,7 +72,7 @@ export function makeMats(shared: Uniforms, tex: Textures, local: LocalTextures):
     under: laid(lit(tex.wood, { twoSided: true }), 6, 1),
     conc: lit(local.concrete, { texFade: [140, 420] }),
     snow: lit(local.snow, { texFade: [60, 240] }),
-    road: laid(lit(local.snow, { texFade: [80, 300] }), -6),
+    road: laid(lit(local.snow, { roadShade: true, texFade: [80, 300] }), -6),
     panel: lit(local.panel),
     mark: laid(lit(local.panel), -10),
     lacquer: lit(local.lacquer),

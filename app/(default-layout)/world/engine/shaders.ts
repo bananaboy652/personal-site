@@ -9,7 +9,8 @@ import {
   DoubleSide,
   FrontSide,
   type IUniform,
-  type Matrix4,
+  Matrix4,
+  type Object3D,
   NormalBlending,
   ShaderMaterial,
   type Texture,
@@ -28,6 +29,7 @@ const v3 = (c: RGB = [0, 0, 0]) => new Vector3(c[0], c[1], c[2]);
 export function createShared(): Uniforms {
   return {
     uTime: { value: 0 },
+    uAxles: { value: new Matrix4().makeTranslation(0, 300, 0) },
     uSnap: { value: new Vector2(160, 120) },
     uAffine: { value: 1 },
     // how the texture swim is kept in hand: [metres from the eye within which it is at its least,
@@ -58,6 +60,21 @@ export function createShared(): Uniforms {
     uGlowDir: { value: new Vector3(0, 0, -1) },
     uGlowWidth: { value: 3 },
   };
+}
+
+/** The one truck on the road. Its local frame, in half widths and
+ * lengths along the road and actual metres from the plane of the tyres.
+ * Use the springs' tilt so the shadow stays close on a bank or ramp.
+ * There is no extra draw or depth offset, even on the spiral. */
+export function underCar(shared: Uniforms, body: Object3D, w: number, l: number) {
+  body.updateMatrix();
+  const m: Matrix4 = shared.uAxles.value;
+  m.copy(body.matrix).invert();
+  const a = m.elements;
+  for (let i = 0; i < 16; i += 4) {
+    a[i] /= w;
+    a[i + 2] /= l;
+  }
 }
 
 export const COMMON = /* glsl */ `
@@ -150,6 +167,10 @@ uniform vec2 uTexFade;
 uniform vec3 uWind;
 uniform float uFogK;
 uniform float uBaked;
+#ifdef ROAD_SHADE
+  uniform mat4 uAxles;
+  varying vec3 vCar;
+#endif
 #ifdef SHADE
   uniform vec4 uShadeUV;
   varying vec2 vShade;
@@ -180,6 +201,9 @@ void main() {
     mat4 m = modelMatrix;
   #endif
   vec4 wp = m * vec4(position, 1.0);
+  #ifdef ROAD_SHADE
+    vCar = (uAxles * wp).xyz;
+  #endif
   #ifdef SHADE
     vShade = wp.xz * uShadeUV.xy + uShadeUV.zw;
   #endif
@@ -248,6 +272,9 @@ uniform vec4 uCalm;
 uniform float uAlpha;
 uniform vec3 uEmissive;
 uniform vec3 uTexAvg;
+#ifdef ROAD_SHADE
+  varying vec3 vCar;
+#endif
 #ifdef SHADE
   uniform sampler2D uShade;
   varying vec2 vShade;
@@ -290,6 +317,16 @@ void main() {
   #ifdef SHADE
     col *= 1.0 - texture2D(uShade, vShade).r * vec3(1.0, 0.94, 0.835);
   #endif
+  #ifdef ROAD_SHADE
+    // A soft footprint below the sill. Narrow, darker contacts
+    // below the four wheels, gone as soon as they lift off.
+    vec3 q = abs(vCar);
+    vec2 edge = max(q.xz - vec2(0.63, 0.72), 0.0) * vec2(1.0, 1.9);
+    float contact = 1.0 - smoothstep(0.0, 1.21, dot(edge, edge) + q.y * q.y);
+    vec2 hub = (q.xz - vec2(0.85, 0.64)) * vec2(2.0, 3.8);
+    float tyre = 1.0 - smoothstep(0.0, 1.0, dot(hub, hub) + q.y * q.y * 10.0);
+    col *= 1.0 - vec3(0.82, 0.79, 0.73) * min(1.0, 0.81 * contact + 0.42 * tyre);
+  #endif
   #ifdef EMISSIVE_MASK
     col = mix(uEmissive, col, t.a);
   #endif
@@ -327,6 +364,8 @@ function averageOf(map: Texture): RGB {
 
 export interface PsxOptions {
   shade?: Shade;
+  /** A surface that can receive the shadow under a truck. */
+  roadShade?: boolean;
   map: Texture;
   lit?: boolean;
   cut?: boolean;
@@ -366,6 +405,7 @@ export function psxMaterial(shared: Uniforms, o: PsxOptions): ShaderMaterial {
   if (o.lit !== false) defines.LIT = '';
   if (o.cut) defines.CUTOUT = '';
   if (o.shade) defines.SHADE = '';
+  if (o.roadShade) defines.ROAD_SHADE = '';
   if (o.twoSided) defines.TWO_SIDED = '';
   if (o.wind) defines.WIND = '';
   if (o.windUv) defines.WIND_UV = '';

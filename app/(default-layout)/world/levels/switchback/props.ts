@@ -6,7 +6,7 @@ import { Group, Mesh, type ShaderMaterial, type Texture, Vector3 } from 'three';
 import { Builder, type V3 } from '../../engine/builder';
 import type { Uniforms } from '../../engine/shaders';
 import { psxMaterial } from '../../engine/shaders';
-import type { RGB } from '../../engine/math';
+import { type RGB, hash2 } from '../../engine/math';
 import { makeTexture } from '../../engine/textures';
 
 export const EMBER: RGB = [0.91, 0.475, 0.247];
@@ -17,10 +17,26 @@ const lens = (shared: Uniforms, map: Texture, tint: RGB) => psxMaterial(shared, 
 /** A cab window with the lamp on inside: the back of the seat against the light, and nobody in it
  *  (the driver is out at the machine; it is drawn like this only while the cab is empty). */
 function cabWindow() {
-  return makeTexture(16, 8, (x, y) => {
-    const fy = 7 - y;
-    const seat = (x >= 9 && x <= 11 && fy >= 2) || (fy >= 6 && x >= 2 && x <= 11);
-    return seat ? [0.06, 0.05, 0.05, 1] : [1, 0.72, 0.42, 1];
+  return makeTexture(64, 32, (x, y) => {
+    // Back of the headrest against the dome lamp. The far window
+    // takes the blue of the snow, clearest at the two lower corners.
+    const dust = hash2(x, y, 611);
+    const d = Math.min(x, 63 - x, y * 2, 31 - y);
+    const frost = 0.14 * Math.max(0, 1 - (d - dust * 6) / 4);
+    const glare = 1 - Math.min(1, Math.hypot((x - 32) / 41, (y - 33) / 39));
+    const hot = [0.95 + 0.55 * glare, 0.46 + 0.49 * glare, 0.25 + 0.39 * glare];
+    const shadow = [0.085, 0.086, 0.118];
+    const reflection = x + y * 0.58;
+    const chair = Math.abs(x - 10 + 0.21 * (y - 15));
+    const rest = y >= 17 && y < 23 && chair < 4.9;
+    const seat = rest || (y >= 15 && y < 18 && chair < 2) || (y < 16 && chair < 4.5 + (16 - y) * 0.31);
+    const wheel = Math.abs(Math.hypot((x - 48) * 0.69, (y - 4) * 1.44) - 7.4) < 1.07;
+    const near = seat || wheel || (y < 4 && x > 6) || (y < 8 && x > 53) || (x > 53 && y >= 27);
+    const base = near ? shadow : hot;
+    const gleam = (reflection > 15 && reflection < 18 || reflection > 19 && reflection < 20) ? 0.102 : 0;
+    if (d < 2 || y < 2 || (x === 51 && y > 2)) return [0.12, 0.13, 0.16, 1];
+    const cool = frost + (1 - glare) * 0.063 + gleam;
+    return [base[0] + 0.36 * cool, base[1] + cool, base[2] + 1.4 * cool, 1];
   }, false);
 }
 
@@ -103,6 +119,63 @@ export const TRUCK = {
   sideTop: 0.96,
 };
 
+/** The steelwork is pressed thin, with the paint rubbed off the tops
+ * of the drop sides. The rear wheels have full guards and rubber flaps,
+ * the front arches disappear under the doors. */
+function trim(b: Builder) {
+  const rubber: RGB = [0.086, 0.09, 0.12];
+  const iron: RGB = [0.24, 0.26, 0.29];
+  const worn: RGB = [0.47, 0.51, 0.56];
+  const edge: RGB = [0.95, 0.985, 1.05];
+  const spot = (x: number, y: number, z: number) => b.reset().translate(x, y, z);
+  spot(0, 0.62, 1.658).box(1.379, 0.282, 0.032, iron, rubber);
+  for (const h of [0.672, 0.764, 0.851]) spot(0, h, 1.677).box(0.633, 0.027, 0.032, iron, worn);
+  spot(0, 0.734, 1.705).box(0.086, 0.081, 0.018, edge);
+  spot(0, 0.975, 1.636).box(1.25, 0.018, 0.018, worn);
+  spot(0, 0.479, 1.68).box(0.346, 0.136, 0.022, [0.94, 0.74, 0.24]);
+  spot(0, 0.918, -1.707).box(1.438, 0.032, 0.032, worn, edge);
+  spot(0, 0.869, -1.728).box(0.244, 0.06, 0.038, iron);
+  spot(0, 0.48, -1.742).box(0.202, 0.017, 0.01, rubber);
+  for (const s of [-1, 1]) {
+    spot(s * 0.49, 0.62, -1.72).box(0.178, 0.07, 0.033, worn);
+    spot(s * 0.32, 1.186, 1.624).rotateZ(0.055).box(0.55, 0.017, 0.022, rubber);
+    strut(b, [s * 0.32 + 0.12, 1.131, 1.644], [s * 0.32, 1.196, 1.632], 0.02, iron);
+    strut(b, [s * 0.71, 1.123, 1.44], [s * 0.865, 1.26, 1.438], 0.024, iron);
+    spot(s * 0.875, 1.23, 1.439).rotateY(0.27 * s).box(0.122, 0.193, 0.072, rubber, iron);
+    spot(s * 0.863, 1.255, 1.402).rotateY(0.27 * s).box(0.099, 0.151, 0.02, worn, edge);
+
+    // Recessed handle, crease, rubber at the glass and seams in the door.
+    for (const z of [0.456, 1.509]) spot(s * 0.739, 0.465, z).box(0.019, 0.717, 0.015, iron);
+    spot(s * 0.739, 0.971, 0.667).box(0.016, 0.069, 0.172, iron);
+    spot(s * 0.763, 1.011, 0.667).box(0.032, 0.032, 0.192, rubber, iron);
+    spot(s * 0.74, 1.173, 0.968).box(0.04, 0.038, 1.11, rubber);
+    spot(s * 0.743, 0.464, 0.568).box(0.02, 0.048, 0.355, worn);
+    spot(s * 0.743, 0.714, 1.009).box(0.02, 0.014, 1.09, worn);
+    spot(s * 0.749, 0.566, -0.672).box(0.074, 0.058, 2.05, iron, edge);
+    spot(s * 0.743, 0.93, -0.672).box(0.06, 0.034, 2.05, worn, edge);
+    for (const z of [-1.571, -0.656, 0.214]) {
+      spot(s * 0.752, 0.626, z).box(0.059, 0.088, 0.099, worn, edge);
+      if (z !== -0.656) spot(s * 0.765, 0.833, z).box(0.049, 0.128, 0.033, iron);
+    }
+
+    for (const center of [-1.08, 1.12]) {
+      const arc = (x: number, r: number, i: number): V3 => [
+        s * x, 0.28 + r * Math.sin(i * Math.PI / 8), center + r * Math.cos(i * Math.PI / 8),
+      ];
+      b.reset();
+      for (let i = 0; i < 8; i++) {
+        const j = s > 0 ? i : i + 1;
+        const k = j + s;
+        b.quad(arc(0.783, 0.253, j), arc(0.783, 0.253, k), arc(0.783, 0.324, k), arc(0.783, 0.324, j), [0, 0, 0.2, 0.2], rubber);
+        b.quad(arc(0.798, 0.318, j), arc(0.798, 0.318, k), arc(0.798, 0.366, k), arc(0.798, 0.366, j), [0, 0, 0.2, 0.2], worn, worn, edge, edge);
+        b.quad(arc(0.798, 0.366, j), arc(0.798, 0.366, k), arc(0.54, 0.366, k), arc(0.54, 0.366, j), [0, 0, 0.3, 0.6], edge, edge, worn, worn);
+      }
+      spot(s * 0.656, 0.108, center - 0.33).rotateX(0.1).box(0.267, 0.265, 0.024, rubber);
+      spot(s * 0.656, 0.145, center - 0.335).box(0.24, 0.036, 0.024, [0.46, 0.155, 0.092]);
+    }
+  }
+}
+
 /** A kei truck: a boxy cab over the front wheels and a flat bed with drop
  *  sides, a cooler and a rolled mat by the tailgate and, in the front
  *  of the bed, somebody's bedding. Seen from the side it is about three and a
@@ -112,24 +185,37 @@ export function buildTruck(shared: Uniforms, tex: { panel: Texture; white: Textu
   const white: RGB = [0.86, 0.88, 0.93];
   const whiteTop: RGB = [1.02, 1.04, 1.08];
   const dark: RGB = [0.15, 0.16, 0.19];
-  const glass: RGB = [0.12, 0.15, 0.22];
+  const glass: RGB = [0.1, 0.14, 0.22];
+  const sky: RGB = [0.48, 0.54, 0.71];
   // the wheels (the truck's nose is its +z, so its left-hand wheels are the ones at +x)
   const paint = psxMaterial(shared, { map: tex.panel, vertexColors: true });
   const wheels: Mesh[] = [];
   for (const [x, z] of [[0.63, 1.12], [-0.63, 1.12], [0.63, -1.08], [-0.63, -1.08]]) {
     const wb = new Builder();
     wb.reset().rotateZ(Math.PI / 2).translate(0, -0.1, 0);
-    wb.prism(0.27, 0.27, 0.2, 8, { color: [0.09, 0.09, 0.11], capTop: true, capBottom: true });
-    wb.reset().translate(Math.sign(x) * 0.101, 0, 0).rotateZ(Math.PI / 2).translate(0, -0.01, 0);
-    wb.prism(0.12, 0.12, 0.02, 6, { color: [0.6, 0.62, 0.68], capTop: true, capBottom: true });
-    // (two dark slots in the hub, so that it can be seen to turn)
-    for (const a of [0.5, 0.5 + Math.PI]) wb.reset().translate(Math.sign(x) * 0.113, Math.sin(a) * 0.065 - 0.02, Math.cos(a) * 0.065).box(0.008, 0.04, 0.04, [0.17, 0.18, 0.21]);
+    const rubber: RGB = [0.085, 0.085, 0.104];
+    const steel: RGB = [0.57, 0.57, 0.61];
+    wb.prism(0.27, 0.27, 0.2, 12, { color: rubber, capTop: true, capBottom: true });
+    const face = Math.sign(x);
+    const hub = (x0: number, y = 0, z = 0) => wb.reset().translate(face * x0, y, z).rotateZ(-face * Math.PI / 2);
+    hub(0.099).prism(0.236, 0.206, 0.017, 12, { color: rubber, colorTop: dark, capTop: true });
+    hub(0.116).prism(0.147, 0.131, 0.014, 10, { color: steel, colorTop: white, capTop: true });
+    hub(0.132).prism(0.086, 0.067, 0.014, 8, { color: dark, colorTop: steel, capTop: true });
+    hub(0.146).prism(0.036, 0.036, 0.018, 6, { color: dark, capTop: true });
+    for (let i = 0; i < 5; i++) {
+      const a = (i + 0.1) * (2 * Math.PI / 5);
+      hub(0.131, Math.sin(a) * 0.104, Math.cos(a) * 0.104).rotateY(face * a).box(0.046, 0.008, 0.032, dark);
+    }
     const wheel = new Mesh(wb.build(), paint);
     wheel.position.set(x, 0.27, z);
     wheels.push(wheel);
   }
   // what is underneath
   b.reset().translate(0, 0.3, -0.02).box(1.3, 0.2, 3.26, dark);
+  // Leaf springs, tank, exhaust and the spare tucked up under the deck.
+  b.reset().translate(-0.44, 0.24, -0.26).box(0.49, 0.28, 0.59, dark, [0.33, 0.35, 0.42]);
+  b.reset().translate(0.26, 0.215, -0.33).prism(0.264, 0.264, 0.18, 10, { color: [0.085, 0.085, 0.1], capBottom: true });
+  b.reset().translate(0.41, 0.278, -1.72).rotateX(Math.PI / 2).prism(0.037, 0.045, 0.69, 7, { color: [0.41, 0.43, 0.47] });
   // the bed: a deck with three drop sides and a headboard
   b.reset().translate(0, 0.58, -0.67).box(1.46, 0.09, 2.04, [0.42, 0.44, 0.5]);
   b.reset().translate(-0.71, 0.66, -0.67).box(0.045, 0.3, 2.04, white, whiteTop);
@@ -152,17 +238,21 @@ export function buildTruck(shared: Uniforms, tex: { panel: Texture; white: Textu
   // (where the leaning walls are at a given height: half the cab's width, and its back wall)
   const xAt = (y: number) => x0 + ((x1 - x0) * (y - y0)) / (y1 - y0);
   const zAt = (y: number) => zr0 + ((zr1 - zr0) * (y - y0)) / (y1 - y0);
-  b.quad([-x0, y0, zf0], [x0, y0, zf0], [x1, y1, zf1], [-x1, y1, zf1], [0, 0, 1, 1], glass);            // windscreen
+  b.quad([-x0, y0, zf0], [x0, y0, zf0], [x1, y1, zf1], [-x1, y1, zf1], [0, 0, 1, 1], glass, glass, sky, sky);
+  for (const s of [-1, 1]) strut(b, [s * 0.695, 1.14, 1.63], [s * 0.632, 1.775, 1.338], 0.066, white, whiteTop);
+  strut(b, [0, 1.665, 1.415], [0, 1.78, 1.362], 0.019, dark);
+  b.reset().translate(0, 1.627, 1.424).rotateX(-0.432).box(0.215, 0.069, 0.027, dark);
   frame(b, [x0, y0, zr0], [-x0, y0, zr0], [-x1, y1, zr1], [x1, y1, zr1], [0.47, wy0 + 0.02, zAt(wy0 + 0.02)], [-0.47, wy0 + 0.02, zAt(wy0 + 0.02)], [-0.435, wy1 - 0.02, zAt(wy1 - 0.02)], [0.435, wy1 - 0.02, zAt(wy1 - 0.02)], white);   // back of the cab
   frame(b, [x0, y0, zf0], [x0, y0, zr0], [x1, y1, zr1], [x1, y1, zf1], [xAt(wy0), wy0, 1.47], [xAt(wy0), wy0, 0.53], [xAt(wy1), wy1, 0.55], [xAt(wy1), wy1, 1.25], white);
   frame(b, [-x0, y0, zr0], [-x0, y0, zf0], [-x1, y1, zf1], [-x1, y1, zr1], [-xAt(wy0), wy0, 0.53], [-xAt(wy0), wy0, 1.47], [-xAt(wy1), wy1, 1.25], [-xAt(wy1), wy1, 0.55], white);
   b.reset().translate(0, y1, 0.88).box(1.36, 0.05, 0.98, white, whiteTop);
-  b.reset().translate(0, y1 + 0.05, 0.88).box(1.26, 0.07, 0.88, SNOW);                                   // snow on the roof
+  b.reset().translate(0, y1 + 0.05, 0.88).box(1.29, 0.042, 0.9, SNOW);                                   // snow on the roof
   // bumpers, mirrors, number plate
   b.reset().translate(0, 0.36, 1.64).box(1.48, 0.14, 0.07, dark);
   b.reset().translate(0, 0.4, -1.7).box(1.46, 0.2, 0.05, dark);
-  b.reset().translate(0, 0.44, -1.73).box(0.34, 0.12, 0.012, [0.95, 0.94, 0.85]);
-  for (const s of [-1, 1]) b.reset().translate(s * 0.82, 1.22, 1.5).box(0.05, 0.2, 0.12, dark);
+  b.reset().translate(0, 0.395, -1.73).box(0.34, 0.152, 0.012, [0.95, 0.76, 0.25]);
+  trim(b);
+
   // The bed. The tarpaulin is folded back to the tailgate under the camping gear, and the
   // front half has been made comfortable for somebody waiting out the snow: a quilt on the deck, a
   // big cushion in the corner made by the back of the cab and the left-hand side, a heap of bedding,
@@ -261,7 +351,7 @@ export function buildTruck(shared: Uniforms, tex: { panel: Texture; white: Textu
   const win = cabWindow();
   w.quad([-0.75, 1.2, 0.5], [-0.75, 1.2, 1.5], [-0.693, 1.72, 1.27], [-0.693, 1.72, 0.52], [0, 0, 1, 1]);
   w.quad([0.75, 1.2, 1.5], [0.75, 1.2, 0.5], [0.693, 1.72, 0.52], [0.693, 1.72, 1.27], [1, 0, 0, 1]);
-  w.quad([0.5, 1.22, 0.335], [-0.5, 1.22, 0.335], [-0.46, 1.7, 0.385], [0.46, 1.7, 0.385], [0, 0, 1, 1]);
+  w.quad([0.5, 1.22, 0.335], [-0.5, 1.22, 0.335], [-0.46, 1.7, 0.385], [0.46, 1.7, 0.385], [0.27, 0, 0.795, 1]);
   const cab = lens(shared, win, [0.55, 0.5, 0.45]);
   const windows = new Mesh(w.build(), cab);
   // what the headlamps throw: three thin sheets of light to each, crossing along the beam

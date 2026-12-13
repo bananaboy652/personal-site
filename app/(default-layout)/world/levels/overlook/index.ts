@@ -40,7 +40,7 @@ import { EMBER as HUD_EMBER, MUTED } from '../../engine/hud';
 import { Gate, Radio } from '../../engine/kit';
 import { Vehicle } from '../../engine/player';
 import { type RGB, TAU, clamp, hex, lerp, mixRGB, noise2, rad, rng, scaleRGB, smooth } from '../../engine/math';
-import { psxMaterial, ripple, starMaterial, swellAt, waterMaterial } from '../../engine/shaders';
+import { psxMaterial, ripple, starMaterial, swellAt, underCar, waterMaterial } from '../../engine/shaders';
 import { Solid } from '../../engine/solid';
 import type { Surface } from '../../engine/surface';
 import { Sky } from '../../engine/sky';
@@ -725,7 +725,7 @@ export default class Overlook implements Level {
 
   private buildLand() {
     const shared = this.engine.shared;
-    const terrain = new Mesh(buildTerrain(FIRE), psxMaterial(shared, { map: this.tex.ground, shade: this.shade, vertexColors: true, texFade: [70, 300] }));
+    const terrain = new Mesh(buildTerrain(FIRE), psxMaterial(shared, { map: this.tex.ground, shade: this.shade, roadShade: true, vertexColors: true, texFade: [70, 300] }));
     terrain.frustumCulled = false;
     this.root.add(terrain);
     this.solid.add(terrain);
@@ -1046,7 +1046,7 @@ export default class Overlook implements Level {
       layWay(over, ROPE_WAY, { half: 0.62, ground, fire: FIRE, seed: 2, fadeOut: 1 });
       // (drawn a hair nearer than they lie, and what lies on another a hair nearer again: see ways.ts)
       for (const [b, by] of [[ways, 1.5], [over, 2.5]] as const) {
-        const mesh = new Mesh(b.build(), laid(psxMaterial(shared, { map: this.tex.ground, shade: this.shade, vertexColors: true, twoSided: true, texFade: [70, 300] }), by));
+        const mesh = new Mesh(b.build(), laid(psxMaterial(shared, { map: this.tex.ground, shade: this.shade, roadShade: true, vertexColors: true, twoSided: true, texFade: [70, 300] }), by));
         mesh.frustumCulled = false;
         this.root.add(mesh);
       }
@@ -1864,6 +1864,7 @@ export default class Overlook implements Level {
   }
 
   update(dt: number, time: number) {
+    underCar(this.engine.shared, this.pickup.group, 0.88, 2.2);
     const u = this.engine.shared;
     const r = this.r;
     const still = !this.engine.settings.motion;

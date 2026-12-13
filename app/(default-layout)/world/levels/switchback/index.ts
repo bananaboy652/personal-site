@@ -45,7 +45,7 @@ import { FarTower, Gate, Radio } from '../../engine/kit';
 import { type RGB, clamp, hex, lerp, noise2, rad, rng, scaleRGB, smooth } from '../../engine/math';
 import { Mirror } from '../../engine/mirror';
 import type { Player, Vehicle } from '../../engine/player';
-import { cloudMaterial, customMaterial, psxMaterial } from '../../engine/shaders';
+import { cloudMaterial, customMaterial, psxMaterial, underCar } from '../../engine/shaders';
 import { Sky } from '../../engine/sky';
 import { Timeline, easeOut } from '../../engine/timeline';
 import { Afield } from './afield';
@@ -925,7 +925,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     // (the summit tunnel's mouth is cut out of it, out of the picture and out of what is solid: see tunnel.ts)
     const cut = summitCut();
     const shade = this.own(new Shade(-246, -320, 616, 484));
-    const land = this.add(buildTerrain(), psxMaterial(shared, { shade, map: this.local.snow, vertexColors: true, texFade: [50, 220], hole: cut }));
+    const land = this.add(buildTerrain(), psxMaterial(shared, { shade, roadShade: true, map: this.local.snow, vertexColors: true, texFade: [50, 220], hole: cut }));
     this.solids.push(() => addCut(this.ground, land, cut));
     this.drawn = drawnLand(land, ...at(14, 109), 117);
 
@@ -944,6 +944,10 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       ...shrineCedars(this.drawn), ...springGlade(this.drawn).pines,
     ].filter(({ x, z }) => benchNear(x, z) > 4.38 && !PASS_LINE.clear(x, z) && !onTrace(tOf(x, z), nOf(x, z), 3.28));
     for (const t of trees) shade.tree(t.x, t.z, t.h * t.w);
+    for (const [x, z] of [POLE, CRATE, MACHINE]) shade.press(x, z, 1.36, 1.34, 0.87);
+    shade.press(...MACHINE, 2.21, 1.55, 0.77, -rad(44.9));
+    shade.press(...SHELTER, 3.25, 2.27, 0.88, -rad(55.45));
+    for (const [x, z] of railLine(2)) if (!inGap(x, z)) shade.press(x, z, 0.71, 0.71, 0.48);
     const [x, , z] = PASS_LINE.point(2.63, 0, 284);
     shade.press(x, z, 6.4, 9, 0.74, PASS_LINE.yaw);
     for (let i = 1; i < TRACE.length; i++) {
@@ -1250,7 +1254,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       }
       prev = cur;
     }
-    this.tracks = this.add(tr, psxMaterial(shared, { map: this.local.snow, vertexColors: true }));
+    this.tracks = this.add(tr, psxMaterial(shared, { map: this.local.snow, roadShade: true, vertexColors: true }));
   }
 
   /** Three wires from pole to pole, sagging. */
@@ -1347,6 +1351,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.deck.visible = !beyond;
 
     this.placeTruck();
+    underCar(u, this.carrier, 0.74, 1.72);
     this.passenger.update(dt, e, this.drive.vehicle);
     // (looked into closely, the mirror is kept up to the moment)
     this.mirror.far = e.inScope ? 24 : 8;
@@ -1382,7 +1387,11 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     T.lampsFront.forEach((p, i) => {
       const w = this.tmp.copy(p).applyMatrix4(g.matrixWorld);
       this.glows.setPos(this.ids.head[i], w.x, w.y, w.z);
-      this.glows.setColor(this.ids.head[i], 1.5 * hk, 1.35 * hk, 1.0 * hk);
+      // The reflector faces forwards. Looking across the bonnet
+      // you catch only the small amber glow through the lens.
+      const incidence = this.tmp2.copy(e.camera.position).sub(w).normalize().dot(this.truckFwd);
+      const glare = hk * (0.115 + 0.84 * smooth(0.16, 0.86, incidence));
+      this.glows.setColor(this.ids.head[i], 1.36 * glare, 1.14 * glare, 0.84 * glare);
     });
     T.lampsRear.forEach((p, i) => {
       const w = this.tmp.copy(p).applyMatrix4(g.matrixWorld);

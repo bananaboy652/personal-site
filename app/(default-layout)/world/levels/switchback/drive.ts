@@ -100,7 +100,7 @@ export class Drive {
     g.setAttribute('color', new Float32BufferAttribute(col, 3));
     g.setAttribute('uv', new Float32BufferAttribute(uv, 2));
     this.pos = g.attributes.position.array as Float32Array;
-    this.trail = new Mesh(g, psxMaterial(engine.shared, { map: snow, vertexColors: true, twoSided: true }));
+    this.trail = new Mesh(g, psxMaterial(engine.shared, { map: snow, roadShade: true, vertexColors: true, twoSided: true }));
     this.trail.frustumCulled = false;
     this.trail.visible = false;
     root.add(this.trail);

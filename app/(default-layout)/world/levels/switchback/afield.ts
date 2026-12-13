@@ -19,7 +19,7 @@ import { Figure } from '../../engine/figure';
 import type { GlowBatch, Particles } from '../../engine/fx';
 import type { Hud } from '../../engine/hud';
 import type { FarTower, Gate } from '../../engine/kit';
-import { type RGB, clamp, lerp, smooth } from '../../engine/math';
+import { type RGB, clamp, hash2, lerp, mixRGB, smooth } from '../../engine/math';
 import { Plane } from '../../engine/plane';
 import type { Player, Vehicle } from '../../engine/player';
 import { psxMaterial } from '../../engine/shaders';
@@ -33,7 +33,7 @@ import { type Wreck, buildWreck } from './finds';
 import { type Ground, Hull, LOOP_GATE_AZ, type P3, ROAD, ROAD_W, across, banks, benchPath, descentPath, inGap, loopEnds, loopPath, loopWorks, nearest, poles, ribbon } from './road';
 import { Rail } from './ride';
 import { Passage, type Shrine, buildShrine } from './shrine';
-import { D, FLOOR, at, nOf, polar, railLine, riverN, tOf, springGlade } from './terrain';
+import { D, FLOOR, at, biome, nOf, polar, railLine, riverN, tOf, springGlade } from './terrain';
 import type { LocalTextures } from './textures';
 import { BRIDGE, ICE_Y, MAIN_T, RIVER_HALF, type Spark, type Town, buildLevees } from './town';
 import { Wayside, heapSites, ridgeBy } from './wayside';
@@ -207,7 +207,7 @@ export class Afield {
     const [ex, ez] = at(47, 26);
     const landing = Math.max(floor(ex, ez), floor(ex + D[0] * 2.7, ez + D[1] * 2.7), floor(ex - D[0] * 2.7, ez - D[1] * 2.7)) + 0.45;
     // (it sets off clear of the snow that is heaped along the rim)
-    const rim = Math.max(...[20.3, 20.9, 21.4, 21.8, 22.2].map((r) => floor(...polar(LOOP_GATE_AZ, r)))) + 0.2;
+    const rim = Math.max(...[20.3, 20.9, 21.4, 21.8, 22.2].map((r) => floor(...polar(LOOP_GATE_AZ, r)))) + 0.322;
     const loop = loopPath(rim, landing);
     this.loopWay = loop.pts;
     hull.add(roadB, () => ribbon(roadB, loop.pts, ROAD_W, DECK));
@@ -228,29 +228,44 @@ export class Afield {
       const h = ROAD_W / 2 + 0.16;
       const cA: RGB = [0.62, 0.65, 0.74];
       const cB: RGB = [0.86, 0.89, 0.98];
-      // The run-in from the lay-by: the road's surface carried back onto the lay-by's own packed snow
-      // and lost in it. Where it meets the deck it is the deck's colour; over a few lengths back, and
-      // out to either side, it pales to the lay-by's, so that there is no edge to it anywhere. (It was
-      // one dark slab, square at every corner.) The middle of it is the ramp that feet and wheels climb.
+      // Dirty snow between the ploughed apron and the bridge deck.
+      // The four ruts continue onto the snow and peter out at
+      // different lengths, as tyres spread out to make the turn.
       {
         const w = ROAD_W / 2;
-        const LAY: RGB = [0.69, 0.74, 0.9];
-        const back = [0, 1.2, 3.2, 5.8];                       // metres back the way the bridge has come
-        const tone: RGB[] = [DECK, [0.46, 0.49, 0.62], [0.6, 0.65, 0.8], LAY];
-        const far = (s: number) => floor(p0.x + ax * w * s - az * 3.2, p0.z + az * w * s + ax * 3.2) + 0.03;
-        const at0 = (s: number, k: number): [number, number, number] => {
-          const [x, z] = [p0.x + ax * w * s - az * back[k], p0.z + az * w * s + ax * back[k]];
-          const g = floor(x, z) + (Math.abs(s) > 1 ? 0.02 : 0.03);
-          // (down from the deck to the lay-by in one even fall, and on the lay-by's own surface after that)
-          return [x, k === 0 ? (Math.abs(s) > 1 ? g : p0.y) : back[k] < 3.2 && Math.abs(s) <= 1 ? Math.max(g, lerp(p0.y, far(s), back[k] / 3.2)) : g, z];
+        const back = [0, 0.9, 1.99, 3.21, 4.33, 5.22, 6.34];
+        const at0 = (offset: number, k: number): [number, number, number] => {
+          const x = p0.x + ax * offset;
+          const z = p0.z + az * offset;
+          const end = floor(x - az * 4.33, z + ax * 4.33) + 0.024;
+          const u = x - az * back[k], v = z + ax * back[k];
+          const land = floor(u, v) + 0.024;
+          const y = k < 4 ? Math.max(land, lerp(p0.y, end, back[k] / 4.33)) : land;
+          return [u, y, v];
         };
-        const out = 1 + 1.5 / w;
+        const section = (i: number, k: number) => {
+          const offset = w * (i / 9 - 1);
+          const out = Math.abs(offset) > w;
+          const pos = at0(offset, k);
+          const noise = hash2(i, k, 82);
+          const dirty = 0.11 + 0.58 * Math.abs(offset) / w;
+          const track = Math.abs(Math.abs(Math.abs(offset / w) - 0.46) - 0.2) < 0.081;
+          const fade = smooth(0, track ? 5.78 : 4.13, back[k] + noise * 0.9);
+          const lay = biome(pos[0], pos[2], 0, 0.5);
+          if (out) pos[1] = floor(pos[0], pos[2]) + 0.016;
+          const grey = (track ? 0.124 : 0.202) + 0.063 * noise + 0.08 * dirty;
+          const c = mixRGB([grey, grey * 1.07, grey * 1.29], lay, out ? 1 : fade);
+          return { pos, c };
+        };
+        snowB.reset();
         for (let k = 0; k + 1 < back.length; k++) {
-          hull.add(roadB, () => roadB.reset().quad(at0(-1, k + 1), at0(1, k + 1), at0(1, k), at0(-1, k), [0, k * 0.4, 1, k * 0.4 + 0.4], tone[k + 1], tone[k + 1], tone[k], tone[k]));
-          // (beside it, from where the parapets' piers are passed: thinning out sideways to nothing)
-          if (k > 0) {
-            roadB.reset().quad(at0(1, k + 1), at0(out, k + 1), at0(out, k), at0(1, k), [0, 0, 0.4, 0.4], tone[k + 1], LAY, LAY, tone[k]);
-            roadB.reset().quad(at0(-out, k + 1), at0(-1, k + 1), at0(-1, k), at0(-out, k), [0, 0, 0.4, 0.4], LAY, tone[k + 1], tone[k], LAY);
+          const shoulder = k > 0 ? 4 : 0;
+          for (let i = -shoulder; i < 18 + shoulder; i++) {
+            const a = section(i, k + 1), b = section(i + 1, k + 1);
+            const c = section(i + 1, k), d = section(i, k);
+            const lay = () => snowB.quad(a.pos, b.pos, c.pos, d.pos, [i / 15, back[k] / 5, (i + 1) / 15, back[k + 1] / 5], a.c, b.c, c.c, d.c);
+            if (i >= 0 && i < 18) hull.add(snowB, lay, true, false);
+            else lay();
           }
         }
       }
@@ -379,8 +394,8 @@ export class Afield {
       hull.commit(ground, b, mesh.geometry);
       return mesh;
     };
-    add(roadB, psxMaterial(shared, { map: local.grit, vertexColors: true, baked: true, texFade: [80, 300] }));
-    add(snowB, psxMaterial(shared, { map: local.snow, vertexColors: true, baked: true, texFade: [60, 240] }));
+    add(roadB, psxMaterial(shared, { map: local.grit, roadShade: true, vertexColors: true, baked: true, texFade: [80, 300] }));
+    add(snowB, psxMaterial(shared, { map: local.snow, roadShade: true, vertexColors: true, baked: true, texFade: [60, 240] }));
     {
       // The drifts and the cracks lie a finger's breadth over the ice. From a height, or a long way off,
       // that is less than the depth buffer can tell apart, and they flickered against it: so they are
@@ -392,7 +407,7 @@ export class Afield {
       frost.bake(lights);
       add(frost, mat);
     }
-    add(conc, psxMaterial(shared, { map: local.concrete, vertexColors: true, baked: true, twoSided: true, texFade: [140, 420] }));
+    add(conc, psxMaterial(shared, { roadShade: true, map: local.concrete, vertexColors: true, baked: true, twoSided: true, texFade: [140, 420] }));
     add(wood, psxMaterial(shared, { map: tex.wood, vertexColors: true, baked: true, twoSided: true }));
     add(bits, psxMaterial(shared, { map: local.panel, vertexColors: true, baked: true }));
     add(lit, psxMaterial(shared, { map: local.house, vertexColors: true, baked: true, emissive: [0.058, 0.081, 0.105] }));

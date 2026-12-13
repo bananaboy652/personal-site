@@ -1120,7 +1120,16 @@ export class Engine {
     const solid = this.level?.walk?.solid;
     if (!solid || (ex.on ? !ex.vehicle || ex.seat : !this.free.on)) return 0.3;
     const p = this.camera.position;
-    const g = solid.floor(p.x, p.z, p.y + 0.5);
+    let g = solid.floor(p.x, p.z, p.y + 0.5);
+    // Looking back onto a shelf or a bridge, the camera itself
+    // can hang above a long drop. Keep the lip of the road and
+    // the back of the cab in focus right across that edge.
+    if (p.y - g > 3.5) {
+      const f = this.tmp.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
+      for (const d of [2.6, 5.1]) {
+        g = Math.max(g, solid.floor(p.x + d * f.x, p.z + d * f.z, p.y + 0.5));
+      }
+    }
     return clamp((g > -1e8 ? p.y - g : 60) * 0.2 - 0.4, 0.3, 4);
   }
 
