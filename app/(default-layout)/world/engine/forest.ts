@@ -5,6 +5,7 @@ import { Color, type Group, InstancedMesh, Matrix4, Quaternion, Vector3 } from '
 import { type RGB, clamp } from './math';
 import { type Uniforms, psxMaterial } from './shaders';
 import { type Charts, skyline, spruce } from './spruce';
+import { Stand } from './visibility';
 import type { Textures } from './textures';
 
 interface Tree {
@@ -51,8 +52,7 @@ export class Forest {
     });
     this.sizes = trees.map((t) => clamp(0.53 + t.h * 0.035, 0.84, 1.35) ** 2);
     for (const mesh of [this.far, this.wood, this.needles]) {
-      mesh.frustumCulled = false;
-      root.add(mesh);
+      root.add(new Stand(mesh));
     }
   }
 

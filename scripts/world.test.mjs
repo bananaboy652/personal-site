@@ -491,3 +491,73 @@ test('A noise stays beside its source as the listener turns, banks or walks away
   ear.position.set(10, 100, 0);
   assert.ok(h().gain < 0.01);
 });
+
+test('The camera and mirror see different stretches of the same hill, and the line sees both', async () => {
+  const { Sectors, cast } = await world('engine/visibility');
+  const { Mesh, BufferGeometry, Float32BufferAttribute, PerspectiveCamera, Matrix4, Raycaster, Vector3 } = await import('three');
+  const points = [];
+  // One long mesh in the same order as a builder, with a short last run.
+  for (let i = 0; i < 401; i++) {
+    const d = 5 + i * 0.02;
+    points.push(-1, -1, -d, 1, -1, -d, 0, 1, -d);
+  }
+  for (let i = 0; i < 401; i++) {
+    const d = 5 + i * 0.02;
+    points.push(0, 1, d, 1, -1, d, -1, -1, d);
+  }
+  const full = new BufferGeometry();
+  full.setAttribute('position', new Float32BufferAttribute(points, 3));
+  const m = new Mesh(full);
+  m.material.userData.fixedFaces = true;
+  const cam = new PerspectiveCamera(60, 1, 0.1, 120);
+  const mirror = cam.clone();
+  mirror.rotateY(Math.PI);
+  mirror.updateMatrixWorld();
+  const sectors = new Sectors(full);
+  const main = sectors.select(cam, cam.projectionMatrix, m.matrixWorld);
+  const reverse = sectors.select(mirror, new Matrix4().multiplyMatrices(mirror.projectionMatrix, mirror.matrixWorldInverse), m.matrixWorld);
+  assert.notEqual(main, reverse);
+  for (const view of [main, reverse]) {
+    assert.ok(view.drawRange.count < points.length / 4);
+    assert.ok(view.drawRange.count >= 3 * 401);
+  }
+  assert.equal(main.index.getX(0), 0);
+  assert.equal(reverse.index.getX(reverse.drawRange.count - 1), points.length / 3 - 1);
+  const version = main.index.version;
+  sectors.select(cam, cam.projectionMatrix, m.matrixWorld);
+  assert.equal(main.index.version, version);
+  for (const z of [1, -1]) {
+    const ray = new Raycaster(new Vector3(), new Vector3(0, 0, z), 0, 9);
+    const hits = [], expected = [];
+    cast(m, ray, hits);
+    m.raycast(ray, expected);
+    assert.deepEqual(hits.map(h => h.faceIndex), expected.map(h => h.faceIndex));
+    assert.ok(hits.length > 0);
+    assert.equal(m.geometry.index, null);
+    assert.equal(m.geometry.drawRange.count, Infinity);
+  }
+  let disposed = 0;
+  for (const view of [main, reverse]) view.addEventListener('dispose', () => disposed++);
+  full.dispose();
+  assert.equal(disposed, 2);
+});
+
+test('Trees behind the camera still catch the line immediately after a turn', async () => {
+  const { Stand } = await world('engine/visibility');
+  const { BoxGeometry, InstancedMesh, MeshBasicMaterial, PerspectiveCamera, Matrix4, Raycaster, Vector3 } = await import('three');
+  const src = new InstancedMesh(new BoxGeometry(), new MeshBasicMaterial(), 2);
+  src.setMatrixAt(0, new Matrix4().makeTranslation(0, 0, 12));
+  src.setMatrixAt(1, new Matrix4().makeTranslation(0, 0, -8));
+  const stand = new Stand(src);
+  const camera = new PerspectiveCamera(55, 1, 0.1, 100);
+  stand.select(camera.projectionMatrix);
+  assert.equal(stand.count, 1);
+  const hits = [];
+  stand.raycast(new Raycaster(new Vector3(), new Vector3(0, 0, 1)), hits);
+  assert.equal(hits[0].distance, 11.5);
+  assert.equal(hits[0].object, stand);
+  src.setMatrixAt(0, new Matrix4().makeTranslation(0, 0, -6));
+  src.instanceMatrix.needsUpdate = true;
+  stand.select(camera.projectionMatrix);
+  assert.equal(stand.count, 2);
+});

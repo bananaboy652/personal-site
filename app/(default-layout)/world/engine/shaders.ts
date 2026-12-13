@@ -433,6 +433,7 @@ export function psxMaterial(shared: Uniforms, o: PsxOptions): ShaderMaterial {
     },
     defines,
     vertexShader: PSX_VERT,
+    userData: { fixedFaces: blend === 'opaque' && !o.wind },
     fragmentShader: PSX_FRAG,
     vertexColors: o.vertexColors ?? false,
     side: o.twoSided ? DoubleSide : FrontSide,

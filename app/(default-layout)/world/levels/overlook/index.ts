@@ -49,6 +49,7 @@ import { Timeline, easeOut } from '../../engine/timeline';
 import { WORLDS } from '../../engine/worlds';
 import { Afield } from './afield';
 import { Forest } from '../../engine/forest';
+import { Stand } from '../../engine/visibility';
 import { slate } from '../../engine/strata';
 import { Reflection } from '../../engine/reflection';
 import { Tide } from './tide';
@@ -783,7 +784,7 @@ export default class Overlook implements Level {
       nearBoughs.setColorAt(i, c.setRGB(...t.tint));
       nearHeart.setColorAt(i, c);
     }
-    this.root.add(nearTrunk, nearBoughs, nearHeart);
+    for (const pines of [nearTrunk, nearBoughs, nearHeart]) this.root.add(new Stand(pines));
 
     // rocks: along the cliff edge, tumbled at its foot, and standing in the sea
     const rock = new Builder();

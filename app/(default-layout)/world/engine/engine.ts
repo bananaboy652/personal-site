@@ -37,6 +37,7 @@ import { Steps } from './steps';
 import { store } from './store';
 import type { SurfaceAt } from './surface';
 import { Talk } from './talk';
+import { limitToView } from './visibility';
 
 /** The widest shape of window a view is composed for: twice as wide as it is tall. On anything wider the
  *  page keeps to a stage of this shape in the middle, and the world shows more to either side of it. */
@@ -411,6 +412,7 @@ export class Engine {
   private pointing = false;
 
   constructor(private canvas: HTMLCanvasElement, private host: HTMLElement, settings: Partial<Settings> = {}) {
+    limitToView(this.scene);
     this.settings = { ...DEFAULTS, ...settings };
     // Colours are authored as the values that reach the screen. Lighting is
     // done in that same space, the way the old hardware did it.

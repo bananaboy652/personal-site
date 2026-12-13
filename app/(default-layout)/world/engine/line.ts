@@ -6,6 +6,7 @@ import {
   type Material, Mesh, MeshBasicMaterial, type Object3D, Raycaster, type Scene, type ShaderMaterial, Vector3,
 } from 'three';
 import type { AudioEngine } from './audio';
+import { cast } from './visibility';
 import { clamp, rad } from './math';
 import { REACH } from './momentum';
 import type { Controls, Player } from './player';
@@ -76,7 +77,7 @@ export class Line {
       if (o === this.object || !(o instanceof Mesh) || !o.layers.test(ray.layers) || o.userData.noHook) return;
       const m = o.material;
       if (Array.isArray(m) ? !m.some(solid) : !solid(m)) return;
-      o.raycast(ray, hits);
+      cast(o, ray, hits);
     });
     let best: Intersection | undefined;
     for (const h of hits) {
