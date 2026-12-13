@@ -135,6 +135,8 @@ export class Radio {
 
   /** Notes drifting up while it plays; a small standing sign that it is there when it does not. */
   hud(hud: Hud) {
+    // Don't see the radio through a headland or the roof of a car.
+    if (this.engine.exploring && (this.engine.explore.vehicle || this.top.distanceToSquared(this.engine.camera.position) > 36)) return;
     if (!hud.place(this.top, this.at)) return;
     const u = hud.unit;
     const { x, y } = this.at;

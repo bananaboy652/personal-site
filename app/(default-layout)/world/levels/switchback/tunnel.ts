@@ -18,7 +18,11 @@
 // (the bore's own width, from the apron in front of the mouth to where the hillside has risen over
 // the roof) that is left out of the land's picture and, by `addCut`, out of what is solid. What
 // fills it is built here: floor, walls and roof.
-import { Matrix4, type Mesh } from 'three';
+import {
+  Matrix4, Mesh, MeshBasicMaterial, NearestFilter, type Object3D, PerspectiveCamera, PlaneGeometry,
+  type Scene, Vector3, WebGLRenderTarget, type WebGLRenderer,
+} from 'three';
+import type { Engine } from '../../engine/engine';
 import type { BakedLight, Builder, V3 } from '../../engine/builder';
 import { type RGB, hash2, lerp, rng, smooth } from '../../engine/math';
 import type { Roofs } from '../../engine/roofs';
@@ -178,6 +182,69 @@ export function concreteEcho(ctx: BaseAudioContext) {
   return ir;
 }
 
+// The road seen through the other end of the bore. Look out of the real
+// mouth from the corresponding place in the other half. The near plane
+// cuts away everything nearer than the opening, so it can't catch a second
+// image of the lamps, or of the approaching vehicle. From 90 m away the
+// whole thing is usually only thirty pixels across.
+export class OtherEnd {
+  private target = new WebGLRenderTarget(96, 72, {
+    minFilter: NearestFilter, magFilter: NearestFilter, stencilBuffer: false,
+  });
+  private view = new PerspectiveCamera();
+  private pane = new Mesh(new PlaneGeometry(H * 2, CROWN), new MeshBasicMaterial({ map: this.target.texture }));
+  private last = new Vector3(0, -999, 0);
+  private forward = new Vector3();
+
+  constructor(private e: Engine, root: Object3D) {
+    this.pane.position.set(...out(0, CROWN / 2, MIDDLE * 2));
+    this.pane.rotation.y = YAW + Math.PI;
+    this.pane.userData.noHook = true;
+    root.add(this.pane);
+    e.mirrors.add(this);
+  }
+
+  render(r: WebGLRenderer, scene: Scene, viewer: PerspectiveCamera) {
+    const { x, y, z } = viewer.position;
+    const [a, h, d] = into(x, y, z);
+    if (h < -1 || h > CROWN || Math.abs(a) > H + 1 || d < -44 || d > MIDDLE + 10) return;
+    const f = viewer.getWorldDirection(this.forward);
+    if (f.x * D[0] + f.z * D[1] < 0.21) return;
+    if (Math.abs(d - this.last.z) < (d < 50 ? 60 : 18) && Math.abs(a - this.last.x) < 1.7 && Math.abs(h - this.last.y) < 1.2) return;
+    this.last.set(a, h, d);
+    const behind = MIDDLE * 2 - d;
+    const cam = this.view;
+    cam.position.set(...out(-a, h, behind));
+    cam.rotation.y = YAW;
+    cam.updateMatrixWorld();
+    cam.near = behind;
+    cam.far = viewer.far;
+    cam.projectionMatrix.makePerspective(-H + a, H + a, CROWN - h, -h, cam.near, cam.far);
+    cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+    const sh = this.e.shared;
+    const px = sh.uPx.value;
+    const { x: sx, y: sy } = sh.uSnap.value;
+    const before = r.getRenderTarget();
+    this.pane.visible = false;
+    try {
+      sh.uPx.value = 72 * behind / CROWN;
+      sh.uSnap.value.set(96, 72);
+      r.setRenderTarget(this.target);
+      r.render(scene, cam);
+    } finally {
+      this.pane.visible = true;
+      sh.uPx.value = px;
+      sh.uSnap.value.set(sx, sy);
+      r.setRenderTarget(before);
+    }
+  }
+
+  dispose() {
+    this.e.mirrors.delete(this);
+    this.target.dispose();
+  }
+}
+
 export interface TunnelKit {
   roofs: Roofs;
   /** board-marked concrete out of doors; the same within, lit by the bore's lamps alone; lying snow and ice; what shines */
@@ -308,20 +375,6 @@ export function buildTunnel(kit: TunnelKit): Tunnel {
     lamps.push({ at: out(0, CROWN - 0.55, z), size: 0.8 });
     inside.push({ pos: out(0, CROWN - 0.95, z), color: [1.82, 1.11, 0.55], range: 11.8 });
   }
-  // The far end, which nobody reaches: what the mouth looks like from deep inside. Night, and the
-  // lamp's light on the road in front of it.
-  {
-    const far = MIDDLE * 2;
-    const tone = (v: V3): RGB => (v[1] < 1.0 ? [0.2, 0.15, 0.1] : [0.045, 0.075, 0.14]);
-    put(flames);
-    flames.tri([0, 1, far], [H, 0, far], [-H, 0, far], [0, 0], [0, 0], [0, 0], [0.03, 0.06, 0.12], [0.01, 0.02, 0.04], [0.01, 0.02, 0.04]);
-    for (let i = 0; i < profile.length - 1; i++) {
-      const [a, b]: V3[] = [[profile[i][0], profile[i][1], far], [profile[i + 1][0], profile[i + 1][1], far]];
-      const c: V3 = [0, 1.0, far];
-      flames.tri(c, a, b, [0, 0], [0, 0], [0, 0], tone(c), tone(a), tone(b));
-    }
-  }
-
   /* ---- the mouth: headwall, the concrete over the bore until the hill covers it, apron and wings ---- */
 
   const XL = -10.5;

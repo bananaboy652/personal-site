@@ -64,7 +64,7 @@ import { Emitters, lampBuzz, machineHum, sockFlap, wireSong } from './sound';
 import { TRACE, onTrace } from './traverse';
 import { nOf, tOf, FLOOR, HEAD_SHORTER, type RoadPoint, TRACK_N, at, backwoods, buildTerrain, descent, heightAt, plantPines, springGlade, polar, railLine, riverN } from './terrain';
 import { type LocalTextures, createLocalTextures } from './textures';
-import { addCut, buildTunnel, concreteEcho, enclosed, inSummit, summitAbout, summitCut, summitTurn } from './tunnel';
+import { OtherEnd, addCut, buildTunnel, concreteEcho, enclosed, inSummit, summitAbout, summitCut, summitTurn } from './tunnel';
 import { MAIN_T, PLATFORM_Y, RUN_IN, RUN_OUT, STOP_T, type Spark, inCorridor, runTrain } from './town';
 
 /** The sky and the light, plus what this world adds to them. */
@@ -1102,6 +1102,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.solids.push(() => {
       for (const [b, mesh] of made) hull.commit(this.ground, b, mesh.geometry);
     });
+    this.own(new OtherEnd(this.engine, this.root));
     this.summit.mats = mats;
     this.summit.lamps = tunnel.lamps.map((l) => this.glows.add(l.at[0], l.at[1], l.at[2], l.size, [0, 0, 0]));
   }
