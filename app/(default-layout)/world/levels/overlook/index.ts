@@ -33,7 +33,9 @@ import { BAY_LINE } from '../../engine/cable';
 import { Ropeway, stationStart } from '../../engine/ropeway';
 import { Deck } from '../../engine/deck';
 import type { Engine, Interactable, IntroKind, Level, Shot, Walk } from '../../engine/engine';
-import { FlameBatch, GlowBatch, Particles, morse } from '../../engine/fx';
+import { FlameBatch, GlowBatch, Particles } from '../../engine/fx';
+import { hearing } from '../../engine/hearing';
+import { Watch } from './signal';
 import { G } from '../../engine/font';
 import type { Hud } from '../../engine/hud';
 import { EMBER as HUD_EMBER, MUTED } from '../../engine/hud';
@@ -170,7 +172,7 @@ export default class Overlook implements Level {
   debug: [string, () => void][] = [
     ['Wake the tower', () => this.wake()],
     ['Let it sleep', () => this.sleep()],
-    ['Stoke three times', () => this.acknowledge()],
+    ['Close the ring', () => this.acknowledge()],
     ['Close the ring', () => this.closeRing()],
     ['Let a day go by', () => this.turnDay()],
     ['Something surfaces', () => (this.whaleIn = 0)],
@@ -250,7 +252,6 @@ export default class Overlook implements Level {
   /** 0 = cold ashes, 1 = burning */
   private fireLit = 1;
   private heat = 1;
-  private stokes: number[] = [];
   /** how many of the lamps have come on (they light in order, nearest first) */
   private lampsOn = 99;
   private beaconOn = true;
@@ -259,8 +260,7 @@ export default class Overlook implements Level {
   private a = 1;
   private wakeT = 99;
   private pulse = 0;
-  private code = morse('FIRE 3');
-  private codeT = 0;
+  private keeper = new Watch();
   private beacon = 0;
   private hail = 0;
   private meteorIn = 3;
@@ -391,10 +391,7 @@ export default class Overlook implements Level {
       // (the lamps in the tower have lined up for somebody: it answers as it does the fire)
       answer: () => this.acknowledge(),
       // (called on from the stones on the beach: it is hailed, and it answers there and then)
-      hail: () => {
-        this.hailTower();
-        this.acknowledge();
-      },
+      hail: () => this.acknowledge(),
       rand: this.r,
       light: () => this.now,
       hour: () => this.mood,
@@ -415,6 +412,7 @@ export default class Overlook implements Level {
       marker: false,
       onClick: () => {
         this.extra.lantern = this.extra.lantern ? 0 : 1;
+        this.signal();
         const audio = this.engine.audio;
         if (this.extra.lantern) {
           audio.noise({ dur: 0.03, gain: 0.16, f: 3200, q: 2 });
@@ -448,6 +446,8 @@ export default class Overlook implements Level {
       tick: (dt, player, vehicle) => {
         this.extra.tick(dt, player, vehicle);
         this.pickup.tick(dt, vehicle === this.pickup.vehicle);
+        // Horns carry across the water.
+        if (vehicle && engine.controls.horn && !engine.hud.menu && !engine.talk.open) this.signal();
       },
     };
   }
@@ -640,7 +640,6 @@ export default class Overlook implements Level {
   }
 
   stoke() {
-    const t = this.engine.time;
     const audio = this.engine.audio;
     this.fireLit = 1;
     this.heat = Math.min(this.heat + 0.55, 2);
@@ -648,12 +647,11 @@ export default class Overlook implements Level {
     for (let i = 0; i < 2; i++) this.puff();
     audio.noise({ dur: 0.45, gain: 0.1, f: [500, 1700], q: 0.8, attack: 0.03, send: 0.2 });
     for (let i = 0; i < 4; i++) audio.noise({ dur: 0.02, gain: 0.16, f: 1500 + Math.random() * 3000, q: 3, at: 0.05 + Math.random() * 0.35 });
-    this.stokes = this.stokes.filter((s) => t - s < 5);
-    this.stokes.push(t);
-    if (this.stokes.length >= 3) {
-      this.stokes.length = 0;
-      this.acknowledge();
-    }
+    this.signal();
+  }
+
+  private signal() {
+    if (this.keeper.signal()) this.acknowledge();
   }
 
   /** The tower wakes: beam, aurora, the figure in the stars. */
@@ -671,13 +669,11 @@ export default class Overlook implements Level {
     this.awake = 0;
   }
 
-  /** Its beacon spells a word and a number, over and over: FIRE 3. Stoke the fire three times, quickly,
-   *  and it answers: three notes back, and it closes its ring there and then. */
+  /** Answer the keeper, from anywhere in the bay or in person. */
   acknowledge() {
-    const audio = this.engine.audio;
-    for (let i = 0; i < 3; i++) audio.tone({ f: audio.hz(-12), dur: 0.5, type: 'sine', gain: 0.12, at: 0.3 + i * 0.7, attack: 0.05, send: 0.9 });
-    this.engine.hud.toast('The tower answers', 3);
+    this.hail = 1;
     this.engine.people.towerAnswers();
+    if (this.whole) return;
     // (the owl looks round at it too, if it has nothing else on its mind)
     const o = this.owl;
     const rel = Math.atan2(TOWER[0] - o.pos.x, TOWER[1] - o.pos.z) - o.facing;
@@ -687,11 +683,24 @@ export default class Overlook implements Level {
   }
 
   hailTower() {
-    this.hail = 1;
-    this.codeT = 0;
+    this.signal();
     const audio = this.engine.audio;
-    audio.tone({ f: audio.hz(-12), dur: 1.1, type: 'triangle', gain: 0.07, attack: 0.08, lp: 700, send: 0.8 });
-    audio.tone({ f: audio.hz(-5), dur: 1.4, type: 'sine', gain: 0.05, at: 1.5, attack: 0.3, send: 1 });
+    audio.tone({ f: [424, 459], dur: 0.254, type: 'triangle', gain: 0.077, attack: 0.061, lp: 781, send: 0.48 });
+    audio.noise({ f: 2408, q: 3.51, dur: 0.331, gain: 0.073, attack: 0.061, send: 0.2 });
+  }
+
+  private reply() {
+    this.hail = 1;
+    const audio = this.engine.audio;
+    const { pan, gain } = hearing(this.engine.camera, this.topPos, 3290);
+    const hz = audio.hz(7);
+    // A reed, just off its fifth. The breath gets back a little
+    // after the light, with the same delay on every note.
+    const at = 0.132;
+    audio.tone({ f: [hz * 0.992, hz], dur: 0.323, type: 'triangle', gain: 0.179 * gain, attack: 0.04, lp: 876, pan, at, send: 0.753 });
+    audio.tone({ f: hz * 1.505, dur: 0.244, type: 'sine', gain: 0.094 * gain, attack: 0.031, pan, at: at + 0.021, send: 0.841 });
+    audio.tone({ f: [hz * 3.03, hz * 2.98], dur: 0.105, type: 'sine', gain: 0.04 * gain, attack: 0.01, pan, at, send: 0.7 });
+    audio.noise({ f: hz * 3.998, q: 19, dur: 0.58, gain: 0.029 * gain, attack: 0.112, pan, at, send: 0.675 });
   }
 
   /** Through the telescope: the upper works of the tower, close. */
@@ -1947,14 +1956,15 @@ export default class Overlook implements Level {
     pointLight(u, 1, LANTERN[0] + 0.4, heightAt(LANTERN[0], LANTERN[1]) + 1.8, LANTERN[1] + 0.25, 8, 1.0 * lf, 0.62 * lf, 0.3 * lf);
     this.glows.setColor(this.lanternGlow, 0.9 * lf, 0.64 * lf, 0.36 * lf);
 
-    // the tower: Morse on the beacon, lights on the shaft, the ring turning
-    this.codeT += dt;
-    const on = this.beaconOn && this.code[Math.floor(this.codeT / 0.27) % this.code.length];
+    // The keeper's white light answers over the normal amber one.
+    if (this.keeper.tick(dt)) this.reply();
+    const on = this.beaconOn && this.keeper.lamp;
     this.beacon += ((on ? 1 : 0) - this.beacon) * (1 - Math.exp(-dt * 14));
-    this.hail = Math.max(0, this.hail - dt * 1.4);
-    const bk = this.beacon * (1 + a * 0.9) + a * 0.55 + this.hail * 1.5;
-    this.glows.setColor(this.beaconGlow, 1.5 * bk, 0.55 * bk, 0.22 * bk);
-    this.glows.setSize(this.beaconGlow, 15 + 14 * a + 10 * this.hail);
+    this.hail = Math.max(0, this.hail - dt * 3.12);
+    const bk = this.beacon * (1 + a * 0.9) + a * 0.55;
+    const white = smooth(0, 0.73, this.hail);
+    this.glows.setColor(this.beaconGlow, 1.5 * bk + white * 2.6, 0.55 * bk + white * 3.25, 0.22 * bk + white * 4.3);
+    this.glows.setSize(this.beaconGlow, 15 + 14 * a + 38 * white);
     const shaft = this.beaconOn ? 1 : 0.25;
     for (const g of this.shaftGlows) {
       const k = (0.55 + 0.45 * Math.sin(time * 0.7 + g.ph)) * (0.5 + a * 1.4) * shaft;
@@ -1991,7 +2001,7 @@ export default class Overlook implements Level {
     const kk = (0.8 + 0.2 * noise2(time * 3, 4.4, 9)) * shaft;
     this.glows.setColor(this.keeperGlow, 1.3 * kk, 0.8 * kk, 0.4 * kk);
 
-    this.beamMat.uniforms.uAlpha.value = (this.beaconOn ? 0.035 : 0) + a * (0.45 + 0.3 * dark) + this.hail * 0.12;
+    this.beamMat.uniforms.uAlpha.value = (this.beaconOn ? 0.035 : 0) + a * (0.45 + 0.3 * dark) + white * 0.22;
     this.gate.energy = a * 0.55 + beat * 0.5;
     this.gate.update(dt, time);
     this.sky.setAurora(Math.min(m.aurora + a * 0.8 * dark, 1.2));

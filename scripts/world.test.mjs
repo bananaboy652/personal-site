@@ -727,3 +727,32 @@ test('A fresh jump near the end of the line can clear a roof, moving or stationa
     }
   }
 });
+
+const { Watch, characteristic } = await world('levels/overlook/signal');
+
+test('the seaward light keeps its own time and repeats a visitor’s rhythm', () => {
+  for (const rate of [15, 30, 60, 144]) {
+    const watch = new Watch();
+    const calls = [0, 0.403, 1.271, 1.64].map(t => Math.round(rate * t));
+    const flashes = [];
+    for (let f = 0; f < 4.82 * rate; f++) {
+      if (calls.includes(f)) assert.equal(watch.signal(), false);
+      if (watch.tick(1 / rate)) flashes.push(f);
+    }
+    assert.equal(flashes.length, calls.length);
+    for (let i = 0; i < calls.length; i++) assert.ok(Math.abs(flashes[i] - flashes[0] - calls[i]) <= 1);
+    assert.ok(watch.signal());
+    for (let f = 0; f < 11 * rate; f++) assert.equal(watch.tick(1 / rate), false);
+    assert.equal(watch.lamp, characteristic((Math.ceil(4.82 * rate) + 11 * rate) / rate));
+    assert.equal(watch.signal(), false);
+  }
+});
+
+test('a held button cannot accumulate a queue of flashes', () => {
+  const watch = new Watch();
+  for (let i = 0; i < 100; i++) watch.signal();
+  let replies = 0;
+  for (let i = 0; i < 600; i++) if (watch.tick(1 / 60)) replies++;
+  assert.equal(replies, 1);
+  assert.equal(watch.signal(), false);
+});
