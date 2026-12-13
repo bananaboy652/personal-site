@@ -74,9 +74,10 @@ const HOP_MAX = 54.25;
 export const HOP_TOP = RUN + HOP_MAX;
 const KEEP = 0.22;
 const SHED = 45;
-/** the length of a stride, walking and running */
-const STRIDE = 0.78;
-const STRIDE_RUN = 1.18;
+// The walking speeds cover a lot of ground. Fit a normal walking or
+// running cadence to them. Even a skid after a dash has only two feet.
+const STRIDE = 1.99;
+const STRIDE_RUN = 2.86;
 
 export class Player {
   readonly motion = new Momentum();
@@ -362,7 +363,7 @@ export class Player {
     const fast = Math.hypot(this.vx, this.vz) > 6;
     if (this.onGround && moved > 0) {
       const before = Math.floor(this.stride);
-      this.stride += moved / (fast ? STRIDE_RUN : STRIDE);
+      this.stride += Math.min(3.66 * dt, moved / (fast ? STRIDE_RUN : STRIDE));
       if (Math.floor(this.stride) !== before) this.footfall = true;
     }
     const walking = this.onGround && moved > 0.001;
