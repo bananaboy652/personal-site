@@ -79,6 +79,14 @@ export function underCar(shared: Uniforms, body: Object3D, w: number, l: number)
   }
 }
 
+const FOG_AMOUNT = /* glsl */ `
+float fogAmount(vec3 wp, float dist) {
+  float f = (1.0 - exp(-dist * uFog.x)) * uFog.y;
+  float m = uMist.z * clamp((uMist.x - wp.y) / uMist.y, 0.0, 1.0) * smoothstep(40.0, 320.0, dist);
+  return 1.0 - (1.0 - f) * (1.0 - m);
+}
+`;
+
 export const COMMON = /* glsl */ `
 uniform float uTime;
 uniform vec2 uSnap;
@@ -116,12 +124,7 @@ vec3 fogColor(vec3 toV) {
   return skyColor(normalize(vec3(toV.x, length(toV.xz) * 0.03, toV.z)));
 }
 
-float fogAmount(vec3 wp, float dist) {
-  float f = (1.0 - exp(-dist * uFog.x)) * uFog.y;
-  float m = uMist.z * clamp((uMist.x - wp.y) / uMist.y, 0.0, 1.0) * smoothstep(40.0, 320.0, dist);
-  return 1.0 - (1.0 - f) * (1.0 - m);
-}
-
+${FOG_AMOUNT}
 // Light from the two cones at a point. n is the surface normal there (pass
 // vec3(0.0) for things with no surface, like rain, to skip the facing term).
 uniform vec4 uSpotPos[2];
@@ -189,6 +192,9 @@ varying vec2 vUv;
 varying vec3 vAff;
 varying vec4 vFog;
 varying float vTexFade;
+#ifdef WIDE_GROUND
+  varying vec3 vGround;
+#endif
 
 #ifdef TWO_SIDED
   #define NDOT(a) (max(a, 0.0) + 0.22 * max(-(a), 0.0))
@@ -260,6 +266,9 @@ void main() {
   vUv = uv * uUv.xy + uUv.zw * uTime;
   vAff = vec3(vUv * clip.w, clip.w);
   vFog = vec4(fogColor(toV), fogAmount(wp.xyz, dist) * uFogK);
+  #ifdef WIDE_GROUND
+    vGround = toV;
+  #endif
   vTexFade = 1.0 - smoothstep(uTexFade.x, uTexFade.y, dist);
   #ifdef HOLE
     vHole = (uHole * wp).xyz;
@@ -269,6 +278,13 @@ void main() {
 
 const PSX_FRAG = /* glsl */ `
 uniform sampler2D map;
+#ifdef WIDE_GROUND
+  uniform vec2 uTexFade;
+  uniform float uFogK;
+  uniform vec2 uFog;
+  uniform vec3 uMist;
+  ${FOG_AMOUNT}
+#endif
 uniform float uAffine;
 uniform vec4 uCalm;
 uniform float uAlpha;
@@ -286,6 +302,9 @@ varying vec2 vUv;
 varying vec3 vAff;
 varying vec4 vFog;
 varying float vTexFade;
+#ifdef WIDE_GROUND
+  varying vec3 vGround;
+#endif
 #ifdef HOLE
   varying vec3 vHole;
 #endif
@@ -315,7 +334,16 @@ void main() {
   #ifdef CUTOUT
     if (t.a < 0.5) discard;
   #endif
-  vec3 col = mix(uTexAvg, t.rgb, vTexFade) * vColor;
+  float fade = vTexFade;
+  float fog = vFog.a;
+  #ifdef WIDE_GROUND
+    // At the back of a range a single triangle might be 400 m
+    // across. Its corners can all be in haze, even under your feet.
+    float d = length(vGround);
+    fade = 1.0 - smoothstep(uTexFade.x, uTexFade.y, d);
+    fog = fogAmount(cameraPosition + vGround, d) * uFogK;
+  #endif
+  vec3 col = mix(uTexAvg, t.rgb, fade) * vColor;
   #ifdef SHADE
     col *= 1.0 - texture2D(uShade, vShade).r * vec3(1.0, 0.94, 0.835);
   #endif
@@ -335,7 +363,7 @@ void main() {
   #ifdef ADDITIVE
     gl_FragColor = vec4(col * (1.0 - vFog.a) * uAlpha * t.a, 1.0);
   #else
-    col = mix(col, vFog.rgb, vFog.a);
+    col = mix(col, vFog.rgb, fog);
     #ifdef TRANSLUCENT
       gl_FragColor = vec4(col, t.a * uAlpha);
     #else
@@ -383,6 +411,8 @@ export interface PsxOptions {
   /** distances between which the texture fades to its own average colour, so
    *  far surfaces are calm instead of a shimmer of unfiltered texels */
   texFade?: [number, number];
+  /** Work out range per fragment on ground with large, widely spaced triangles. */
+  wideGround?: boolean;
   emissive?: RGB;
   alpha?: number;
   depthTest?: boolean;
@@ -407,6 +437,7 @@ export function psxMaterial(shared: Uniforms, o: PsxOptions): ShaderMaterial {
   if (o.lit !== false) defines.LIT = '';
   if (o.cut) defines.CUTOUT = '';
   if (o.shade) defines.SHADE = '';
+  if (o.wideGround) defines.WIDE_GROUND = '';
   if (o.roadShade) defines.ROAD_SHADE = '';
   if (o.twoSided) defines.TWO_SIDED = '';
   if (o.wind) defines.WIND = '';

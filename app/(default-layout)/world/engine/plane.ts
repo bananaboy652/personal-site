@@ -32,6 +32,7 @@
 import type { Object3D } from 'three';
 import { Airframe, type AirframePose, GEAR, HULL, PILOT_EYE, type PlaneGear, standing, stickTop } from './airframe';
 import type { V3 } from './builder';
+import { Shadow } from './skid';
 import { Deck } from './deck';
 import type { Engine } from './engine';
 import { clamp, hex, lerp, rad, smooth } from './math';
@@ -57,9 +58,6 @@ export interface PlaneOptions {
   trim?: string;
   /** what the prompt says when you can get in (default "Pilot") */
   label?: string;
-  /** How far from where it is parked there is anything to see, metres (default 2500). It may be flown
-   *  as far beyond that as anybody likes: it is only told, once, that it has left the map. */
-  range?: number;
   /** how high above where it is parked it will climb, metres (default 1200) */
   ceiling?: number;
 }
@@ -233,7 +231,6 @@ export class Plane extends Vehicle {
   /** where it is kept, and how it sits there */
   private nest: { x: number; y: number; z: number; heading: number; pitch: number; bank: number };
   private rest: { h: number; pitch: number };
-  private range: number;
   private ceiling: number;
   /** its own axes in the world: the way its nose points, its own top, and its right-hand side */
   private fx = 0;
@@ -314,8 +311,9 @@ export class Plane extends Vehicle {
   private shake = 0;
   private shakeV = 0;
   private jam = 0;
-  private told = { stuck: false, far: false, high: false };
+  private told = { stuck: false, high: false };
   private land: Solid | null = null;
+  private contact?: Shadow;
   private sea: number | null = null;
   private wet = 0;
   private splash = 0;
@@ -351,6 +349,7 @@ export class Plane extends Vehicle {
     });
     this.eng = engine;
     this.model = model;
+    if (o.gear !== 'floats') this.contact = new Shadow(o.parent, o.gear === 'skis');
     // its wing, its nose and its floats can be stood on, parked or adrift
     this.deck = new Deck(model.group, standing(o.gear).build(), 'metal');
     this.undercarriage = o.gear;
@@ -358,7 +357,6 @@ export class Plane extends Vehicle {
     this.feet = FEET[o.gear];
     this.on = this.pts.map(() => false);
     this.found = this.pts.map(() => o.at[1]);
-    this.range = o.range ?? 2500;
     this.ceiling = o.ceiling ?? 1200;
     this.sound = new PlaneVoice(engine.audio);
     // stand it on level ground at the height given (or on the water, for floats), as it will sit
@@ -535,7 +533,7 @@ export class Plane extends Vehicle {
     this.turns = 0;
     this.dozing = true;
     this.aboard = false;
-    this.told = { stuck: false, far: false, high: false };
+    this.told = { stuck: false, high: false };
     this.sync();
   }
 
@@ -823,13 +821,6 @@ export class Plane extends Vehicle {
       else if (pull < 0) cl = lerp(cl, least, -pull);
       this.aCmd += ((cl - CL0) / CLA - this.aCmd) * (1 - Math.exp(-dt / 0.12));
 
-      // A long way from home there is nothing more to see, and nothing to stop anybody going to look:
-      // it is said once, and that is all.
-      const far = Math.hypot(this.nest.x - this.x, this.nest.z - this.z);
-      if (far > this.range && !this.told.far) {
-        this.told.far = true;
-        this.eng.hud.shout('OFF THE MAP');
-      } else if (far < this.range - 150) this.told.far = false;
       // (A stick that was already over when it left the ground was steering it along the ground. It is
       // not taken for a wish to roll until it has been let go, or the ground is well below: or every
       // take-off with a turn in it would end on a wing tip.)
@@ -1372,6 +1363,7 @@ export class Plane extends Vehicle {
   override sync() {
     this.roll = -this.bank;
     super.sync();
+    this.contact?.fit(this.stood ? this.land : null, this.x, this.y, this.z, this.heading, this.agl);
     const p = this.posed;
     p.prop = this.turned;
     p.spin = this.turns;

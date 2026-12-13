@@ -42,6 +42,8 @@ import { Roofs } from '../../engine/roofs';
 import { Shade } from '../../engine/shade';
 import { Particles, precipitation } from '../../engine/fx';
 import { type Hud, MUTED } from '../../engine/hud';
+import { buildSock, DOWNWIND } from './airfield';
+import { Outfield } from '../../engine/outfield';
 import { ServiceLift, outerBay } from '../../engine/serviceLift';
 import { FarTower, Gate, Radio } from '../../engine/kit';
 import { type RGB, clamp, hex, lerp, noise2, rad, rng, scaleRGB, smooth } from '../../engine/math';
@@ -279,6 +281,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   private local: LocalTextures;
   private sky: Sky;
   private tower: FarTower;
+  private outfield!: Outfield;
   private gate!: Gate;
   private radio!: Radio;
   private truck!: Truck;
@@ -476,6 +479,10 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.drive.vehicle.interactable.hidden = () => !this.parked || !this.present;
     const [railX, railZ] = at(STOP_T - 56, TRACK_N - 3.6);
     const bay = outerBay('icefield', TOWER_AT, 2.3, -150, 104.042);
+    this.outfield = new Outfield({
+      e, bay, parent: this.root, tower: TOWER_AT, solid: this.ground, plane: () => this.afield.plane,
+      tex: this.tex, topping: this.local.snow, windsock: buildSock, wind: DOWNWIND,
+    });
     this.roofs.add([bay.at[0] - Math.sin(bay.angle) * 1.38, bay.at[1] + 1.31, bay.at[2] - Math.cos(bay.angle) * 1.38], [3.43, 3.53, 3.85], bay.angle);
     this.walk = {
       solid: this.ground,
@@ -932,7 +939,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     // (the summit tunnel's mouth is cut out of it, out of the picture and out of what is solid: see tunnel.ts)
     const cut = summitCut();
     const shade = this.own(new Shade(-246, -320, 616, 484));
-    const land = this.add(buildTerrain(), psxMaterial(shared, { shade, roadShade: true, map: this.local.snow, vertexColors: true, texFade: [50, 220], hole: cut }));
+    const land = this.add(buildTerrain(), psxMaterial(shared, { shade, wideGround: true, roadShade: true, map: this.local.snow, vertexColors: true, texFade: [50, 220], hole: cut }));
     this.solids.push(() => addCut(this.ground, land, cut));
     this.drawn = drawnLand(land, ...at(14, 109), 117);
 
@@ -1502,6 +1509,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.sky.setStars(Math.min(1.5, this.now.stars * (1 + 0.6 * this.darkK)));
     this.tower.awake = ease(this.tower.awake, this.towerK, 0.7);
     this.tower.update(dt, time);
+    this.outfield.update(time);
 
     // the valley: lamps down the road, the town, the train
     // One by one the road lights go out down the valley. After

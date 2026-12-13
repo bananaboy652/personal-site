@@ -10,7 +10,8 @@
 // that, and Land.ground() reads the mesh back, so that anything stood on the
 // ground stands on the triangles that are drawn, not on the formula.
 import { BufferGeometry, Float32BufferAttribute } from 'three';
-import { type RGB, clamp, fbm, hash2, lerp, mixRGB, noise2, rad, smooth } from '../../engine/math';
+import type { Builder, V3 } from '../../engine/builder';
+import { type RGB, TAU, clamp, fbm, hash2, lerp, mixRGB, noise2, rad, smooth } from '../../engine/math';
 
 /** where the page's camera stands: the top of the tor */
 export const TOR: [number, number] = [0, 0];
@@ -589,4 +590,30 @@ export function groundKind(x: number, z: number, y: number): Ground {
   if (nearPath(x, z) < 0.8) return 'dirt';
   if (Math.hypot(x, z) < 5) return 'rock';
   return 'grass';
+}
+
+/** The actual triangles under another station or the tower. */
+export function ridge(b: Builder, o: Island) {
+  const SEG = 18;
+  const rings = [0, ...(o.mast ? [6 / o.r, 16 / o.r] : []), 0.14, 0.3, 0.46, 0.62, 0.8, 1, 1.4, 2.1];
+  const P = (j: number, i: number): V3 => {
+    const a = (i / SEG) * TAU + o.seed;
+    const d = rings[j] * o.r;
+    const x = o.x + Math.sin(a) * d, z = o.z + Math.cos(a) * d;
+    return [x, islandHeight(o, x, z), z];
+  };
+  const C = (p: V3): RGB => {
+    const up = clamp((p[1] - CLOUD) / Math.max(o.top, 1));
+    const g = 0.3 + 0.22 * up + noise2(p[0] / 60, p[2] / 60, 5) * 0.08;
+    return [g * 0.95, g, g * 0.9];
+  };
+  for (let j = 0; j < rings.length - 1; j++) {
+    for (let i = 0; i < SEG; i++) {
+      const a = P(j, i), c = P(j, i + 1), d = P(j + 1, i + 1), e = P(j + 1, i);
+      const scale = o === CRAG ? 6.822 : 30;
+      const uv = (p: V3): [number, number] => [p[0] / scale, p[2] / scale];
+      if (j > 0) b.tri(a, d, c, uv(a), uv(d), uv(c), C(a), C(d), C(c));
+      b.tri(a, e, d, uv(a), uv(e), uv(d), C(a), C(e), C(d));
+    }
+  }
 }

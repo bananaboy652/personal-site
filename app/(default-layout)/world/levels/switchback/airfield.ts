@@ -64,7 +64,7 @@ const HUT: [number, number] = [-132, 39];
 const HUT_FACES = 25;
 
 /** The way the snow is blowing: what a rag or a windsock stands out along (radians about Y). */
-const DOWNWIND = Math.atan2(0.55, 0.25);
+export const DOWNWIND = Math.atan2(0.55, 0.25);
 
 const STAKE: RGB = [0.8, 0.82, 0.9];
 const WALL_A: RGB = [1.2, 0.92, 0.76];

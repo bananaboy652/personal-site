@@ -68,7 +68,7 @@ import { railLanding } from './halt';
 import { Night } from './night';
 import {
   CLOUD, CRAG, FENCE, GATEWAY, HUT, ISLANDS, type Island, LAYBY, Land, MAST, MAST_H, PATH, ROAD, ROAD_HALF, TOWER, TOWER_BASE, YARD,
-  cloudGeometry, groundKind, islandHeight, nearPath, nearRoad,
+  cloudGeometry, groundKind, islandHeight, nearPath, nearRoad, ridge,
 } from './land';
 import {
   BEACON_Y, BULB, type Builders, DECKS, DECK_R, GUY_AT, HORN, HUT_WIN, INSIDE, LAMP_PIVOT, MAST_HW, MAST_LADDER, PLINTH, ROOF_LADDER, ROOF_Y, ROOM,
@@ -82,6 +82,7 @@ import { powerLine } from './feeders';
 import { Stays, inspectionPath } from './stays';
 import { Kettle } from './kettle';
 import { Grid, hillRoad } from './hillRoad';
+import { Outfield } from '../../engine/outfield';
 import { ServiceLift, outerBay } from '../../engine/serviceLift';
 import { Shade } from '../../engine/shade';
 import { slate } from '../../engine/strata';
@@ -475,6 +476,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   private land = new Land();
   private detail = new Detail();
   private tower: FarTower;
+  private outfield: Outfield;
   private gate!: Gate;
   private radio!: Radio;
   private r = rng(707);
@@ -685,14 +687,20 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       ...this.footThings(),
     );
     this.setAtmos(HOURS.bluehour);
+    const bay = outerBay('moor', TOWER, 0.82, TOWER_BASE, -0.691);
+    this.outfield = new Outfield({
+      e: engine, bay, parent: this.root, tower: TOWER, solid: this.solid, plane: () => this.plane,
+      tex: this.tex, topping: this.tex.rock, wind: rad(180 - WIND_TO),
+      windsock: () => { const b = new Builder(); windsock(b); return b; },
+    });
     this.walk = {
       solid: this.solid,
       eye: 1.7,
       spawn: { pos: [0, 0.05, 0], yaw: 0 },
       arrivals: { sleeper: railLanding },
-      services: [new ServiceLift(engine, this.root, this.tex.white, outerBay('moor', TOWER, 0.82, TOWER_BASE, -0.691))],
+      services: [new ServiceLift(engine, this.root, this.tex.white, bay)],
       vehicles: [this.buggy, this.plane],
-      surface: (x, z, y) => this.low.kind(x, z, y) ?? groundKind(x, z, y),
+      surface: (x, z, y) => this.outfield.field.surface(x, z) ?? this.low.kind(x, z, y) ?? groundKind(x, z, y),
       tick: (dt, pl, v) => this.walkTick(dt, pl, v),
     };
   }
@@ -1169,32 +1177,9 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   private buildFar() {
     const shared = this.engine.shared;
     const b = new Builder();
-    const hill = (o: Island) => {
-      const SEG = 18;
-      const rings = [0, ...(o.mast ? [6 / o.r, 16 / o.r] : []), 0.14, 0.3, 0.46, 0.62, 0.8, 1, 1.4, 2.1];
-      const P = (j: number, i: number): V3 => {
-        const a = (i / SEG) * TAU + o.seed;
-        const d = rings[j] * o.r;
-        const x = o.x + Math.sin(a) * d, z = o.z + Math.cos(a) * d;
-        return [x, islandHeight(o, x, z), z];
-      };
-      const C = (p: V3): RGB => {
-        const up = clamp((p[1] - CLOUD) / Math.max(o.top, 1));
-        const g = 0.3 + 0.22 * up + noise2(p[0] / 60, p[2] / 60, 5) * 0.08;
-        return [g * 0.95, g, g * 0.9];
-      };
-      for (let j = 0; j < rings.length - 1; j++) {
-        for (let i = 0; i < SEG; i++) {
-          const a = P(j, i), c = P(j, i + 1), d = P(j + 1, i + 1), e = P(j + 1, i);
-          const uv = (p: V3): [number, number] => [p[0] / 30, p[2] / 30];
-          if (j > 0) b.tri(a, d, c, uv(a), uv(d), uv(c), C(a), C(d), C(c));
-          b.tri(a, e, d, uv(a), uv(e), uv(d), C(a), C(e), C(d));
-        }
-      }
-    };
-    for (const o of ISLANDS) hill(o);
-    hill(CRAG);
-    const mat = psxMaterial(shared, { map: this.tex.ground, vertexColors: true, texFade: [150, 700], fogScale: 0.8 });
+    for (const o of ISLANDS) ridge(b, o);
+    ridge(b, CRAG);
+    const mat = psxMaterial(shared, { map: this.tex.ground, vertexColors: true, texFade: [150, 700], wideGround: true, fogScale: 0.8 });
     this.farMat = mat;
     const hills = this.mesh(b, mat);
     if (hills) this.solid.add(hills, { wall: false });
@@ -1688,6 +1673,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     // overhead for somebody who lies down. night.ts says where they are.)
     this.night.turn(dt * lerp(1, 0.025, nk));
     this.tower.update(dt, time);
+    this.outfield.update(time);
     this.gate.update(dt, time);
     this.gateFill.uniforms.uAlpha.value = 0.2 + 0.03 * Math.sin(time * 0.8) + this.gate.energy * 0.5 + (e.hovered === this.gate.interactable ? 0.12 : 0);
     this.radio.update(dt, time);
@@ -2211,7 +2197,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     // the station's aeroplane, at the top of the strip with its nose down it. (It is behind the brow
     // of the yard, where the page's view cannot see it; it is there all the same, so that nothing appears as somebody steps in.)
     // (It may be flown as far as the tower on its crag, which is a long way: the chain of relays is the way there.)
-    this.plane = new Plane(e, { parent: this.root, gear: 'wheels', at: PLANE_AT, heading: PLANE_HEADING, body: '#e4dfd0', trim: '#b3271e', label: 'Pilot', range: 6400 });
+    this.plane = new Plane(e, { parent: this.root, gear: 'wheels', at: PLANE_AT, heading: PLANE_HEADING, body: '#e4dfd0', trim: '#b3271e', label: 'Pilot' });
     // (how it stands at home, for the ropes that tie it down there; and a glow for each of its lamps)
     this.plane.o.object.updateMatrixWorld(true);
     this.planeNest.copy(this.plane.o.object.matrixWorld);

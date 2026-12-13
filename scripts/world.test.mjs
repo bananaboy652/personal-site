@@ -1100,3 +1100,69 @@ test('A rider can brake the island trolley, finish the trip and send it back dow
     assert.ok(Math.hypot(player.x - p.x, player.z - p.z) > 95, 'stairs at ' + hz + ' Hz going ' + sign);
   }
 });
+
+test('The lift leaves a clear walk to a plane on the right gear and a straight departure for home', async () => {
+  const { Group, Mesh, Texture } = await import('three');
+  const { createShared } = await world('engine/shaders');
+  const { Builder } = await world('engine/builder');
+  const { Solid } = await world('engine/solid');
+  const { Plane } = await world('engine/plane');
+  const { FarTower } = await world('engine/kit');
+  const { Outfield } = await world('engine/outfield');
+  const { outerBay } = await world('engine/serviceLift');
+  const { buildTerrain, polar } = await world('levels/switchback/terrain');
+  const { ridge, TOWER, TOWER_BASE } = await world('levels/relay/land');
+  for (const skis of [true, false]) {
+    const solid = new Solid(), parent = new Group();
+    const scale = skis ? 2.3 : 0.82;
+    const tower = skis ? polar(22, 5990) : TOWER;
+    const base = skis ? -150 : TOWER_BASE;
+    const bay = outerBay(skis ? 'icefield' : 'moor', tower, scale, base, skis ? 104.042 : -0.691);
+    const e = { shared: createShared(), camera: new Group(), audio: { graph: () => null },
+      explore: {}, hud: {}, talk: {}, controls: keys() };
+    const tex = new Proxy({}, { get: () => new Texture() });
+    const b = new Builder();
+    if (!skis) ridge(b, CRAG);
+    solid.add(new Mesh(skis ? buildTerrain() : b.build()));
+    new FarTower(e, parent, { add: () => 0 }, {
+      x: tower[0], z: tower[1], base, scale, metal: tex.metal, white: tex.white, solid,
+    });
+    const v = new Plane(e, { gear: skis ? 'skis' : 'wheels', at: [20, 0, 70], heading: 0, parent });
+    const { field } = new Outfield({ e, bay, parent, tower, tex, solid, plane: () => v,
+      topping: tex.snow, windsock: () => new Builder().box(1, 0.2, 0.3), wind: 0.8 });
+    assert.equal(v.x, 20);
+    bay.arrive();
+    const p = new Player(), k = { ...keys(), f: 1 };
+    const [x, y, z] = bay.at;
+    p.place(x + Math.sin(bay.angle), y + 0.051, z + Math.cos(bay.angle), 0);
+    const walk = ([x, , z]) => {
+      for (let j = 0; j < 600; j++) {
+        if (Math.hypot(x - p.x, z - p.z) < 0.3) return;
+        p.yaw = Math.atan2(x - p.x, p.z - z) * 180 / Math.PI;
+        p.update(1 / 30, k, solid, null);
+      }
+      assert.fail('blocked approaching ' + [x, z]);
+    };
+    walk([x + Math.sin(bay.angle) * 8.26, y, z + Math.cos(bay.angle) * 8.26]);
+    walk(field.at(skis ? 79 : -53, skis ? 55 : 36));
+    walk(field.at(field.side * 24, skis ? 41 : 37));
+    walk(field.at(field.side * 2, 33));
+    assert.ok(Math.hypot(p.x - v.x, p.z - v.z) < 2.4);
+    for (const hz of [15, 60, 144]) {
+      v.reset();
+      bay.arrive();
+      v.occupied = true;
+      for (let i = 0; i < hz * 12 && field.local(v.x, v.z)[1] < 167; i++) {
+        v.update(1 / hz, 0, 1, false, solid, null);
+        assert.ok(!v.bumped && !v.stuck);
+      }
+      const [drift, along] = field.local(v.x, v.z);
+      assert.ok(v.airborne && Math.abs(drift) < 0.56 && along >= 167 && v.y > field.grade(along) + 7,
+        JSON.stringify({ skis, hz, along, drift, clearance: v.y - field.grade(along) }));
+      v.occupied = false;
+    }
+    v.reset();
+    assert.equal(v.x, 20);
+    v.dispose();
+  }
+});
