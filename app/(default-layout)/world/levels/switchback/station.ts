@@ -37,6 +37,36 @@ export function lineFrame(): Frame {
   const [x, z] = at(STOP_T, TRACK_N);
   return new Frame(x, RAIL_Y, z, LINE_YAW);
 }
+// Along the station front, turn back at walking speed, then
+// pull in beside the shelter. A straight approach to the steps
+// leaves room to reverse out of the stop even with a bus there.
+export function busTurn(f: Frame): P3[] {
+  const way: P3[] = [];
+  const lane = (x: number, z: number) => way.push(f.pt(x, 0.035, z));
+  lane(-86.21, 12.31);
+  lane(-83.1, 12.46);
+  lane(-80.9, 12.96);
+  lane(-78.1, 14.43);
+  lane(-75.4, 16.04);
+  lane(-73, 17);
+  lane(-69.5, 17.65);
+  for (let x = -65.5; x < -28; x += 4) lane(x, 17.75);
+  for (let i = 0; i <= 14; i++) {
+    const a = Math.PI * (i / 14 - 0.5);
+    lane(-28 + Math.cos(a) * 6.25, 24 + Math.sin(a) * 6.25);
+  }
+  for (let x = -31; x >= -63; x -= 4) lane(x, 30.25);
+  lane(-66.4, 29.64);
+  lane(-69.36, 28.19);
+  lane(-71.53, 25.85);
+  lane(-74.8, 21.42);
+  lane(-77.43, 19.14);
+  lane(-80.7, 17.78);
+  lane(-83.95, 17.16);
+  lane(-86.21, 17.09);
+  return way;
+}
+
 /** The platform in that frame: from x0 to x1, between its edge (z0) and its back (z1), `top` above the rails. */
 export const PLAT = { x0: -80, x1: 4, z0: 1.6, z1: 8.5, top: 1.1 };
 /** the building: from x0 to x1, its back wall and its front wall; and the wall between the waiting room and the office */
@@ -319,27 +349,32 @@ export function buildStation(kit: Kit, k: Batch, yard: P3[]): Station {
   }
   // the loop the bus turns in, and the way into it from the street
   {
-    const [cx, cz, ra, rb] = [-40, 22, 30, 6.5];
-    const ring: P3[] = [];
-    for (let i = 0; i <= 28; i++) {
-      const a = (i / 28) * Math.PI * 2;
-      const p = F.pt(cx + Math.cos(a) * ra, 0.03, cz + Math.sin(a) * rb);
-      ring.push(p);
+    const cx = -46, cz = 24;
+    const lane = busTurn(F);
+    ribbon(k.on('road'), lane, 4.72, ROAD);
+    ways.push({ pts: lane, half: 2.36, is: 'gravel' });
+    ways.push({ pts: [F.pt(-90, 0, 17), F.pt(-90, 0, 2.4)], half: 3.8, is: 'gravel' });
+    // Patch of swept snow between the lanes at the fork.
+    F.at(k.on('road')).quad([-85.8, 0.031, 17.3], [-71.2, 0.031, 22.7], [-70, 0.031, 17.4], [-85.8, 0.031, 11.9], [0, 0, 2, 1], ROAD);
+
+    // Low granite kerb and a barrel of undisturbed snow around
+    // the town clock. The ends follow the bus's turning circle.
+    const radius = 3.28;
+    const grey: RGB = [0.48, 0.54, 0.63];
+    const bed = (b: Builder, y: number) => F.at(b).translate(cx, y, cz);
+    bed(k.col, 0).box(36, 0.26, 2 * radius);
+    bed(k.on('conc'), -0.04).box(36, 0.21, 2 * radius, grey, STONE_B, 0.56);
+    for (let i = 0; i < 6; i++) {
+      bed(k.on('snow'), 0.17).translate(6 * i - 15, 0, 0).box(6, 0.1, 6.5, STONE_B, SNOW, 0.45);
     }
-    ribbon(k.on('road'), ring, 5, ROAD);
-    F.at(k.on('road')).quad([-86.2, 0.03, 24.5], [-72.4, 0.03, 24.5], [-72.4, 0.03, 19.5], [-86.2, 0.03, 19.5], [0, 0, 2, 1], ROAD);
-    // the island in the middle of it: a kerb, snow nobody has trodden, the town clock on its post
-    {
-      // (Its kerb is the side of a round thing squashed to this shape. Its top is laid apart, with the
-      // snow on it by the metre: as that round thing's lid it had one tile across the whole island,
-      // drawn out into streaks forty metres long.)
-      const sn = F.at(k.on('snow')).translate(cx, 0, cz);
-      sn.push().scale(1, 1, 0.105).prism(23.5, 22.6, 0.26, 20, { color: [0.9, 0.95, 1.06], colorTop: SNOW }).pop();
-      const rim = (i: number): [number, number, number] => [Math.cos((i / 20) * Math.PI * 2) * 22.6, 0.26, Math.sin((i / 20) * Math.PI * 2) * 22.6 * 0.105];
-      const uv = (q: [number, number, number]): [number, number] => [q[0] * 0.22, q[2] * 0.22];
-      for (let i = 0; i < 20; i++) sn.tri([0, 0.26, 0], rim(i + 1), rim(i), [0, 0], uv(rim(i + 1)), uv(rim(i)), SNOW, SNOW, SNOW);
+    for (const side of [-1, 1]) {
+      const end = (b: Builder, y: number) => bed(b, y).translate(side * 18, 0, 0);
+      end(k.col, 0).prism(radius, radius, 0.26, 20, { capTop: true });
+      end(k.on('conc'), -0.04).prism(radius, radius, 0.21, 20, { color: grey, colorTop: STONE_B });
+      end(k.on('snow'), 0.17).prism(3.25, 3.19, 0.096, 20, { color: STONE_B, colorTop: SNOW, capTop: true });
+      end(k.on('panel'), 0.12).translate(side * 2.8, 0, 0).prism(0.055, 0.055, 0.9, 6, { color: IRON });
+      for (const y of [0.64, 0.81]) end(k.on('glow'), y).translate(side * 2.8, 0, 0).prism(0.064, 0.064, 0.081, 6, { color: [0.95, 0.33, 0.08] });
     }
-    F.at(k.col).translate(cx, 0, cz).scale(1, 1, 0.105).prism(23.5, 22.6, 0.26, 20, { capTop: true });
     F.at(k.on('panel')).translate(cx, 0.1, cz).prism(0.11, 0.07, 3.3, 6, { color: IRON, colorTop: [0.4, 0.42, 0.5] });
     F.at(k.fence).translate(cx, 0, cz).box(0.24, 2.4, 0.24);
     for (const turn of [0, Math.PI]) {
@@ -362,7 +397,7 @@ export function buildStation(kit: Kit, k: Batch, yard: P3[]): Station {
     const [lx, lz] = F.local(p.x, p.z);
     const ly = p.y - RAIL_Y;
     // (the first hangs over the street on an arm; the rest stand on posts of their own along the kerb)
-    const px = i === 0 ? lx + 4.5 : lx;
+    const px = i === 0 ? lx - 4.5 : lx;
     F.at(k.on('panel')).translate(px, 0, lz).prism(0.09, 0.06, ly + (i === 0 ? 0.5 : -0.3), 6, { color: IRON, colorTop: [0.4, 0.42, 0.5] });
     F.at(k.fence).translate(px, 0, lz).box(0.22, 2.4, 0.22);
     if (i === 0) F.at(k.on('panel')).translate((px + lx) / 2, ly + 0.36, lz).box(4.6, 0.07, 0.07, IRON);
@@ -667,17 +702,17 @@ export function furnishStation(k: Batch): TownLamp[] {
   bench(-30, PLAT.z1 - 0.6, Math.PI);
   // the forecourt: the bus stop and its shelter by the river wall
   {
-    const p = F.pt(-40, 0, 30.5);
+    const p = F.pt(-46, 0, 33.8);
     buildShelter(k.on('panel'), k.on('wood'), k.on('snow'), p.x, p.y, p.z, LINE_YAW + Math.PI);
-    F.at(k.fence).translate(-40, 0, 31.2).box(2.8, 2.2, 0.2);
-    F.at(k.on('panel')).translate(-37.2, 0, 29.6).box(0.07, 2.5, 0.07, [0.9, 0.9, 0.95]);
-    F.at(k.on('panel')).translate(-37.2, 2.3, 29.6).rotateX(Math.PI / 2).translate(0, -0.03, 0).prism(0.3, 0.3, 0.06, 10, { color: [0.2, 0.36, 0.85], capTop: true, capBottom: true });
-    write(F.at(k.on('text')).translate(-37.2, 2.22, 29.6).rotateY(Math.PI).translate(0, 0, 0.035), 'BUS', 0.14, WHITE);
-    F.at(k.on('panel')).translate(-37.2, 1.4, 29.6).box(0.34, 0.5, 0.03, WHITE);
+    F.at(k.fence).translate(-46, 0, 34.5).box(2.8, 2.2, 0.2);
+    F.at(k.on('panel')).translate(-43.2, 0, 32.9).box(0.07, 2.5, 0.07, [0.9, 0.9, 0.95]);
+    F.at(k.on('panel')).translate(-43.2, 2.3, 32.9).rotateX(Math.PI / 2).translate(0, -0.03, 0).prism(0.3, 0.3, 0.06, 10, { color: [0.2, 0.36, 0.85], capTop: true, capBottom: true });
+    write(F.at(k.on('text')).translate(-43.2, 2.22, 32.9).rotateY(Math.PI).translate(0, 0, 0.035), 'BUS', 0.14, WHITE);
+    F.at(k.on('panel')).translate(-43.2, 1.4, 32.9).box(0.34, 0.5, 0.03, WHITE);
   }
   // a telephone box, lit inside
   {
-    const at0 = (b: Builder) => F.at(b).translate(-79.5, 0, 16.5);
+    const at0 = (b: Builder) => F.at(b).translate(-80.65, 0, 9.1);
     const green: RGB = [0.2, 0.42, 0.36];
     for (const [ax, az] of [[-0.42, -0.42], [0.42, -0.42], [-0.42, 0.42], [0.42, 0.42]]) at0(k.on('panel')).translate(ax, 0, az).box(0.07, 2.2, 0.07, green);
     at0(k.on('panel')).translate(0, 2.2, 0).box(1.0, 0.16, 1.0, green);
@@ -688,7 +723,7 @@ export function furnishStation(k: Batch): TownLamp[] {
     at0(k.on('glow')).translate(0, 2.14, 0).box(0.5, 0.05, 0.5, [1.6, 1.6, 1.3]);
     at0(k.fence).box(0.96, 2.2, 0.96);
     // (its light is the panel in its roof: just under that)
-    const p = F.pt(-79.5, 2.06, 16.5);
+    const p = F.pt(-80.65, 2.06, 9.1);
     k.light(p, [1.3, 1.35, 1.1], 5);
     lamps.push({ at: p, color: [0.9, 0.95, 0.75], size: 0.7 });
   }
