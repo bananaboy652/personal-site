@@ -1,6 +1,6 @@
 // Surfaces for the Relay: what a transmitter station on a moor is made of.
 // All generated, all 64 pixels or under, all from short palettes.
-import type { DataTexture } from 'three';
+import { type DataTexture, LinearFilter } from 'three';
 import { CELL, COLS, advance, cellXY, fontAtlas, glyphSize, runeRows, shift } from '../../engine/font';
 import { type RGB, fbm, hash2, hex, rng, smooth } from '../../engine/math';
 import { makeTexture, ramp } from '../../engine/textures';
@@ -333,9 +333,21 @@ function bents() {
   }, false);
 }
 
+// Seamless noise for cloud seen from within. Filter in both directions
+// so the wind can move by a fraction of a cell.
+function scud() {
+  const t = makeTexture(128, 128, (x, y) => {
+    const n = smooth(0.27, 0.81, fbm(x / 16, y / 16, 516, 4, 8));
+    return [n, n, n];
+  });
+  t.minFilter = t.magFilter = LinearFilter;
+  return t;
+}
+
 export function relayTextures() {
   return {
     bents: bents(),
+    scud: scud(),
     gravel: gravel(),
     tarmac: tarmac(),
     concrete: concrete(),

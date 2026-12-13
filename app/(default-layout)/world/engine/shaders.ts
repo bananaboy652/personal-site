@@ -1176,10 +1176,10 @@ export function postMaterial() {
       uVignette: { value: 0.55 },
       uFade: { value: 0 },
       uAlong: { value: new Vector4() },
-      uSeaRays: { value: new Matrix3() },
-      uSeaEye: { value: new Vector4() },
-      uSeaTint: { value: new Vector4(0, 0, 0, 0) },
-      tSeaMist: { value: null },
+      uMistRays: { value: new Matrix3() },
+      uMistEye: { value: new Vector4() },
+      uMistTint: { value: new Vector4(0, 0, 0, 0) },
+      tMist: { value: null },
       uCloud: { value: 0 },
       uFlash: { value: v3() },
       uScope: { value: new Vector4(0.5, 0.5, 0.45, 0) },
@@ -1198,25 +1198,26 @@ export function postMaterial() {
       uniform float uVignette;
       uniform float uFade;
       uniform vec4 uAlong;
-      uniform mat3 uSeaRays;
-      uniform vec4 uSeaEye;
-      uniform vec4 uSeaTint;
-      uniform sampler2D tSeaMist;
+      uniform mat3 uMistRays;
+      uniform vec4 uMistEye;
+      uniform vec4 uMistTint;
+      uniform sampler2D tMist;
       uniform float uCloud;
       // Integral of (1 - x²)² over the part of a sightline in cloud.
       float bank(float x) {
         x = clamp(x, -1.0, 1.0);
         return x * (1.0 + x*x * (0.2*x*x - 2.0/3.0));
       }
-      // Sea mist is deepest eight metres up. Work out how far this
-      // particular ray travels through it before it meets the scene.
+      // How far through mist does this ray go before hitting ground?
       // Sample the wind at the middle of that crossing. No card edges
       // to see from the water, no hard line through the trees.
-      vec3 overWater(vec3 colour, vec2 uv, float metres) {
-        vec3 ray = uSeaRays * vec3(uv - 0.5, 1.0);
+      vec3 throughMist(vec3 colour, vec2 uv, float metres) {
+        vec3 ray = uMistRays * vec3(uv - 0.5, 1.0);
         float reach = min(metres, 2600.0);
-        float a = (uSeaEye.y - 8.0) / 11.5;
-        float dy = ray.y / 11.5;
+        bool hill = uMistTint.w > 1.5;
+        float scale = hill ? 17.4 : 11.5;
+        float a = uMistEye.y / scale;
+        float dy = ray.y / scale;
         float b = a + dy * reach;
         if (min(a,b) >= 1.0 || max(a,b) <= -1.0) return colour;
         float near = min(5.0, reach);
@@ -1228,11 +1229,37 @@ export function postMaterial() {
         float exit = min(reach - near, (1.0 - a * sign(dy)) / max(abs(dy), 0.00001));
         // Don't look all the way to the horizon for the nearest wisp.
         float middle = enter + min(0.5 * (exit - enter), 190.0);
-        vec2 p = uSeaEye.xz + ray.xz * (near + middle);
+        vec2 p = uMistEye.xz + ray.xz * (near + middle);
+        if (hill) {
+          // From the tor you see the rolling tops. On the way down
+          // you also see the depths, especially along the contour,
+          // when looking almost level across the next hairpin.
+          float h = uMistEye.y;
+          float skirt = 1.0 - smoothstep(4.0, 26.0, abs(h));
+          // Let the lit tops keep their relief near the horizon.
+          skirt *= 1.0 - 0.8 * smoothstep(4.0, 14.0, h) * smoothstep(55.0, 285.0, metres);
+          // Sample out in front, on two oblique planes. Sampling
+          // right at the exit would give a streak on the horizon
+          // where a tiny change in pitch moves it hundreds of metres.
+          vec3 stepRay = normalize(ray);
+          float visible = min(94.0, length(ray) * reach);
+          float sampleAt = min(26.0, 0.59 * visible);
+          vec3 air = uMistEye.xyz + stepRay * sampleAt;
+          vec2 wind = uMistEye.w * vec2(0.0095, -0.0042);
+          vec2 cloud = air.xz + air.y * vec2(-0.617, 1.7);
+          float folds = texture2D(tMist, cloud * 0.0074 + wind).r;
+          air += stepRay * min(18.0, visible * 0.23);
+          cloud = air.zx + air.y * vec2(-1.42, -0.9);
+          float swirl = texture2D(tMist, cloud * 0.013 + wind.yx * 1.76).r;
+          float k = (folds * 0.62 + swirl * 0.38 - 0.5) * (1.0 - smoothstep(7.0, 23.0, h));
+          float haze = 1.0 - exp(-length(ray) * max(0.0, path) * (0.044 + 0.049 * k));
+          vec3 tint = uMistTint.xyz * (1.0 + 0.146 * k);
+          return mix(colour, tint, skirt * haze);
+        }
         float shore = 1.0 - smoothstep(-116.0, -34.0, p.y);
-        float weather = texture2D(tSeaMist, p / vec2(276.0, 191.0) + uSeaEye.w * vec2(0.0043, 0.0013)).a;
+        float weather = texture2D(tMist, p / vec2(276.0, 191.0) + uMistEye.w * vec2(0.0043, 0.0013)).a;
         float thick = 1.0 - exp(-0.013 * length(ray) * max(0.0, path));
-        return mix(colour, uSeaTint.xyz, thick * (0.08 + 0.206 * weather) * shore);
+        return mix(colour, uMistTint.xyz, thick * (0.08 + 0.206 * weather) * shore);
       }
       uniform vec3 uFlash;
       uniform vec4 uScope;
@@ -1254,7 +1281,7 @@ export function postMaterial() {
           float edge = smoothstep(0.12, 0.4, dz * metres / uClip.x);
           c = mix(c, texture2D(tScene, centre).rgb, coarse * (1.0 - edge));
         }
-        if (uSeaTint.w > 0.0 && metres > 5.0) c = overWater(c, vUv, metres);
+        if (uMistTint.w > 0.0 && metres > 5.0) c = throughMist(c, vUv, metres);
         if (uCloud > 0.0 && metres > 2.6) {
           vec2 uv = vUv - 0.5;
           float along = dot(uv, uAlong.xy) + uAlong.z;

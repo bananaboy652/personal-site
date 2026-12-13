@@ -211,7 +211,8 @@ export interface Level {
   hud?(hud: Hud): void;
   /** present if the world can be walked around in */
   walk?: Walk;
-  seaMist?: { water: number; tint: Vector3; clouds: Texture };
+  /** A bank of drifting fog centred on a fixed height in the world. */
+  mistLayer?: { kind: 'coast' | 'hill'; y: number; tint: Vector3; clouds: Texture };
   /** Who is about. `will` is where the site's owner is to be found, to be talked to (the figure and
    *  the talk are the engine's; a level only says where he is and what he is doing there). */
   cast?: { will?: Spot };
@@ -1702,20 +1703,20 @@ export class Engine {
     }
     u.uFade.value = f.v;
     u.uCloud.value = ex.on && w?.lift ? w.lift.mist(this.camera, u.uAlong.value) : 0;
-    const mist = this.level?.seaMist;
-    if (mist) {
+    const mist = this.level?.mistLayer;
+    if (mist && (mist.kind === 'coast' || Math.abs(this.camera.position.y - mist.y) < 48)) {
       this.camera.updateMatrixWorld();
       const { x, y, z } = this.camera.position;
       const m = this.camera.matrixWorld.elements, p = this.camera.projectionMatrix.elements;
-      u.uSeaRays.value.set(2 * m[0] / p[0], 2 * m[4] / p[5], -m[8],
+      u.uMistRays.value.set(2 * m[0] / p[0], 2 * m[4] / p[5], -m[8],
                           2 * m[1] / p[0], 2 * m[5] / p[5], -m[9],
                           2 * m[2] / p[0], 2 * m[6] / p[5], -m[10]);
-      u.uSeaEye.value.set(x, y - mist.water, z, this.time);
-      u.uSeaTint.value.set(mist.tint.x, mist.tint.y, mist.tint.z, 1);
-      u.tSeaMist.value = mist.clouds;
+      u.uMistEye.value.set(x, y - mist.y, z, this.time);
+      u.uMistTint.value.set(mist.tint.x, mist.tint.y, mist.tint.z, mist.kind === 'hill' ? 2 : 1);
+      u.tMist.value = mist.clouds;
     } else {
-      u.uSeaTint.value.w = 0;
-      u.tSeaMist.value = null;
+      u.uMistTint.value.w = 0;
+      u.tMist.value = null;
     }
     this.flashV.multiplyScalar(Math.exp(-real * 9));
     (u.uFlash.value as Vector3).copy(this.flashV);

@@ -202,7 +202,7 @@ export default class Overlook implements Level {
   private tide = new Tide();
   private reflection!: Reflection;
   private waterMat!: ShaderMaterial;
-  seaMist: NonNullable<Level['seaMist']>;
+  mistLayer: NonNullable<Level['mistLayer']>;
   private beamMat!: ShaderMaterial;
   /** the tower's plating, and how dark it has gone (1 as the weather lights it, next to nothing for somebody inside it) */
   private towerMat!: ShaderMaterial;
@@ -321,7 +321,7 @@ export default class Overlook implements Level {
   constructor(private engine: Engine) {
     const shared = engine.shared;
     this.tex = createTextures();
-    this.seaMist = { water: SEA, tint: new Vector3(), clouds: this.tex.fogNoise };
+    this.mistLayer = { kind: 'coast', y: SEA + 8, tint: new Vector3(), clouds: this.tex.fogNoise };
     this.glows = new GlowBatch(shared, 190);
     this.flames = new FlameBatch(shared, this.tex.waterNoise, 16);
     this.embers = new Particles(shared, 200, 'add', 3, 0.5);
@@ -1862,7 +1862,7 @@ export default class Overlook implements Level {
     (wu.uWaterDeep.value as Vector3).set(m.waterDeep[0], m.waterDeep[1], m.waterDeep[2]);
     (wu.uWaterTint.value as Vector3).set(m.waterTint[0], m.waterTint[1], m.waterTint[2]);
     (wu.uGlitCol.value as Vector3).set(m.glitter[0], m.glitter[1], m.glitter[2]);
-    this.seaMist.tint.set(...m.mistTint);
+    this.mistLayer.tint.set(...m.mistTint);
   }
 
   update(dt: number, time: number) {

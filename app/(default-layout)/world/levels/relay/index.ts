@@ -485,6 +485,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
 
   // materials
   private groundMat!: ShaderMaterial;
+  mistLayer: NonNullable<Level['mistLayer']>;
   private cloudMat!: ShaderMaterial;
   private stays = new Stays();
   private wireMat!: ShaderMaterial;
@@ -614,6 +615,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     // (night.ts keeps the engine's plain scatter of stars, which comes first, and leaves its band out: see there)
     const plain = 1300;
     this.sky = new Sky(shared, this.tex, { stars: plain, band: 1000, clouds: 9, cloudBand: [1.6, 7.5], seed: 31 });
+    this.mistLayer = { kind: 'hill', y: CLOUD - 1.2, tint: new Vector3(), clouds: this.rt.scud };
     this.sky.drift = 0.0006;
     this.root.add(this.sky.group);
     this.night = new Night(shared, this.sky, plain);
@@ -1123,7 +1125,8 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
           vCol = col;
           float f = (1.0 - exp(-dist * uFog.x * 1.25)) * uFog.y;
           vFog = vec4(fogColor(toV), f);
-          vA = aAmount * smoothstep(4.0, 34.0, dist);
+          float sunk = 1.0 - smoothstep(1.0, 13.0, cameraPosition.y - uCloudY);
+          vA = aAmount * smoothstep(4.0 + 53.0 * sunk, 34.0 + 102.0 * sunk, dist);
           vUvA = wp.xz * 0.0052 + vec2(t * 0.0021, t * 0.0013);
           vUvB = wp.xz * 0.0147 - vec2(t * 0.0031, -t * 0.0017);
           gl_Position = psxSnap(projectionMatrix * viewMatrix * wp);
@@ -1584,6 +1587,11 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       const red = under * this.pulse * smooth(420, 60, Math.hypot(e.camera.position.x - MAST[0], e.camera.position.z - MAST[1]));
       (u.uZenith.value as Vector3).x += 0.3 * red;
       (u.uMid.value as Vector3).x += 0.12 * red;
+    }
+    if (eyeY < CLOUD + 48) {
+      this.mistLayer.tint.copy(this.cloudMat.uniforms.uShade.value)
+        .lerp(this.cloudMat.uniforms.uLit.value, 0.446)
+        .lerp(u.uHorCool.value, 0.83 * under);
     }
     this.under = under;
     this.nightWas = nk;
