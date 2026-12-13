@@ -10,8 +10,7 @@
        page moves when the buttons do. */
     height: 44px;
     margin-top: var(--controls-gap, 1.05rem);
-    /* (a title block set against the right says so: see the Games page) */
-    justify-content: var(--controls-justify, flex-start);
+    justify-content: flex-start;
 
     /* (the title blocks these sit in set type large and tight: none of that is wanted here) */
     font-size: 1rem;

@@ -160,6 +160,8 @@ export interface Shot {
   yaw: number;
   pitch: number;
   fov: number;
+  /** Keep both sides of a narrow view in shot on a tall phone. */
+  minHorizontal?: number;
   look?: [number, number, number];
 }
 
@@ -845,12 +847,18 @@ export class Engine {
     this.pose = this.resolve(shot, this.aimFor(shot));
   }
 
+  private lens(shot: Shot) {
+    if (!shot.minHorizontal) return shot.fov;
+    const half = Math.tan(rad(shot.minHorizontal) / 2);
+    return clamp(2 * deg(Math.atan(half / this.camera.aspect)), shot.fov, 90);
+  }
+
   /** The bearing that puts the level's subject where the page leaves room, for a view of this width. */
   private aimFor(shot: Shot): number {
     const cam = this.camera;
     const usingPortrait = this.portrait && !!this.level?.portraitShots;
     const narrow = usingPortrait || this.scope.t > 0 ? 0 : 1 - smooth(0.7, 1.35, cam.aspect);
-    const tanHalf = Math.tan(rad(shot.fov + narrow * 9) / 2) * cam.aspect;
+    const tanHalf = Math.tan(rad(this.lens(shot) + narrow * 9) / 2) * cam.aspect;
     return (this.level?.focusAz ?? 0) - deg(Math.atan((this.focus.x - 0.5) * 2 * tanHalf));
   }
 
@@ -947,9 +955,9 @@ export class Engine {
       const dx = s.look[0] - s.pos[0];
       const dy = s.look[1] - s.pos[1];
       const dz = s.look[2] - s.pos[2];
-      return { x: s.pos[0], y: s.pos[1], z: s.pos[2], yaw: deg(Math.atan2(dx, -dz)) + s.yaw, pitch: deg(Math.atan2(dy, Math.hypot(dx, dz))) + s.pitch, fov: s.fov };
+      return { x: s.pos[0], y: s.pos[1], z: s.pos[2], yaw: deg(Math.atan2(dx, -dz)) + s.yaw, pitch: deg(Math.atan2(dy, Math.hypot(dx, dz))) + s.pitch, fov: this.lens(s) };
     }
-    return { x: s.pos[0], y: s.pos[1], z: s.pos[2], yaw: aim + s.yaw, pitch: s.pitch, fov: s.fov };
+    return { x: s.pos[0], y: s.pos[1], z: s.pos[2], yaw: aim + s.yaw, pitch: s.pitch, fov: this.lens(s) };
   }
 
   private updateCamera(dt: number, real: number) {
@@ -1018,7 +1026,7 @@ export class Engine {
     fo.x += (fo.target - fo.x) * (1 - Math.exp(-dt * 4));
     const usingPortrait = this.portrait && !!this.level?.portraitShots;
     const narrow = usingPortrait || sk.t > 0 ? 0 : 1 - smooth(0.7, 1.35, cam.aspect);
-    const fovGuess = this.to.fov + narrow * 9;
+    const fovGuess = this.lens(this.to) + narrow * 9;
     const tanHalf = Math.tan(rad(fovGuess) / 2) * cam.aspect;
     let aim = (this.level?.focusAz ?? 0) - deg(Math.atan((fo.x - 0.5) * 2 * tanHalf));
     const an = this.level?.anchor;

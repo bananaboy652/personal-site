@@ -210,7 +210,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   readonly id = 'switchback';
   readonly title = 'Switchback';
   // yaw is an offset from the aim the engine works out for the view's centre
-  // Every view is from the same spot (it is where the visitor stands, and the traffic mirror shows them standing there); they differ in tilt and lens.
+  // The lay-by seen from the spot where the visitor stands.
   shots: Record<string, Shot> = {
     home: { pos: [0, 1.9, 0], yaw: 0, pitch: 3, fov: 50 },
     games: { pos: [0, 1.94, 0], yaw: 0, pitch: 2, fov: 46 },
@@ -220,7 +220,9 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   // The view is tilted up so that the moon hangs just under the name and the lay-by fills the foot of it.
   portraitShots: Record<string, Shot> = {
     home: { pos: [0, 1.9, 0], yaw: 0, pitch: 8, fov: 66 },
-    games: { pos: [0, 1.94, 0], yaw: 0, pitch: 8.3, fov: 64 },
+    // Half a pace up the bank to see past the rail. The angular
+    // span runs from the stone gate to the outside of the machine.
+    games: { pos: [0.08, 2.44, 0.886], yaw: 0, pitch: 11.67, fov: 66, minHorizontal: 45.26 },
     media: { pos: [0, 1.9, 0], yaw: 0, pitch: 10, fov: 68 },
   };
   // the view is composed around the gap between the tower and the truck
@@ -229,7 +231,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   // The vending machine holds the right-hand edge of the picture on any shape of window: the lamp, the
   // truck, the fox, the moon and the tower all fall to the left of it. Where the page's panels would
   // stand in front of the fox, the view turns a little further to bring it clear.
-  anchor = { at: [MACHINE[0], 1, MACHINE[1]] as [number, number, number], x: 0.93, portraitX: 0.84, keep: [FOX_HOME[0], 0.4, FOX_HOME[1]] as [number, number, number], most: 0.975 };
+  anchor = { at: [MACHINE[0], 1, MACHINE[1]] as [number, number, number], x: 0.93, portraitX: 0.91, keep: [FOX_HOME[0], 0.4, FOX_HOME[1]] as [number, number, number], most: 0.975 };
   audio: AudioSpec = {
     root: 52,
     // E with no third, then up through A and B minor to D: open, a little lonely
@@ -552,9 +554,9 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.timeline = null;
     this.rest();
     if (kind === 'none') return;
-    const home = e.portrait ? this.portraitShots.home : this.shots.home;
+    const home = e.portrait ? this.portraitShots.games : this.shots.games;
     // (the camera never leaves the spot the visitor stands on, so it can only rise a hand's breadth)
-    const lifted = (dPitch: number, dFov: number, dy: number): Shot => ({ pos: [home.pos[0], home.pos[1] + dy, home.pos[2]], yaw: home.yaw, pitch: home.pitch + dPitch, fov: home.fov + dFov });
+    const lifted = (dPitch: number, dFov: number, dy: number): Shot => ({ pos: [home.pos[0], home.pos[1] + dy, home.pos[2]], yaw: home.yaw, pitch: home.pitch + dPitch, fov: home.fov + dFov, minHorizontal: home.minHorizontal });
     e.setFade(1);
     const t = (this.timeline = new Timeline());
     if (kind === 'quick') {

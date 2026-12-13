@@ -149,7 +149,7 @@ main {
   overflow-x: clip;
 }
 
-section[id] {
+section[id], [data-below] {
   scroll-margin-top: calc(var(--edge-top) + 54px);
 }
 
