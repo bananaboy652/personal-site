@@ -342,6 +342,26 @@ export function buildTerrain(): BufferGeometry {
       }
     }
   }
+  // Out at the foot of the ropeway a single triangle can be wider
+  // than the station. Lay the turning yard to the station datum so
+  // the stair, wheel tracks and surrounding snow meet at one level.
+  const yard = [
+    [-4, -6], [-4, 7], [-1, 10], [6, 11.5], [10, 14], [16.5, 14.8],
+    [19, 12], [19.5, -5], [17, -12], [10, -14], [1, -12],
+  ];
+  const pad = (u: number, s: number, dip = 0) => {
+    const [x, y, z] = PASS_LINE.point(u, -1.07 - dip, s);
+    pos.push(x, y, z);
+    uv.push(x * US, z * US);
+    cols.push(...(dip ? [0.6, 0.73, 0.91] : [0.92, 0.99, 1.08]));
+  };
+  const batter = (u: number, s: number) => pad(u + 0.82 * (u - 7), s * 1.69, 8.5);
+  for (let j = 0; j < yard.length; j++) {
+    const [a, b] = yard[j], [u, v] = yard[(j + 1) % yard.length];
+    pad(7, 0); pad(a, b); pad(u, v);
+    pad(a, b); batter(a, b); batter(u, v);
+    pad(a, b); batter(u, v); pad(u, v);
+  }
   const g = new BufferGeometry();
   g.setAttribute('position', new Float32BufferAttribute(pos, 3));
   g.setAttribute('uv', new Float32BufferAttribute(uv, 2));

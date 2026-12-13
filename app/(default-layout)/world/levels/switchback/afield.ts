@@ -1,15 +1,12 @@
+import { FORK, serviceRoad } from './serviceRoad';
 import { scarp } from './scarp';
 import { cutting } from './cutting';
 import { passWalk } from './passWalk';
 import { onTrace } from './traverse';
 // THE SWITCHBACK, FURTHER AFIELD
-// Everything that is only there for somebody who steps into the scene and goes
-// somewhere: the loop bridge down from the lay-by, the road below made into
-// something a truck can be driven on, the town at the bottom on the ice,
-// the things that are not on the way to anywhere, and up
-// the closed road the other way, the airfield (see airfield.ts).
-// It all hangs on one group that is hidden unless somebody is walking about,
-// and its lights are out then too: the framed view never sees any of it.
+// The valley is visible from the lay-by. Close up, the bridge carries
+// the road to the bath and down to the town on the ice. The closed
+// road in the other direction climbs to the airfield.
 import { type Group, type Material, Mesh, type ShaderMaterial, Vector3 } from 'three';
 import { person } from '../../cast/human';
 import type { BakedLight } from '../../engine/builder';
@@ -85,7 +82,7 @@ const WARM: RGB = [1.5, 0.9, 0.42];
 const LANTERNS = 34;
 
 /** where the town's streets come out into its main street (t, n): the plough leaves no ridge across them */
-const MOUTHS: [number, number][] = [[MAIN_T, 623], [MAIN_T, 690.5]];
+const MOUTHS: [number, number][] = [FORK, [MAIN_T, 623], [MAIN_T, 690.5]];
 
 const v3 = (p: P3, lift = 0) => new Vector3(p.x, p.y + lift, p.z);
 
@@ -181,6 +178,7 @@ export class Afield {
     };
     hull.add(snowB, () => banks(snowB, road, 7.6, BANK, floor, 3.8, windrow(road, () => c.loop)), true, false);
     poles(bits, road, 7.6, 58);
+    serviceRoad(road, floor, hull, snowB, bits);
     // its lamps were only ever lights hanging in the air: give each a standard to hang from
     c.lamps.forEach((l, i) => {
       const [x, ly, z] = l.pos;

@@ -691,6 +691,40 @@ test('The slate and its broken faces leave the mountain road and both shoulders 
   }
 });
 
+test('The ropeway service road has a steady grade, a clear track and a level turning yard', async () => {
+  const { Mesh } = await import('three');
+  const { PASS_LINE } = await world('engine/cable');
+  const { Solid } = await world('engine/solid');
+  const { Builder } = await world('engine/builder');
+  const { buildTerrain, plantPines } = await world('levels/switchback/terrain');
+  const { BRIDGE } = await world('levels/switchback/town');
+  const { across, descentPath, Hull, nearest } = await world('levels/switchback/road');
+  const { serviceRoad } = await world('levels/switchback/serviceRoad');
+  const land = new Solid().add(new Mesh(buildTerrain()));
+  const floor = (x, z) => land.floor(x, z);
+  const road = descentPath(floor, BRIDGE[0]);
+  const snow = new Builder();
+  const path = serviceRoad(road, floor, new Hull(), snow, new Builder());
+  const surface = new Solid().add(new Mesh(snow.build()));
+  assert.ok(nearest(road, path[0].x, path[0].z).d < 0.3);
+  for (const tree of plantPines()) assert.ok(nearest(path, tree.x, tree.z).d > 4);
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1], b = path[i];
+    assert.ok(Math.abs(a.y - b.y) < 0.1251 * Math.hypot(a.x - b.x, a.z - b.z));
+    const [dx, dz] = across(path, i);
+    for (const w of [-0.73, 0.73]) {
+      const x = b.x + w * dx, z = b.z + w * dz;
+      const fill = surface.floor(x, z) - floor(x, z);
+      if (i === path.length - 1) assert.ok(Math.abs(fill) < 0.08, 'end of tracks at ' + w);
+      else assert.ok(fill > 0, 'ground through rut at ' + [i, w]);
+    }
+  }
+  for (const u of [8.6, 13, 16]) {
+    const [x, y, z] = PASS_LINE.point(u, -1.07, 0);
+    assert.ok(Math.abs(y - floor(x, z)) < 0.01, 'across yard at ' + u);
+  }
+});
+
 test('The mountain bus keeps a continuous turning circle from the lay-by to the platform and back', async () => {
   const { loopPath, descentPath, benchPath, nearest } = await world('levels/switchback/road');
   const { heightAt } = await world('levels/switchback/terrain');
