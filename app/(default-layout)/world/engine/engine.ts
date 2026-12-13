@@ -455,6 +455,16 @@ export class Engine {
 
   /* ---- lifecycle ---- */
 
+  /** Let go of the departing level, including voices which have their own
+   * audio nodes outside the scene graph. Keep the visitor for the crossing. */
+  releaseLevel() {
+    const level = this.level;
+    this.level = null;
+    this.hovered = null;
+    for (const v of level?.walk?.vehicles ?? []) v.dispose();
+    level?.dispose();
+  }
+
   /** Swap a level in. The one before, if any, should already be disposed. */
   setLevel(level: Level, shot = this.shotName) {
     clearLights(this.shared);
@@ -499,8 +509,7 @@ export class Engine {
     this.observer.disconnect();
     document.removeEventListener('visibilitychange', this.onVisibility);
     this.people.dispose();
-    this.level?.dispose();
-    this.level = null;
+    this.releaseLevel();
     this.audio.dispose();
     this.hud.dispose();
     this.knife.dispose();
@@ -513,8 +522,9 @@ export class Engine {
   }
 
   private onVisibility = () => {
-    this.audio.pause(document.hidden);
-    if (document.hidden) this.stop();
+    const pause = document.hidden || this.renderer.getContext().isContextLost();
+    this.audio.pause(pause);
+    if (pause) this.stop();
     else this.start();
   };
 

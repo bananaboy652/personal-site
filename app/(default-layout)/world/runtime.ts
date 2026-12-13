@@ -9,7 +9,7 @@ import { clamp } from './engine/math';
 import { store } from './engine/store';
 import { Notes } from './notes';
 import type { TouchSpot } from './engine/hud';
-import { WORLDS, worldForPath, worldOf } from './engine/worlds';
+import { WORLDS, type WorldDef, worldForPath, worldOf } from './engine/worlds';
 
 // Anything the page itself owns. The scene only reacts to the gaps between.
 const UI = 'a, button, input, textarea, select, label, iframe, img, video, nav, footer, h1, h2, h3, h4, p, li, svg, [class*="glassFrame"], [class*="resinKey"], [data-world-ui]';
@@ -65,6 +65,7 @@ export class Runtime {
   world = 'overlook';
   /** the first frame has been drawn */
   live = false;
+  lost = false;
   /** between worlds */
   travelling = false;
   private passage?: { id: string; via: Passage };
@@ -72,6 +73,7 @@ export class Runtime {
   scope = false;
   /** somebody is walking about in the world */
   exploring = false;
+  onFailure: ((reason: unknown) => void) | null = null;
   /** something the shell should re-read has changed */
   onChange: (() => void) | null = null;
   onDebugKey: (() => void) | null = null;
@@ -109,7 +111,7 @@ export class Runtime {
     this.engine = new Engine(canvas, host, { ...options.settings, motion: !still });
     const e = this.engine;
     e.onFirstFrame = () => {
-      this.live = true;
+      this.live = !this.lost;
       this.onChange?.();
     };
     e.onCursor = (pointing) => {
@@ -156,11 +158,13 @@ export class Runtime {
     e.shotName = SHOTS[pathname] ?? 'home';
     e.people.route(pathname);
     const o = this.options;
-    const id = worldOf(o.world ?? worldForPath(pathname)?.id).id;
+    const def = worldOf(o.world ?? worldForPath(pathname)?.id);
     // The opening plays every time the page is opened. It is left out only with motion turned off, or when
-    // the address asks for a view of its own: a camera, to start on foot, or (see load) another time of day.
+    // the address asks for a view of its own: a camera, to start on foot, or (see mount) another time of day.
     const kind: IntroKind = !e.settings.motion ? 'none' : o.intro ?? (o.cam || o.walk ? 'none' : 'full');
-    await this.load(id, kind, o.intro ? undefined : o.mood ?? undefined);
+    const mod = await def.load();
+    if (this.disposed) return;
+    this.mount(def, mod, kind, o.intro ? undefined : o.mood ?? undefined);
     // Sound is asked for as soon as there is a world to hear, and not only at the first click: there are
     // times a browser allows it straight away (audio.ready), and it cannot say so until it is asked.
     e.audio.ready();
@@ -172,14 +176,13 @@ export class Runtime {
     }
     if (o.walk) this.enterExplore();
     e.start();
+    // A navigation can beat even the first level's import.
+    if (pathname !== window.location.pathname) this.setRoute(window.location.pathname);
   }
 
   /** `mood` is one the address asked for: the opening ends in the mood the world rests in, so if another
    *  of its moods was asked for, the opening is left out and the world simply shows that one. */
-  private async load(id: string, kind: IntroKind, mood?: string) {
-    const def = worldOf(id);
-    const mod = await def.load();
-    if (this.disposed) return;
+  private mount(def: WorldDef, mod: Awaited<ReturnType<WorldDef['load']>>, kind: IntroKind, mood?: string) {
     const level = new mod.default(this.engine);
     this.level = level;
     this.world = def.id;
@@ -204,7 +207,6 @@ export class Runtime {
 
   /** Dissolve to another world. */
   async travel(id: string) {
-    const e = this.engine;
     const def = WORLDS.find((w) => w.id === id);
     if (!def) return;
     if (this.travelling) {
@@ -216,37 +218,45 @@ export class Runtime {
     this.passage = undefined;
     this.travelling = true;
     this.onChange?.();
-    const walking = e.exploring;
+    try {
+      await this.cross(def, via);
+    } catch (reason) {
+      if (!this.onFailure) throw reason;
+      this.onFailure(reason);
+      return;
+    } finally {
+      this.travelling = false;
+      if (!this.disposed) this.onChange?.();
+    }
+    const next = this.wanted;
+    this.wanted = null;
+    if (!this.disposed && next && next !== this.world) void this.travel(next);
+  }
+
+  private async cross(def: WorldDef, via?: Passage) {
+    const e = this.engine;
     // The view through the windows changes in cloud. Keep the old scene
     // until the other hillside is in memory, with no fade or gate sound.
-    if (walking && via === 'lift') await def.load();
+    const mod = await def.load();
     if (this.disposed) return;
+    const walking = e.exploring;
     const crossing = walking && via === 'lift' ? this.level?.walk?.lift?.passage() : undefined;
     const car = walking && via ? this.level?.walk?.services?.find(l => l.bay.via === via) : undefined;
     if (!crossing) {
       if (!car) e.audio.ui('travel');
-      await e.fadeTo(1, car ? 0.361 : 0.9);
+      await e.fadeTo(1, this.lost ? 0 : car ? 0.361 : 0.9);
       if (this.disposed) return;
     }
     const transit = car?.passage();
-    const old = this.level;
     this.level = null;
-    e.level = null;
-    e.hovered = null;
-    old?.dispose();
-    try {
-      // a world plays its opening every time it is come to, unless you arrive on foot
-      const kind: IntroKind = !e.settings.motion ? 'none' : walking ? 'quick' : 'full';
-      await this.load(def.id, crossing ? 'none' : kind);
-      if (!crossing && !car) e.audio.ui('arrive');
-      if (walking) e.enterExplore(via, crossing, transit);
-    } finally {
-      this.travelling = false;
-      this.onChange?.();
-    }
-    const next = this.wanted;
-    this.wanted = null;
-    if (next && next !== this.world) void this.travel(next);
+    e.releaseLevel();
+    // Escape during the fade has already handed the mouse and screen
+    // back to the page. Do not put the visitor back on foot unasked.
+    const again = walking && this.exploring;
+    const kind: IntroKind = !e.settings.motion ? 'none' : again ? 'quick' : 'full';
+    this.mount(def, mod, crossing ? 'none' : kind);
+    if (!crossing && !car) e.audio.ui('arrive');
+    if (again && this.exploring && !this.lost) e.enterExplore(via, crossing, transit);
   }
 
   /** Play the current world's opening again, from the top. */
@@ -261,7 +271,7 @@ export class Runtime {
     e.shotName = SHOTS[pathname] ?? 'home';
     // (on a project's page, whoever sits in the world behind it has something to say about it)
     e.people.route(pathname);
-    if (def && def.id !== this.world && this.level) void this.travel(def.id);
+    if (def && (this.travelling || (def.id !== this.world && this.level))) void this.travel(def.id);
     else e.goTo(e.shotName);
     this.later(() => this.frame(), 300);
   }
@@ -305,7 +315,7 @@ export class Runtime {
   /** Step into the world. The page gets out of the way; Escape comes back. */
   enterExplore(fullscreen = false) {
     const e = this.engine;
-    if (!e.enterExplore()) return;
+    if (this.lost || this.travelling || !e.enterExplore()) return;
     // (asked for by a button of the page's: the same click reaches the window a moment later)
     this.stepping = true;
     this.later(() => (this.stepping = false), 0);
@@ -559,7 +569,7 @@ export class Runtime {
     // not count every one of those (audio.wake), so all of them ask, before anything on the page can
     // keep the event to itself, until the sound is out.
     const wake = () => {
-      e.audio.wake();
+      if (!this.lost) e.audio.wake();
     };
     for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) on(window, type, wake, { capture: true, passive: true });
     /** The stick, pushed to a place on the frame: work out what it is asking for. */
@@ -781,7 +791,7 @@ export class Runtime {
     });
     on(document.documentElement, 'pointerleave', () => e.clearPointer());
     on(window, 'click', (ev: MouseEvent) => {
-      if (this.stepping || this.notes.writing) return;
+      if (this.lost || this.stepping || this.notes.writing) return;
       if (e.exploring) {
         if (e.touch) return;                          // taps are handled as touches
         if (!this.locked && !document.pointerLockElement) this.lock();
@@ -826,7 +836,7 @@ export class Runtime {
       window.location.reload();
     });
     on(window, 'keydown', (ev: KeyboardEvent) => {
-      if (ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+      if (this.lost || ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement || ev.metaKey || ev.ctrlKey || ev.altKey) return;
       const f = e.free;
       // (whatever a note cost of the mouse and the full screen comes back with the next key that is pressed)
       if (ev.key !== 'Escape') this.retake();
@@ -863,11 +873,20 @@ export class Runtime {
       e.dropLine();
     });
     const lost = () => {
+      this.lost = true;
       this.live = false;
+      e.exitScope();
+      this.exitExplore();
+      e.stop();
+      e.audio.pause(true);
+      document.documentElement.style.cursor = '';
       this.onChange?.();
     };
     const restored = () => {
-      this.live = true;
+      this.lost = false;
+      this.live = !!this.level;
+      e.audio.pause(document.hidden);
+      if (!document.hidden) e.start();
       this.onChange?.();
     };
     on(this.canvas, 'webglcontextlost', lost);
@@ -902,7 +921,10 @@ export class Runtime {
   }
 
   dispose() {
+    if (this.disposed) return;
     this.disposed = true;
+    this.onChange = null;
+    this.exitExplore();
     this.undo.forEach((f) => f());
     this.timers.forEach((t) => window.clearTimeout(t));
     cancelAnimationFrame(this.framing);

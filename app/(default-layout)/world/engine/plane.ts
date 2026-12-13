@@ -539,7 +539,7 @@ export class Plane extends Vehicle {
 
   dispose() {
     this.sound.dispose();
-    this.motor.dispose();
+    super.dispose();
     this.model.dispose();
   }
 

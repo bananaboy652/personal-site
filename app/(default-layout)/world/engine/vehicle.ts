@@ -542,6 +542,11 @@ export class Vehicle {
     this.motor.dispose();
   }
 
+  /** A vehicle can be coasting, still in earshot, when its world is put away. */
+  dispose() {
+    this.motor.dispose();
+  }
+
   /** Everything that moves, stopped. */
   private calm() {
     Object.assign(this, { vx: 0, vz: 0, vy: 0, yawV: 0, pitchV: 0, rollV: 0, steer: 0, steerAngle: 0, spin: 0, slip: 0, rpm: 0, load: 0, gear: 1, shiftT: 0, pedal: 0, gas: 0, air: 0, airborne: false, jolt: 0, joltV: 0, grade: 0, camPitch: 0, camRoll: 0, camBack: 1, camFov: 0, still: 0, backing: 0, asleep: false, fresh: true, over: false, lain: 0, righted: 0, hinted: false });

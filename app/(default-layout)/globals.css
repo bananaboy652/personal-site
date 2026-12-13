@@ -6,8 +6,6 @@
 @tailwind utilities;
 
 :root {
-  /* A still of the 3D world, shown until the live one fades in over it. */
-  --background-image: url("/images/overlook.png");
   --foreground-rgb: 0, 0, 0;
   --background-start-rgb: 55, 55, 220;
   --background-end-rgb: 55, 150, 255;
@@ -131,12 +129,7 @@
 }
 
 body {
-  background-image: var(--background-image);
-  background-size: cover;
-  background-position: center;
-  background-repeat: no-repeat;
-  background-color: #0a0e1d;
-  background-attachment: fixed;
+  background-color: #04050a;
   image-rendering: pixelated;
   font-family: var(--font-body);
   color: var(--ink-soft);
@@ -274,16 +267,6 @@ section#hero {
   font-weight: 500;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-}
-
-/* While the live world is on its way or running, the still image is held
-   back and the page starts from black: the world dissolves in by itself. The
-   still is for browsers that cannot draw the world (data-world="still") and
-   for pages with scripts turned off (no attribute at all). */
-html[data-world="boot"] body,
-html[data-world="live"] body {
-  background-image: none;
-  background-color: #04050a;
 }
 
 /* ── The page's entrance ─────────────────────────────────────────────────
