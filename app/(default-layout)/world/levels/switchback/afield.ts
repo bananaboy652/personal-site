@@ -913,6 +913,7 @@ export class Afield {
   }
 
   dispose() {
+    this.rail.dispose();
     this.airfield.dispose();
     this.bath.dispose();
     this.garden.pond.dispose();

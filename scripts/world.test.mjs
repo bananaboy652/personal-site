@@ -1226,3 +1226,27 @@ test('A long note or a sound change leaves the touch buttons and the way ahead c
   }
   hud.dispose();
 });
+
+test('Every wheelset beats once per rail joint, in the same place at every frame rate', async () => {
+  const { railJoints } = await world('levels/switchback/railSound');
+  const { runTrain, RUN_IN, STOP_T } = await world('levels/switchback/town');
+  const record = hz => {
+    const train = { t: RUN_IN, dwell: 0 };
+    const beats = [];
+    for (let i = 0; train.t < STOP_T && i < hz * 90; i++) {
+      const from = train.t;
+      runTrain(train, 1 / hz, true);
+      railJoints(from, train.t, (joint, axle) => {
+        assert.ok(from + axle < joint && train.t + axle >= joint);
+        beats.push([joint, axle]);
+      });
+    }
+    assert.equal(train.t, STOP_T);
+    assert.equal(beats.filter(([joint]) => joint === STOP_T - 109).length, 16);
+    assert.equal(new Set(beats.map(pair => pair.join(","))).size, beats.length);
+    return beats.sort(([a, u], [b, v]) => a - b || u - v);
+  };
+  const normal = record(60);
+  for (const hz of [15, 24, 144]) assert.deepEqual(record(hz), normal);
+  for (const from of [STOP_T, RUN_IN, STOP_T + 0.01]) railJoints(from, STOP_T, () => assert.fail('No impact on a reset'));
+});

@@ -26,7 +26,7 @@
 // What is solid in it is said apart from what is drawn (solidTrain), as plain
 // boxes: the floor, the walls less their doorways, a block for each group of
 // seats. Nothing in a gangway to catch on.
-import { BROW, FRONT, HEADLIGHTS, SLOPE, SNOUT, buildDiesel, runningGear, windowFrame } from './diesel';
+import { AXLES, BROW, FRONT, HEADLIGHTS, SLOPE, SNOUT, bogies, buildDiesel, runningGear, windowFrame } from './diesel';
 import type { Builder } from '../../engine/builder';
 import type { RGB } from '../../engine/math';
 import { type Batch, BRASS, type Face, IRON, type V, pendant, person, wall, wallSolid, write } from './make';
@@ -46,6 +46,7 @@ export const CARS = [
   { x0: -34.8, xa: -34.8, x1: -15.2 },
 ];
 export const ENGINE = { x0: -14.6, x1: 0 };
+export const FRAMES = [...CARS, { x0: ENGINE.x0, x1: ENGINE.x1 - 0.4 }];
 /** the two doors on the platform's side: from x to x */
 export const DOORS: [number, number][] = [[-58.25, -57.15], [-17.3, -16.2]];
 
@@ -168,9 +169,9 @@ function underframe(k: Batch, xa: number, xb: number) {
   const len = xb - xa;
   runningGear(k, xa, xb);
   at(k.on('panel'), (xa + xb) / 2, 0.62, 0).box(len - 0.3, 0.42, 2.6, UNDER, [0.16, 0.16, 0.2]);
-  for (const bx of [xa + 2.9, xb - 2.9]) {
+  for (const bx of bogies(xa, xb)) {
     at(k.on('panel'), bx, 0.2, 0).box(3.0, 0.44, 2.1, UNDER, [0.14, 0.14, 0.17]);
-    for (const wx of [-1.05, 1.05]) for (const wz of [-0.72, 0.72]) at(k.on('panel'), bx + wx, 0.43, wz - 0.06).rotateX(Math.PI / 2).prism(0.43, 0.43, 0.12, 10, { color: [0.2, 0.2, 0.24], capTop: true, capBottom: true });
+    for (const wx of AXLES) for (const wz of [-0.72, 0.72]) at(k.on('panel'), bx + wx, 0.43, wz - 0.06).rotateX(Math.PI / 2).prism(0.43, 0.43, 0.12, 10, { color: [0.2, 0.2, 0.24], capTop: true, capBottom: true });
   }
 }
 
@@ -243,7 +244,6 @@ export function buildTrain(k: Batch) {
       at(k.on('enamel'), x, CY + 0.38, 0).box(0.85, 0.2, 1.07, ROOF);
       at(k.on('snow'), x, CY + 0.58, 0).box(0.93, 0.074, 1.17, SNOW);
     }
-    underframe(k, c.x0, c.x1);
     // the gangway to the next: a plate to walk on, and a dark bellows round it
     if (i < 2) {
       const [ga, gb] = [c.x1, CARS[i + 1].x0];
@@ -335,7 +335,7 @@ export function buildTrain(k: Batch) {
   /* ---- the engine ---- */
   buildDiesel(k, ENGINE.x0);
   roofOver(k, ENGINE.x0, SNOUT, false);
-  underframe(k, ENGINE.x0, ENGINE.x1 - 0.4);
+  for (const car of FRAMES) underframe(k, car.x0, car.x1);
 }
 
 /** A door of the platform's side: a leaf of blue with a pane in it, hung about its own middle, its foot at the origin. */

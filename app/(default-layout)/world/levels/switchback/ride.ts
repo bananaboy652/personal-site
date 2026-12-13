@@ -47,6 +47,7 @@ import type { Ctx } from './afield';
 import { type Arcade, TOYS, arcadeFrame, buildArcade } from './arcade';
 import { Batch, Frame, type Mats, type V, dim, lantern, makeMats, person, wall } from './make';
 import { fitStreet } from './village';
+import { PlatformSound } from './railSound';
 import { HALL, PLAT, type Station, buildPlatform, buildStation, buildTrack, furnishStation, lineFrame } from './station';
 import { D, FLOOR, N, TRACK_N, nOf, tOf } from './terrain';
 import { ARCADE, type Kit, RAIL_Y, RUN_OUT, STONE_A, STONE_B, STOP_T, type Town, type TownLamp, buildTown } from './town';
@@ -129,6 +130,7 @@ export class Rail {
   /** how long somebody has been well inside it as it stands at the platform */
   private boarded = 0;
   private set: Stage | null = null;
+  private approach = new PlatformSound();
   private snd = { rumble: 0, joint: 0, creak: 4, bell: 0, n: 0 };
   private cross = { x: 1150 };
   private ids = { head: [0, 0], tail: 0, fire: 0 };
@@ -604,6 +606,7 @@ export class Rail {
     const line = c.line;
     const away = this.mode === 'away';
     this.stage.visible = shown || away;
+    this.approach.update(e, this.F, dt, line.t, away || !shown || line.t > RUN_OUT);
     // (riding, the valley is a long way below and behind, and nothing of it need be drawn)
     if (away) c.root.visible = false;
     if (!this.stage.visible) return;
@@ -799,9 +802,14 @@ export class Rail {
     }
   }
 
+  dispose() {
+    this.approach.stop();
+  }
+
   /** Somebody stepped in, or back out. On the way out everything is as it was found. */
   explore(on: boolean) {
     if (on) return;
+    this.approach.stop();
     const line = this.c.line;
     if (this.mode !== 'valley') Object.assign(line, { t: STOP_T, dwell: 14, wait: 7 });
     line.gone = false;

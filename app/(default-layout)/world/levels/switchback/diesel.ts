@@ -158,16 +158,20 @@ export function buildDiesel(k: Batch, tail: number) {
   for (const s of [-1, 1]) pos('panel', -1.48, 4.09, s * 0.43).rotateZ(-Math.PI / 2).prism(0.064, 0.11, 0.39, 7, { color: PLATE, colorTop: OIL, capTop: true });
 }
 
+// The same centres place the wheelsets and strike the joints in the rail.
+export const bogies = (tail: number, nose: number) => [tail + 2.9, nose - 2.9];
+export const AXLES = [-1.05, 1.05] as const;
+
 /** Wheel hubs, axle boxes, suspension, cable troughs and battery boxes. */
 export function runningGear(k: Batch, a: number, b: number) {
   const { box, pos } = joinery(k, TRAIN);
   for (const s of [-1, 1]) {
     box('panel', (a + b) / 2, 0.799, s * 1.26, b - a - 0.4, 0.211, 0.19, OIL);
     box('panel', (a + b) / 2, 0.29, s * 0.78, b - a - 8.9, 0.51, 0.68, OIL, STEEL);
-    for (const u of [a + 2.9, b - 2.9]) {
+    for (const u of bogies(a, b)) {
       box('panel', u, 0.35, s * 1.04, 2.85, 0.16, 0.17, STEEL);
       box('panel', u, 0.454, s * 1.12, 1.212, 0.23, 0.084, OIL, STEEL);
-      for (const off of [-1.05, 1.05]) {
+      for (const off of AXLES) {
         const hub = (d: number) => pos('panel', u + off, 0.43, s * d).rotateX(s * Math.PI / 2);
         hub(0.95).prism(0.217, 0.217, 0.24, 8, { color: STEEL, capTop: true });
         hub(1.17).prism(0.12, 0.12, 0.04, 8, { color: PLATE, capTop: true });
