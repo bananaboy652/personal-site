@@ -38,7 +38,7 @@ import { Passage, type Shrine, buildShrine } from './shrine';
 import { D, FLOOR, at, biome, nOf, polar, railLine, riverN, rillAt, tOf, springGlade } from './terrain';
 import type { LocalTextures } from './textures';
 import { BRIDGE, ICE_Y, MAIN_T, RIVER_HALF, type Spark, type Town, buildLevees } from './town';
-import { Wayside, heapSites, ridgeBy } from './wayside';
+import { Wayside, heapSites, ridgeBy, standard } from './wayside';
 
 export interface Ctx {
   roofs: Roofs;
@@ -185,21 +185,10 @@ export class Afield {
     c.lamps.forEach((l, i) => {
       const [x, ly, z] = l.pos;
       const top = ly + 2.5;                                 // where its glow is
-      const n = nearest(road, x, z);
-      const [ax, az] = across(road, n.i);
-      const side = i % 2 ? 1 : -1;
-      const p = road[n.i];
-      // On the inside of a hairpin the next length of road can
-      // be closer than the one the lamp is lighting.
-      let px = lerp(p.x, road[n.i + 1].x, n.k) + ax * 4.5 * side;
-      let pz = lerp(p.z, road[n.i + 1].z, n.k) + az * 4.5 * side;
-      if (nearest(road, px, pz).d < 4.1) {
-        px -= ax * 9 * side;
-        pz -= az * 9 * side;
-      }
+      const { x: px, z: pz, y } = standard(road, heaps, x, z, i);
       const reach = Math.hypot(x - px, z - pz);
       const steel: RGB = [0.36, 0.38, 0.46];
-      hull.add(conc, () => conc.reset().translate(px, n.y - 2.4, pz).box(0.2, top - n.y + 2.6, 0.2, steel), false);
+      hull.add(conc, () => conc.reset().translate(px, y - 2.4, pz).box(0.2, top - y + 2.6, 0.2, steel), false);
       conc.reset().translate(px, top + 0.14, pz).rotateY(Math.atan2(x - px, z - pz)).translate(0, 0, reach / 2).box(0.1, 0.1, reach + 0.3, steel);
       conc.reset().translate(x, top + 0.02, z).box(0.42, 0.12, 0.42, [0.26, 0.28, 0.34]);
     });

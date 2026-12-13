@@ -35,7 +35,7 @@ import { type BakedLight, Builder, type V3 } from '../../engine/builder';
 import { Detail } from '../../engine/detail';
 import type { Engine, Interactable } from '../../engine/engine';
 import type { GlowBatch, Particles } from '../../engine/fx';
-import { type RGB, clamp, lerp, rad, rng, smooth } from '../../engine/math';
+import { type RGB, clamp, lerp, rad, rng, scaleRGB, smooth } from '../../engine/math';
 import type { Player, Vehicle } from '../../engine/player';
 import { psxMaterial } from '../../engine/shaders';
 import { EMBER } from './props';
@@ -124,6 +124,24 @@ export function ridgeBy(heaps: Heap[], p: P3) {
     k = Math.min(k, smooth(6, 10, Math.hypot(p.x - h.x - h.dx * u, p.z - h.z - h.dz * u)));
   }
   return k;
+}
+
+/** Stand the lamp outside the lane and clear of a plough running
+ *  straight into the bank. The snow poles leave it a gap too. */
+export function standard(road: P3[], heaps: Heap[], x: number, z: number, i: number) {
+  const n = nearest(road, x, z);
+  const [ax, az] = across(road, n.i);
+  const a = road[n.i], b = road[n.i + 1];
+  const side = (d: number): P3 => ({
+    x: lerp(a.x, b.x, n.k) + ax * 4.5 * d,
+    y: n.y,
+    z: lerp(a.z, b.z, n.k) + az * 4.5 * d,
+  });
+  const sign = i % 2 ? 1 : -1;
+  const first = side(sign);
+  if (nearest(road, first.x, first.z).d >= 4.1 && ridgeBy(heaps, first) > 0) return first;
+  const other = side(-sign);
+  return nearest(road, other.x, other.z).d >= 4.1 ? other : first;
 }
 
 /** What the road tells whoever is keeping count. */
@@ -366,10 +384,8 @@ export class Wayside {
     // in), or a bend with its boards.
     const taken: [number, number][] = [];
     c.lamps.forEach((l, i) => {
-      const n = nearest(road, l.pos[0], l.pos[2]);
-      const [ax, az] = across(road, n.i);
-      const side = i % 2 ? 1 : -1;
-      taken.push([lerp(road[n.i].x, road[n.i + 1].x, n.k) + ax * 4.5 * side, lerp(road[n.i].z, road[n.i + 1].z, n.k) + az * 4.5 * side]);
+      const { x, z } = standard(road, c.heaps, l.pos[0], l.pos[2], i);
+      taken.push([x, z]);
     });
     for (let i = 1, gone = 29, side = 1; i < road.length; i++) {
       gone += lens[i] - lens[i - 1];
@@ -595,34 +611,18 @@ export class Wayside {
     // (it goes on down at the road's own fall, and rises from that: gently where it is driven onto, steeper to the lip)
     const y0 = rows[3].y[1];
     const fall = (nearest(c.road, h.x + h.dx * h.exit, h.z + h.dz * h.exit).y - nearest(c.road, h.x + h.dx * (h.exit - 14), h.z + h.dz * (h.exit - 14)).y) / 14;
-    for (let i = 1; i <= 4; i++) {
-      const k = i / 4;
-      const y = y0 + fall * k * HEAP.length + HEAP.rise * (0.4 * k + 0.6 * k * k);
-      rows.push({ u: start + k * HEAP.length, half: lerp(HEAP.half, HEAP.lip, k), y: [y, y, y] });
+    // None of the pushes are quite the same length. The exposed side
+    // breaks away in lumps and wind rounds over the far shoulder.
+    const r = rng(98190 + h.node * 373);
+    const length = HEAP.length * (0.81 + 0.41 * r());
+    const rise = HEAP.rise * (0.78 + 0.41 * r());
+    const wind = 2 * r() - 1;
+    for (let i = 1; i <= 8; i++) {
+      const k = i / 8;
+      const y = y0 + fall * k * length + rise * (0.4 * k + 0.6 * k * k);
+      const half = lerp(HEAP.half, HEAP.lip, k) + (r() - 0.24) * 0.45;
+      rows.push({ u: start + k * length, half, y: [y - 0.03 * k, y, y - 0.03 * k] });
     }
-    // where its sides come down to whatever is beside it
-    const foot = (row: (typeof rows)[number], s: number): V3 => {
-      const edge = row.y[s + 1];
-      const reach = clamp((edge - under(row.u, s * (row.half + 1.3), edge + 0.2)) * 1.25, 0.5, 6);
-      return P(row.u, s * (row.half + reach), Math.min(edge - 0.2, under(row.u, s * (row.half + reach), edge + 0.2) - 0.25));
-    };
-    // (packed and gritty where wheels go, and whiter toward the lip, where fewer of them have been)
-    const shade = (i: number): RGB => {
-      const k = clamp((i - 3) / 4);
-      return [lerp(GRIT[0], SNOW[0], k), lerp(GRIT[1], SNOW[1], k), lerp(GRIT[2], SNOW[2], k)];
-    };
-    let v = 0;
-    for (let i = 0; i < rows.length - 1; i++) {
-      const [a, q] = [rows[i], rows[i + 1]];
-      const len = (q.u - a.u) / 3;
-      const [ca, cq] = [shade(i), shade(i + 1)];
-      b.quad(P(a.u, -a.half, a.y[0]), P(a.u, 0, a.y[1]), P(q.u, 0, q.y[1]), P(q.u, -q.half, q.y[0]), [0, v, 0.5, v + len], ca, ca, cq, cq);
-      b.quad(P(a.u, 0, a.y[1]), P(a.u, a.half, a.y[2]), P(q.u, q.half, q.y[2]), P(q.u, 0, q.y[1]), [0.5, v, 1, v + len], ca, ca, cq, cq);
-      b.quad(foot(a, -1), P(a.u, -a.half, a.y[0]), P(q.u, -q.half, q.y[0]), foot(q, -1), [0, v, 1, v + len], BANK, ca, cq, BANK);
-      b.quad(P(a.u, a.half, a.y[2]), foot(a, 1), foot(q, 1), P(q.u, q.half, q.y[2]), [0, v, 1, v + len], ca, BANK, BANK, cq);
-      v += len;
-    }
-    // the far side of it: steep, but not a wall
     const top = rows[rows.length - 1];
     h.lipU = top.u;
     h.lipY = top.y[1];
@@ -631,9 +631,47 @@ export class Wayside {
       const [u, w] = [top.u + drop * 0.95, s * (top.half + 0.6)];
       return P(u, w, under(u, w, top.y[1]) - 0.25);
     };
-    b.quad(P(top.u, -top.half, top.y[0]), P(top.u, top.half, top.y[2]), beyond(1), beyond(-1), [0, 0, 1, 1], SNOW, SNOW, BANK, BANK);
-    b.tri(P(top.u, top.half, top.y[2]), foot(top, 1), beyond(1), [0, 0], [1, 0], [0.5, 1], SNOW, BANK, BANK);
-    b.tri(foot(top, -1), P(top.u, -top.half, top.y[0]), beyond(-1), [0, 0], [1, 0], [0.5, 1], BANK, SNOW, BANK);
+    // The long dark prints across the grey ice wash out to white at
+    // the lip. The centre and both wheel tracks keep the same slope.
+    const sections = rows.map(({ u, half, y }) => {
+      const k = clamp((u - start) / length);
+      const packed: RGB = [lerp(GRIT[0], SNOW[0], k), lerp(GRIT[1], SNOW[1], k), lerp(GRIT[2], SNOW[2], k)];
+      const v = u / 3;
+      const spot = (w: number, alt: number, shade: RGB) => ({ p: P(u, w, alt), shade, w });
+      const side = (s: number) => {
+        const edge = y[s + 1], lee = 1 + s * wind * 0.38;
+        const reach = clamp((edge - under(u, s * (half + 1.3), edge + 0.2)) * 1.25, 0.5, 6);
+        const out = s * (half + reach * (0.93 + 0.31 * r()) * lee);
+        const foot = Math.min(edge - 0.2, under(u, out, edge + 0.2) - 0.25);
+        const mound = (0.17 + 0.65 * r()) * lee * smooth(0, 0.25, k);
+        const rut = (w: number, tone: number) => spot(s * w, lerp(y[1], edge, w / half), scaleRGB(packed, lerp(tone, 1, k)));
+        return [
+          rut(0.48, 1.04), rut(0.6, 0.63), rut(0.92, 0.71), rut(1.09, 1),
+          spot(s * half, edge, packed),
+          spot(lerp(s * half, out, 0.24), edge + mound - 0.09, scaleRGB(SNOW, 0.88 + r() * 0.23)),
+          spot(lerp(s * half, out, 0.48 + r() * 0.26), lerp(edge, foot, 0.5) + mound * 0.57, BANK),
+          spot(out, foot, GRIT),
+        ];
+      };
+      return { v, points: [...side(-1).reverse(), spot(0, y[1], packed), ...side(1)] };
+    });
+    for (let i = 1; i < sections.length; i++) {
+      const a = sections[i - 1], q = sections[i];
+      for (let j = 1; j < a.points.length; j++) {
+        const left = a.points[j - 1], right = a.points[j];
+        const end = q.points[j], back = q.points[j - 1];
+        b.quad(left.p, right.p, end.p, back.p, [left.w / 3, a.v, right.w / 3, q.v],
+          left.shade, right.shade, end.shade, back.shade);
+      }
+    }
+    // The broken back of the heap, steep enough to get a clean launch.
+    const crest = sections[sections.length - 1].points;
+    const mid = (crest.length - 1) / 2;
+    for (let j = 1; j < crest.length; j++) {
+      const a = crest[j - 1], d = crest[j];
+      b.tri(a.p, d.p, beyond(j <= mid ? -1 : 1), [a.w / 3, 0], [d.w / 3, 0], [0, 1], a.shade, d.shade, BANK);
+    }
+    b.tri(crest[mid].p, beyond(1), beyond(-1), [0, 0], [1, 1], [-1, 1], SNOW, BANK, BANK);
     const heap = this.hang(b, this.snow, h.x + h.dx * (start + 6), h.z + h.dz * (start + 6), 16);
     const p = heap.geometry.attributes.position.array as ArrayLike<number>;
     for (let i = 0; i < p.length; i += 9) c.ground.triangle(p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5], p[i + 6], p[i + 7], p[i + 8], true, false);
@@ -647,7 +685,7 @@ export class Wayside {
     };
     const post = (x: number, y: number, z: number, r: number, tall: number) => c.ground.circle(x, z, r, y - 1, y + tall);
     // two chevron boards: one beyond the heap on the far side from the road, one between the heap and the road as it leaves
-    [stood(start + 1, -h.turn * (HEAP.half + 1.7)), stood(start + 5.5, h.turn * (HEAP.half + 1.6))].forEach(([x, y, z], i) => {
+    [stood(start + 1, -h.turn * (HEAP.half + 1.88)), stood(start + 3.85, h.turn * (HEAP.half + 2.04))].forEach(([x, y, z], i) => {
       chevrons(f, x, y, z, facing, h.turn);
       for (const s of [-0.6, 0.6]) post(x + rx * s, y, z + rz * s, 0.08, 2.1);
       c.glows.setPos(h.lamps[i], x, y + 2.36, z);
