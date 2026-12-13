@@ -477,7 +477,7 @@ class Host {
     }
     else if (!this.greeted && dist < 6 && !talking && !e.resting) {
       this.greeted = true;
-      this.hello();
+      if (!aboard) this.hello();
     }
     const b = this.bubble;
     if (b) {

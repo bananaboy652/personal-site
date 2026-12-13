@@ -3,7 +3,7 @@
 // narrows to a notch between the mountainside and the wooded shoulder, and where the notch closes
 // the road authority drove a tunnel: a horseshoe mouth in board-marked concrete with its name on a
 // plate, a lamp over it, and sodium lamps in steel fittings going back along the crown of the bore.
-// It is how the bus, the plough and the delivery truck get here, and the only way out by road in
+// It is how the bus, the plough and the little truck get here, and the only way out by road in
 // winter.
 //
 // Nobody gets out by it. The bore runs straight for a hundred and eighty metres, lit for sixty at
@@ -20,9 +20,10 @@
 // fills it is built here: floor, walls and roof.
 import { Matrix4, type Mesh } from 'three';
 import type { BakedLight, Builder, V3 } from '../../engine/builder';
-import { type RGB, hash2, lerp } from '../../engine/math';
+import { type RGB, hash2, lerp, rng, smooth } from '../../engine/math';
 import type { Roofs } from '../../engine/roofs';
 import type { Solid } from '../../engine/solid';
+import { write } from './make';
 import type { Hull } from './road';
 import { D, N, at, shelfY } from './terrain';
 
@@ -143,11 +144,47 @@ export function summitAbout(x: number, z: number): [number, number] {
   return [w[0], w[2]];
 }
 
+export function enclosed(p: { x: number; y: number; z: number }) {
+  const d = inSummit(p.x, p.y, p.z);
+  return d === null ? 0 : smooth(-1, 10, d);
+}
+
+// The first return of the engine, the horn or a boot is off the walls
+// and the arch. A train of weaker arrivals follows it down the bore,
+// each a little further out of time and with a little less top.
+export function concreteEcho(ctx: BaseAudioContext) {
+  const rate = ctx.sampleRate;
+  const ir = ctx.createBuffer(2, Math.ceil(rate * 1.67), rate);
+  const random = rng(388);
+  for (const ear of [0, 1]) {
+    const wave = ir.getChannelData(ear);
+    const speed = 333;
+    for (let i = 1; i <= 26; i++) {
+      for (const distance of [H * 2, 2 * (CROWN - 1.53), 2 * Math.hypot(H, SPRING)]) {
+        const t = (distance * i + (ear ? -0.216 : 0.216) + random() * i * 0.297) / speed;
+        const first = Math.floor(rate * t);
+        const gain = 0.159 * Math.exp(-t * 4.3) / Math.sqrt(i);
+        const n = Math.max(2, Math.round(rate * (0.00016 + t * 0.0018)));
+        for (let j = 0; j < n; j++) wave[first + j] += gain * 2 * (n - j) / (n * (n + 1));
+      }
+    }
+    let low = 0;
+    for (let j = Math.round(rate * 0.04); j < wave.length; j++) {
+      const t = j / rate;
+      low += (0.453 / (1 + t * 5)) * (random() * 2 - 1 - low);
+      wave[j] += low * 0.024 * Math.sqrt(48000 / rate) * Math.exp(-3.45 * t);
+    }
+  }
+  return ir;
+}
+
 export interface TunnelKit {
   roofs: Roofs;
   /** board-marked concrete out of doors; the same within, lit by the bore's lamps alone; lying snow and ice; what shines */
   concrete: Builder;
   lining: Builder;
+  tar: Builder;
+  letters: Builder;
   snow: Builder;
   flames: Builder;
   hull: Hull;
@@ -162,7 +199,7 @@ export interface Tunnel {
 }
 
 export function buildTunnel(kit: TunnelKit): Tunnel {
-  const { concrete, lining, snow, flames, hull } = kit;
+  const { concrete, lining, tar, letters, snow, flames, hull } = kit;
   kit.roofs.add(out(0, CROWN / 2, MIDDLE), [HS * 2, ROOF + 0.5, MIDDLE * 2 + 0.02], YAW);
   const put = (b: Builder) => b.reset().translate(OX, Y0, OZ).rotateY(YAW);
   const lamps: Tunnel['lamps'] = [];
@@ -183,7 +220,7 @@ export function buildTunnel(kit: TunnelKit): Tunnel {
   const profile: [number, number][] = [[-H, 0], ...Array.from({ length: SEG + 1 }, (_, k) => arch(k)), [H, 0]];
   const girth = [0];
   for (let i = 1; i < profile.length; i++) girth.push(girth[i - 1] + Math.hypot(profile[i][0] - profile[i - 1][0], profile[i][1] - profile[i - 1][1]));
-  const STEP = 3;
+  const STEP = 2;
   const rings = (MIDDLE * 2) / STEP;
   const wall = (from: number, to: number) => {
     put(lining);
@@ -191,25 +228,72 @@ export function buildTunnel(kit: TunnelKit): Tunnel {
       const [z0, z1] = [r * STEP, (r + 1) * STEP];
       for (let i = from; i < to; i++) {
         const [a, b] = [profile[i], profile[i + 1]];
-        lining.quad([a[0], a[1], z0], [b[0], b[1], z0], [b[0], b[1], z1], [a[0], a[1], z1], [girth[i] / 2.6, z0 / 2.6, girth[i + 1] / 2.6, z1 / 2.6], CONCRETE_B);
+        const pour = Math.min(r, rings - 1 - r);
+        const cool = (pour + 2) % 5 === 0 || pour > 29;
+        const wall: RGB = cool ? [0.56, 0.63, 0.79] : [0.67, 0.75, 0.89];
+        const damp: RGB = [0.27, 0.38, 0.52];
+        lining.quad([a[0], a[1], z0], [b[0], b[1], z0], [b[0], b[1], z1], [a[0], a[1], z1], [girth[i] / 2.6, z0 / 2.6, girth[i + 1] / 2.6, z1 / 2.6], a[1] ? wall : damp, b[1] ? wall : damp, b[1] ? wall : damp, a[1] ? wall : damp);
       }
     }
   };
   hull.add(lining, () => wall(0, 1), false, true);
   wall(1, profile.length - 2);
   hull.add(lining, () => wall(profile.length - 2, profile.length - 1), false, true);
-  hull.add(
-    lining,
-    () => {
-      put(lining);
-      // (in two halves, so that the lamps' light lies in pools down the middle of it)
-      for (let r = 0; r < rings; r++) {
-        for (const x of [-H, 0]) lining.quad([x, 0, r * STEP], [x, 0, (r + 1) * STEP], [x + H, 0, (r + 1) * STEP], [x + H, 0, r * STEP], [0, 0, 1.5, 1], ASPHALT);
+  // Crown of the road, two wheel ruts in each lane. Smaller faces than
+  // on the walls so even a dipped beam catches the paint on the road.
+  const MARK: RGB = [1.61, 1.68, 1.86];
+  const BUFF: RGB = [2.1, 1.41, 0.46];
+  const GUTTER: RGB = [0.29, 0.34, 0.43];
+  const tarY = (x: number) => -0.015 * Math.abs(x);
+  const paint = (x: number, w: number, a: number, b: number, color: RGB) => {
+    const y = tarY(x) + 0.016;
+    put(lining).quad([x - w, y, a], [x - w, y, b], [x + w, y, b], [x + w, y, a], [0, 0, 0.09, 0.45], color);
+  };
+  hull.add(tar, () => {
+    put(tar);
+    for (let r = 0; r < rings; r++) {
+      const a = r * STEP;
+      const b = a + STEP;
+      const k = 0.94 + hash2(r, 2, 182) * 0.08;
+      const road: RGB = [0.69 * k, 0.8 * k, 0.96 * k];
+      for (let i = 0; i < 10; i++) {
+        const x = (i / 5 - 1) * H, y = x + H / 5;
+        tar.quad([x, tarY(x), b], [y, tarY(y), b], [y, tarY(y), a], [x, tarY(x), a],
+          [i / 10, b / 8, (i + 1) / 10, a / 8], road);
       }
-    },
-    true,
-    false,
-  );
+      paint(0, 0.061, a, b, BUFF);
+      for (const s of [-1, 1]) paint(s * 3.18, 0.082, a, b, MARK);
+    }
+  }, true, false);
+  // Two narrow cable trenches with removable lids. The low kerb
+  // returns through the middle in the other half of the same bore.
+  for (const s of [-1, 1]) {
+    hull.add(lining, () => {
+      for (let z = 0; z < MIDDLE * 2; z += 5) {
+        put(lining).translate(s * 3.85, -0.078, z + 2.5).box(0.7, 0.251, 4.99, GUTTER, [0.99, 1.04, 1.17], 0.48);
+      }
+    }, true, false);
+    for (let z = 5; z < MIDDLE * 2; z += 10) {
+      put(lining).translate(s * 4.11, 0.21, z).box(0.18, 0.49, 0.31, GUTTER, STEEL);
+      const stud = (x: number, a: number, c: RGB) => put(lining).translate(s * x, 0.36, z + a).box(0.172, 0.21, 0.038, c);
+      // Red in one direction, white in the other.
+      stud(4.091, -0.17, s === 1 ? [3.6, 0.59, 0.28] : MARK);
+      stud(4.091, 0.17, s === 1 ? MARK : [3.6, 0.59, 0.28]);
+      for (const h of [1.01, 1.14]) {
+        put(lining).translate(s * 4.122, h, z).box(0.079, 0.074, 10, STEEL, [0.52, 0.59, 0.71]);
+      }
+      for (const dz of [-3.3, 0, 3.3]) {
+        put(lining).translate(s * 4.09, 0.97, z + dz).box(0.18, 0.269, 0.076, GUTTER);
+      }
+      // Vertical joint in the lining. A light-coloured skirt below.
+      put(lining).translate(s * 4.19, 0.2, z).box(0.046, 0.64, 9.96, [0.51, 0.62, 0.79], [1.17, 1.23, 1.29], 0.54);
+      put(lining).translate(s * 4.18, 0.81, z + 4.95).box(0.068, 2.11, 0.087, GUTTER);
+      // Conduit on the vault with a short drop to each fitting.
+      put(lining).translate(s * 0.42, CROWN - 0.165, z).box(0.089, 0.097, 10, GUTTER, STEEL);
+    }
+  }
+  // Blue light from the opening reaches just past the first fitting.
+  for (const z of [0, MIDDLE * 2]) inside.push({ pos: out(0, 2.6, z), color: [0.45, 0.67, 1.3], range: 12 });
   // its lamps: a steel fitting hung from the crown every ten metres. Those within sixty metres of
   // either end burn; the ones between are out
   for (let z = 5; z < MIDDLE * 2; z += 10) {
@@ -222,7 +306,7 @@ export function buildTunnel(kit: TunnelKit): Tunnel {
     }
     put(flames).translate(0, CROWN - 0.49, z).box(1.0, 0.05, 0.32, SODIUM);
     lamps.push({ at: out(0, CROWN - 0.55, z), size: 0.8 });
-    inside.push({ pos: out(0, CROWN - 0.95, z), color: [1.9, 1.12, 0.46], range: 15 });
+    inside.push({ pos: out(0, CROWN - 0.95, z), color: [1.82, 1.11, 0.55], range: 11.8 });
   }
   // The far end, which nobody reaches: what the mouth looks like from deep inside. Night, and the
   // lamp's light on the road in front of it.
@@ -230,6 +314,7 @@ export function buildTunnel(kit: TunnelKit): Tunnel {
     const far = MIDDLE * 2;
     const tone = (v: V3): RGB => (v[1] < 1.0 ? [0.2, 0.15, 0.1] : [0.045, 0.075, 0.14]);
     put(flames);
+    flames.tri([0, 1, far], [H, 0, far], [-H, 0, far], [0, 0], [0, 0], [0, 0], [0.03, 0.06, 0.12], [0.01, 0.02, 0.04], [0.01, 0.02, 0.04]);
     for (let i = 0; i < profile.length - 1; i++) {
       const [a, b]: V3[] = [[profile[i][0], profile[i][1], far], [profile[i + 1][0], profile[i + 1][1], far]];
       const c: V3 = [0, 1.0, far];
@@ -291,7 +376,7 @@ export function buildTunnel(kit: TunnelKit): Tunnel {
   }
   // the name plate, and the lamp over the mouth on its arm
   put(concrete).translate(0, CROWN + BAND + 0.28, -0.05).box(2.9, 0.62, 0.06, STEEL, [0.26, 0.28, 0.36]);
-  for (let i = 0; i < 5; i++) put(concrete).translate(-1.04 + i * 0.52, CROWN + BAND + 0.42, -0.1).box(0.32, 0.34, 0.03, PALE);
+  write(put(letters).translate(0, CROWN + BAND + 0.415, -0.087).rotateY(Math.PI), 'SUMMIT   180 M', 0.238, PALE);
   put(concrete).translate(0, TOP - 0.62, -0.5).box(0.08, 0.08, 1.0, STEEL);
   put(concrete).translate(0, TOP - 0.76, -1.05).box(0.95, 0.16, 0.44, STEEL, [0.3, 0.32, 0.4]);
   put(flames).translate(0, TOP - 0.81, -1.05).box(0.78, 0.05, 0.3, SODIUM);
@@ -328,6 +413,7 @@ export function buildTunnel(kit: TunnelKit): Tunnel {
         const [x0, x1] = [s * HS, s * (HS + 0.4)];
         // (each face is wound to look outward, whichever side of the road it is on)
         const fl = (q: V3[]): V3[] => (s > 0 ? [q[0], q[3], q[2], q[1]] : q);
+        piece(concrete, fl([[x1, BASE, -APRON], [x1, BASE, 0], [x1, W0, 0], [x1, W1, -APRON]]), side, shade);
         piece(concrete, fl([[x0, -1, 0], [x0, -1, -APRON], [x0, W1, -APRON], [x0, W0, 0]]), side, shade);
         piece(concrete, fl([[x1, W1, -APRON], [x1, W0, 0], [x0, W0, 0], [x0, W1, -APRON]]), side, PALE);
         piece(concrete, fl([[x0, -1, -APRON], [x1, -1, -APRON], [x1, W1, -APRON], [x0, W1, -APRON]]), face, shade);
@@ -338,6 +424,36 @@ export function buildTunnel(kit: TunnelKit): Tunnel {
     put(snow).translate(s * (HS + 0.2), W1, -APRON).rotateX(-slope).translate(0, 0, run / 2).box(0.36, 0.12, run, SNOW);
   }
   put(snow).translate(-HS + 0.7, 0.35, -APRON - 0.5).blob(1.7, { seed: 44, jitter: 0.14, detail: 1, squash: [1, 0.75, 1.5], color: [0.9, 0.95, 1.06], colorTop: SNOW, uvScale: 0.8 });
+  // A heavy return on the valley face. The footing sits in a bank of
+  // ploughed snow, stained at the bottom by grit from the carriageway.
+  hull.add(concrete, () => {
+    for (const [x, z, h, w] of [[6.19, -0.26, 6.22, 0.91], [9.67, -0.18, 4.87, 0.76]]) {
+      put(concrete).translate(x, BASE, z).box(w, h - BASE, 0.72, CONCRETE_A, CONCRETE_B, 0.5);
+      put(concrete).translate(x, h - 0.062, z).box(w + 0.16, 0.18, 0.86, CONCRETE_A, PALE);
+      put(snow).translate(x, h + 0.118, z).box(w + 0.12, 0.083, 0.84, SNOW);
+    }
+  });
+  hull.add(snow, () => {
+    put(snow);
+    const bank = (u: number, i: number): V3 => {
+      const d = i / 8;
+      const verge = 1.74 * Math.sin(u * 2.93 + 0.52 * d);
+      const grit = hash2(i, Math.round(u * 7), 44);
+      const y = -2.19 + 5.23 * d + 1.62 * u + verge + 0.455 * grit - 1.88 * u ** 4;
+      return [HS + 0.17 + 7.71 * u, y, d * 12.43 - 11.96 + 0.162 * grit];
+    };
+    const drift = (u: number, i: number): RGB => {
+      const k = 0.73 + 0.14 * u + 0.12 * hash2(i, Math.round(u * 7), 38);
+      return [k, k + 0.043, k + 0.105];
+    };
+    for (let i = 0; i < 8; i++) {
+      for (let j = 0; j < 7; j++) {
+        const a = j / 7, b = (j + 1) / 7;
+        snow.quad(bank(a, i), bank(a, i + 1), bank(b, i + 1), bank(b, i),
+          [i / 4, a, (i + 1) / 4, b], drift(a, i), drift(a, i + 1), drift(b, i + 1), drift(b, i));
+      }
+    }
+  }, true, false);
   // and on the valley side a low parapet runs on from the wing's end, splayed out to where the guard rail ends
   {
     const [dx, dz] = [7.4 - HS, -4.6];

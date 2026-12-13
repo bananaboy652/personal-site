@@ -132,6 +132,19 @@ export class Line {
     this.which?.worldToLocal(this.local.copy(point));
   }
 
+  /** Carry both ends through a half turn in space. This includes the
+   *  brief cast and recoil before and after the rope has tension. */
+  turn(p: Player, about: (x: number, z: number) => [number, number]) {
+    if (!this.which && !this.retract) return;
+    [this.point.x, this.point.z] = about(this.point.x, this.point.z);
+    this.shift(this.point);
+    if (!p.motion.attached) return;
+    const pin = p.motion.pin;
+    [pin.x, pin.z] = about(pin.x, pin.z);
+    pin.vx = -pin.vx;
+    pin.vz = -pin.vz;
+  }
+
   private letGo(p: Player, a: AudioEngine) {
     if (this.pulling) {
       const v = Math.hypot(p.vx, p.vy, p.vz);

@@ -1193,6 +1193,10 @@ export class Engine {
     return true;
   }
 
+  turnLine(about: (x: number, z: number) => [number, number]) {
+    this.grapple.turn(this.player, about);
+  }
+
   dropLine() {
     this.controls.dash = this.controls.hook = false;
     this.grapple.clear(this.player);

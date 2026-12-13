@@ -638,3 +638,33 @@ test('Snow follows the roof of a moving car and clears at the eave', async () =>
   under.update(eye);
   assert.equal(under.count.value, 0);
 });
+
+test('The half turn under the mountain takes both ends of a grapple with it', async () => {
+  const { Scene, Mesh, BoxGeometry, MeshBasicMaterial } = await import('three');
+  const { Line } = await world('engine/line');
+  const { summitTurn, summitAbout } = await world('levels/switchback/tunnel');
+  const { at, shelfY } = await world('levels/switchback/terrain');
+  const p = new Player(), line = new Line(), scene = new Scene();
+  const wall = new Mesh(new BoxGeometry(4, 4, 4), new MeshBasicMaterial());
+  const [x0, z0] = at(251, -5.3);
+  p.place(x0, shelfY(160), z0, 104);
+  const [x, z] = at(283, -5.3);
+  wall.position.set(x, p.y + 1.8, z);
+  scene.add(wall);
+  const quiet = { noise() {}, tone() {} };
+  line.before(p, { hook: true }, 0.2, scene, quiet);
+  assert.ok(p.motion.attached);
+  const distance = () => Math.hypot(p.x - p.motion.pin.x, p.z - p.motion.pin.z);
+  const started = distance();
+  [p.x, p.z] = summitTurn(p.x, p.y, p.z);
+  line.turn(p, summitAbout);
+  assert.equal(summitTurn(p.x, p.y, p.z), null);
+  for (const hz of [15, 60, 144]) {
+    line.before(p, { hook: true }, 1 / hz, scene, quiet);
+    assert.ok(p.motion.attached);
+    assert.ok(Math.abs(started - distance()) < 0.004);
+    assert.ok(Math.hypot(p.motion.pin.vx, p.motion.pin.vz) < 0.0001);
+    assert.ok(p.x > p.motion.pin.x);
+  }
+  line.dispose();
+});

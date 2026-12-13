@@ -63,7 +63,7 @@ import { Emitters, lampBuzz, machineHum, sockFlap, wireSong } from './sound';
 import { TRACE, onTrace } from './traverse';
 import { nOf, tOf, FLOOR, HEAD_SHORTER, type RoadPoint, TRACK_N, at, backwoods, buildTerrain, descent, heightAt, plantPines, springGlade, polar, railLine, riverN } from './terrain';
 import { type LocalTextures, createLocalTextures } from './textures';
-import { addCut, buildTunnel, inSummit, summitAbout, summitCut, summitTurn } from './tunnel';
+import { addCut, buildTunnel, concreteEcho, enclosed, inSummit, summitAbout, summitCut, summitTurn } from './tunnel';
 import { MAIN_T, PLATFORM_Y, RUN_IN, RUN_OUT, STOP_T, type Spark, inCorridor, runTrain } from './town';
 
 /** The sky and the light, plus what this world adds to them. */
@@ -247,9 +247,10 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     bell: { gain: 0.12, every: 9, ratio: 2, decay: 3.2, octave: 1, index: 1.1 },
     drone: { gain: 0.035, octave: -1 },
     reverb: { seconds: 6, wet: 0.5 },
+    reflections: { amount: enclosed, impulse: concreteEcho },
     wow: 5,
     ambience: [
-      { kind: 'wind', gain: 0.085, pitch: 250, gust: 0.6 },
+      { kind: 'wind', gain: 0.085, pitch: 250, gust: 0.6, level: (p) => 1 - 0.916 * enclosed(p) },
       { kind: 'idle', gain: 0.031, source: { at: () => this.truckPos, reach: 9 }, level: () => this.present && !this.engine.audio.inCar ? 1 : 0 },
       { kind: 'hum', gain: 0.018, freq: 60, source: { at: () => this.machinePos, reach: 8 }, level: () => this.machineK },
     ],
@@ -1079,7 +1080,10 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     const shared = this.engine.shared;
     const [concrete, lining, snow, flames] = [new Builder(), new Builder(), new Builder(), new Builder()];
     const hull = new Hull();
-    const tunnel = buildTunnel({ roofs: this.roofs, concrete, lining, snow, flames, hull });
+    const tar = new Builder(), letters = new Builder();
+    const tunnel = buildTunnel({ roofs: this.roofs, concrete, lining, tar, letters, snow, flames, hull });
+    tar.bake(tunnel.inside);
+    letters.bake(tunnel.outside);
     concrete.bake(tunnel.outside);
     snow.bake(tunnel.outside);
     lining.bake(tunnel.inside);
@@ -1090,7 +1094,9 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       psxMaterial(shared, { map: this.local.snow, vertexColors: true, baked: true }),
       psxMaterial(shared, { map: this.tex.white, lit: false, vertexColors: true }),
     ];
-    const made = [concrete, lining, snow, flames].map((b, i): [Builder, Mesh] => [b, this.add(b, mats[i])]);
+    mats.push(psxMaterial(shared, { map: this.local.grit, roadShade: true, vertexColors: true, baked: true, indoors: true }),
+      psxMaterial(shared, { map: this.local.font, vertexColors: true, baked: true, cut: true }));
+    const made = [concrete, lining, snow, flames, tar, letters].map((b, i): [Builder, Mesh] => [b, this.add(b, mats[i])]);
     this.solids.push(() => {
       for (const [b, mesh] of made) hull.commit(this.ground, b, mesh.geometry);
     });
@@ -1419,13 +1425,18 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     T.windows.visible = !this.drive.vehicle.occupied;
     T.inside.visible = this.drive.vehicle.occupied;
     T.cones.uniforms.uAlpha.value = 0.075 * hk;
-    const nose = this.tmp.copy(this.truckPos).addScaledVector(this.truckFwd, 1.7).setY(this.truckPos.y + 0.8);
-    const aim = this.tmp2.copy(this.truckFwd).setY(-0.05).normalize();
-    // not far: every flake in the beam lights up, and a long beam is a wall of white
-    spotLight(u, 0, nose, aim, 16, 27, 2.3 * hk, 2.1 * hk, 1.7 * hk);
-    // the hazards light the snow beside it
-    const flank = this.tmp.copy(this.truckPos).addScaledVector(this.truckSide, 1.5).setY(this.truckPos.y + 0.7);
-    pointLight(u, 2, flank.x, flank.y, flank.z, 6.8, 0.63 * haz, 0.28 * haz, 0.08 * haz);
+    // Aim from the actual lenses. The beam rides the springs over a
+    // crest. Under cover it reaches further, with a little red spill
+    // behind the tailgate where the road goes dark.
+    const nose = this.tmp.set(0, 0.78, 1.68).applyMatrix4(g.matrixWorld);
+    const aim = this.tmp2.set(0, -0.053, 1).transformDirection(g.matrixWorld);
+    const cover = enclosed(this.truckPos);
+    const light = hk * (1 + 0.922 * cover);
+    spotLight(u, 0, nose, aim, 16 + 8 * cover, 27 + 17 * cover, 2.3 * light, 2.1 * light, 1.7 * light);
+    const flank = this.tmp.copy(this.truckPos).addScaledVector(this.truckSide, 1.5 * (1 - cover))
+      .addScaledVector(this.truckFwd, -2.24 * cover).setY(this.truckPos.y + 0.7);
+    pointLight(u, 2, flank.x, flank.y, flank.z, 6.8 - 1.69 * cover, 0.63 * haz + 0.48 * cover * this.headK,
+      0.28 * haz + 0.036 * cover * this.headK, 0.08 * haz + 0.015 * cover * this.headK);
     // (it smokes more when it is being made to work)
     if (this.present && dt > 0 && this.r() < dt * (2.4 + (atWheel ? Math.abs(this.drive.vehicle.throttle) * 9 : 0))) {
       const x = this.tmp.copy(T.exhaust).applyMatrix4(g.matrixWorld);
@@ -1499,7 +1510,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     const su = this.summit;
     su.k = ease(su.k, this.lampsOn > this.lamps.length ? 1 : 0, 2.5);
     su.lamps.forEach((id, i) => this.glows.setColor(id, (i ? 1.0 : 1.4) * su.k, (i ? 0.56 : 0.8) * su.k, (i ? 0.2 : 0.3) * su.k));
-    su.mats.forEach((m, i) => (i < 3 ? (m.uniforms.uBaked.value = su.k) : (m.uniforms.uTint.value as Vector3).setScalar(0.04 + 0.96 * su.k)));
+    su.mats.forEach((m, i) => (i !== 3 ? (m.uniforms.uBaked.value = su.k) : (m.uniforms.uTint.value as Vector3).setScalar(0.04 + 0.96 * su.k)));
     this.updateTrain(dt);
     // (while somebody is out there it has been moved already this frame: see Walk.before)
     if (!this.engine.exploring || !this.afield) this.updateCar(dt, time);
@@ -1850,7 +1861,10 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     if (v) {
       v.heading += 180;
       v.camYaw += 180;
-    } else pl.yaw += 180;
+    } else {
+      pl.yaw += 180;
+      this.engine.turnLine(summitAbout);
+    }
     const fox = this.foxModel.group;
     if (inSummit(fox.position.x, fox.position.y, fox.position.z) === null) return;
     [fox.position.x, fox.position.z] = summitAbout(fox.position.x, fox.position.z);

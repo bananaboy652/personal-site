@@ -46,6 +46,9 @@ export interface AudioSpec {
   bell?: { gain?: number; every?: number; ratio?: number; decay?: number; octave?: number; index?: number };
   drone?: { gain?: number; octave?: number };
   reverb?: { seconds?: number; wet?: number };
+  /** First reflections from nearby walls. The return is just for
+   *  sound effects. The score and the car stereo stay dry. */
+  reflections?: { amount: (ear: Point) => number; impulse: (ctx: BaseAudioContext) => AudioBuffer };
   /** tape wobble, in cents */
   wow?: number;
   ambience: Amb[];
@@ -134,6 +137,7 @@ export class AudioEngine {
   private amb!: GainNode;
   private room!: GainNode;
   private sfx!: GainNode;
+  private echoes?: { level: GainNode; walls: ConvolverNode; last: number };
   private reverbIn!: GainNode;
   private convolver!: ConvolverNode;
   private wet!: GainNode;
@@ -232,6 +236,7 @@ export class AudioEngine {
 
   /** The world's music and weather. Cross-fades from whatever was playing. */
   setSpec(spec: AudioSpec) {
+    this.forgetRoom();
     this.spec = spec;
     if (this.ctx && this.enabled) this.startVoice(2.5, 3.5);
     else if (this.voice) this.stopVoice(0); // switched worlds while muted
@@ -304,6 +309,7 @@ export class AudioEngine {
   }
 
   dispose() {
+    this.forgetRoom();
     this.stereo?.play(0);
     this.stereo = undefined;
     this.stopVoice(0);
@@ -318,6 +324,22 @@ export class AudioEngine {
     if (!this.ctx || !this.enabled || !this.voice || !this.out) return;
     const t = this.ctx.currentTime;
     for (const locate of this.voice.locations) locate(ear, t);
+    if (this.spec?.reflections) {
+      const mix = this.spec.reflections.amount(ear.position);
+      if (!this.echoes && mix > 0) {
+        const level = this.ctx.createGain();
+        level.gain.value = 0;
+        const walls = this.ctx.createConvolver();
+        walls.normalize = false;
+        walls.buffer = this.spec.reflections.impulse(this.ctx);
+        this.sfx.connect(level).connect(walls).connect(this.master);
+        this.echoes = { level, walls, last: 0 };
+      }
+      if (this.echoes && mix !== this.echoes.last) {
+        this.echoes.level.gain.setTargetAtTime(mix, t, 0.083);
+        this.echoes.last = mix;
+      }
+    }
     const dial = this.inCar ? this.station : 0;
     if (dial !== this.mixed) {
       this.mixed = dial;
@@ -403,6 +425,14 @@ export class AudioEngine {
       p[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + x * 0.5362) * 0.11;
       b6 = x * 0.115926;
     }
+  }
+
+  private forgetRoom() {
+    if (!this.echoes) return;
+    this.sfx.disconnect(this.echoes.level);
+    this.echoes.level.disconnect();
+    this.echoes.walls.disconnect();
+    this.echoes = undefined;
   }
 
   /** A room to put everything in: decaying noise that darkens as it fades. */
