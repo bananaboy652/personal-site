@@ -26,8 +26,8 @@ function uniform(kit: Kit, wool: RGB, officer: boolean) {
     { sides: 12, start: 'flat', end: 'flat' });
   // Brass wings and an enamel centre. A second band for the station master.
   const badge = kit.on('head', 'head').scale(1.1);
-  badge.translate(0, 0.245, -0.188).box(0.076, 0.01, 0.018, gold)
-    .translate(0, -0.007, -0.009).rotateZ(Math.PI / 4).box(0.025, 0.024, 0.01, gold);
+  badge.translate(0, 0.245, -0.169).box(0.076, 0.01, 0.029, gold)
+    .translate(0, -0.007, -0.016).rotateZ(Math.PI / 4).box(0.025, 0.024, 0.01, gold);
   if (officer) kit.on('head', 'head').scale(1.1).loft([up(0.236, 0.15, 0.171, gold), up(0.242, 0.15, 0.171, gold)], { sides: 12 });
   // A long coat with staggered brass buttons and a raised collar.
   const chest = kit.on('chest', 'top');

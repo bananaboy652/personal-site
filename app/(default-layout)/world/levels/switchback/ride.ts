@@ -36,7 +36,7 @@ import { EAST, END, HEADLAND, MOUTH, PIER, PIER_NOSE, PIER_STOP, WEST, crossing,
 import { HALL, PLAT, type Station, buildStation, furnishStation, lineFrame } from './station';
 import { FLOOR, N } from './terrain';
 import { ARCADE, type Kit, RAIL_Y, STOP_T, type Town, type TownLamp, buildTown } from './town';
-import { CARS, DOORS, FY, SPOTS, buildDoor, buildTrain, clearOf, furnishTrain, solidTrain } from './train';
+import { CARS, DOORS, FY, OPEN_TO, SPOTS, TRACK_Z, buildDoor, buildTrain, clearOf, furnishTrain, solidTrain } from './train';
 
 /** where the stretch of line it runs on is: this far back behind the mountain, and this high */
 const SET_BACK = 5000;
@@ -235,14 +235,14 @@ export class Rail {
     DOORS.forEach(([a, b], i) => {
       const g = new Group();
       const k = new Batch(this.trainMats);
-      buildDoor(k);
-      k.lights.push(...this.shellLights.map((l) => ({ ...l, pos: [l.pos[0] - (a + b) / 2, l.pos[1] - FY, l.pos[2] - 1.47] as V })));
+      buildDoor(k, i);
+      k.lights.push(...this.shellLights.map((l) => ({ ...l, pos: [l.pos[0] - (a + b) / 2, l.pos[1] - FY, l.pos[2] - TRACK_Z] as V })));
       k.finish(g);
-      g.position.set((a + b) / 2, FY, 1.47);
+      g.position.set((a + b) / 2, FY, TRACK_Z);
       g.userData.x = (a + b) / 2;
       // (each slides back along its own car's side: the sleeping car's door is at that car's far end, and
       // a leaf slid the other way would stand out past the corner of it)
-      g.userData.slide = i === 0 ? 1.16 : -1.16;
+      g.userData.slide = 1.16 * OPEN_TO[i];
       this.train.add(g);
       this.doors.push(g);
     });
