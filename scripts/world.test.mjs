@@ -669,6 +669,28 @@ test('The half turn under the mountain takes both ends of a grapple with it', as
   line.dispose();
 });
 
+test('The slate and its broken faces leave the mountain road and both shoulders clear', async () => {
+  const { Builder } = await world('engine/builder');
+  const { ledge } = await world('engine/strata');
+  const { heightAt } = await world('levels/switchback/terrain');
+  const { BRIDGE } = await world('levels/switchback/town');
+  const { descentPath, nearest } = await world('levels/switchback/road');
+  const { outcrops } = await world('levels/switchback/outcrops');
+  const road = descentPath(heightAt, BRIDGE[0]);
+  const rock = new Builder(), snow = new Builder();
+  const slabs = outcrops(rock, snow, heightAt);
+  assert.ok(slabs.length);
+  for (const slab of slabs) ledge(rock, snow, slab, slab.seed);
+  for (const layer of [rock, snow]) {
+    const xyz = layer.build().attributes.position.array;
+    let clear = Infinity;
+    for (let i = 0; i < xyz.length; i += 3) {
+      clear = Math.min(clear, nearest(road, xyz[i], xyz[i + 2]).d);
+    }
+    assert.ok(clear > 3.8 + 1.65, 'Edge of cutting ' + clear + ' m from centre');
+  }
+});
+
 test('The mountain bus keeps a continuous turning circle from the lay-by to the platform and back', async () => {
   const { loopPath, descentPath, benchPath, nearest } = await world('levels/switchback/road');
   const { heightAt } = await world('levels/switchback/terrain');

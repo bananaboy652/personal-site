@@ -43,7 +43,7 @@ import { Wayside, heapSites, ridgeBy } from './wayside';
 export interface Ctx {
   roofs: Roofs;
   engine: Engine;
-  /** hung in the world, but only shown while somebody is walking about */
+  /** the valley, visible from the lay-by and on foot */
   root: Group;
   tex: Textures;
   local: LocalTextures;
@@ -101,6 +101,7 @@ export class Afield {
   readonly garden: Garden;
   /** the road down, as it is driven: from where the bench road runs into it to the foot of the bridge in the town */
   readonly road: P3[];
+  private roadside: ReturnType<typeof cutting>;
   /** how far down it the plough turns off into the yard in front of the lower shrine, at the top of its beat */
   top = 0;
   /** the loop bridge down from the lay-by, and the road from its foot to the old road */
@@ -341,7 +342,7 @@ export class Afield {
     this.garden = new Garden(c, this.bath.level.t);
     passWalk(c);
     scarp(c, this.bath.level.t);
-    cutting(c);
+    this.roadside = cutting(c, road);
     this.interactables.push(...this.garden.interactables);
     lights.push(...this.bath.lights);
     this.wreck = buildWreck(kit);
@@ -739,6 +740,7 @@ export class Afield {
     const g = c.glows;
     if (!shown && !this.shown) return;
     this.shown = shown;
+    if (shown) this.roadside(this.c.engine.camera.position);
     this.wayside.update(time, shown);
     // The plough's driver: there once the plough has come near enough for anybody to see into its
     // cab, and worked out only while it is. (On the right, hips on the seat, facing the way the

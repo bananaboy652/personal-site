@@ -7,6 +7,8 @@ import { psxMaterial } from '../../engine/shaders';
 import type { Ctx } from './afield';
 import { bar } from './fieldkit';
 import { Batch, makeMats } from './make';
+import { roadside } from './outcrops';
+import type { P3 } from './road';
 import { D, at, rillAt, shelfY } from './terrain';
 
 const yaw = -Math.atan2(D[1], D[0]);
@@ -20,7 +22,7 @@ const point = (t: number, n: number, y: number): V3 => {
   return [x, y, z];
 };
 
-export function cutting(c: Ctx) {
+export function cutting(c: Ctx, road: P3[]) {
   const r = rng(1911);
   const mats = makeMats(c.engine.shared, c.tex, c.local);
   mats.conc = psxMaterial(c.engine.shared, { map: c.local.slate, vertexColors: true, texFade: [53, 211] });
@@ -191,4 +193,5 @@ export function cutting(c: Ctx) {
   for (const m of near.finish(c.root)) {
     if (m.material === mats.panel || m.material === mats.snow || m.material === mats.mark) c.ground.add(m);
   }
+  return roadside(c, road, mats);
 }
