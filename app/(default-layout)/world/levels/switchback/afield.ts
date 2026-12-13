@@ -21,6 +21,7 @@ import type { GlowBatch, Particles } from '../../engine/fx';
 import type { Hud } from '../../engine/hud';
 import type { FarTower, Gate } from '../../engine/kit';
 import { type RGB, clamp, hash2, lerp, mixRGB, smooth } from '../../engine/math';
+import type { Roofs } from '../../engine/roofs';
 import { Plane } from '../../engine/plane';
 import type { Player, Vehicle } from '../../engine/player';
 import { psxMaterial } from '../../engine/shaders';
@@ -40,6 +41,7 @@ import { BRIDGE, ICE_Y, MAIN_T, RIVER_HALF, type Spark, type Town, buildLevees }
 import { Wayside, heapSites, ridgeBy } from './wayside';
 
 export interface Ctx {
+  roofs: Roofs;
   engine: Engine;
   /** hung in the world, but only shown while somebody is walking about */
   root: Group;
@@ -337,7 +339,7 @@ export class Afield {
 
     /* ---- off the road ---- */
 
-    this.bath = new Bath({ engine, root, tex, glows, drive: c.drive, bench }, kit);
+    this.bath = new Bath({ engine, root, tex, glows, roofs: c.roofs, drive: c.drive, bench }, kit);
     this.garden = new Garden(c, this.bath.level.t);
     passWalk(c);
     scarp(c, this.bath.level.t);

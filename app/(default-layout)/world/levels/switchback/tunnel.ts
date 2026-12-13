@@ -21,6 +21,7 @@
 import { Matrix4, type Mesh } from 'three';
 import type { BakedLight, Builder, V3 } from '../../engine/builder';
 import { type RGB, hash2, lerp } from '../../engine/math';
+import type { Roofs } from '../../engine/roofs';
 import type { Solid } from '../../engine/solid';
 import type { Hull } from './road';
 import { D, N, at, shelfY } from './terrain';
@@ -143,6 +144,7 @@ export function summitAbout(x: number, z: number): [number, number] {
 }
 
 export interface TunnelKit {
+  roofs: Roofs;
   /** board-marked concrete out of doors; the same within, lit by the bore's lamps alone; lying snow and ice; what shines */
   concrete: Builder;
   lining: Builder;
@@ -161,6 +163,7 @@ export interface Tunnel {
 
 export function buildTunnel(kit: TunnelKit): Tunnel {
   const { concrete, lining, snow, flames, hull } = kit;
+  kit.roofs.add(out(0, CROWN / 2, MIDDLE), [HS * 2, ROOF + 0.5, MIDDLE * 2 + 0.02], YAW);
   const put = (b: Builder) => b.reset().translate(OX, Y0, OZ).rotateY(YAW);
   const lamps: Tunnel['lamps'] = [];
   const outside: BakedLight[] = [];

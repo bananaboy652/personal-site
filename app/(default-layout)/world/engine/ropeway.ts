@@ -5,6 +5,7 @@ import { Group, type PerspectiveCamera, Vector3, type Vector4 } from 'three';
 import { RISE, RUN, SADDLES, type Survey, Winding, floorAt } from './cable';
 import type { Engine, Interactable, Landing, Walk } from './engine';
 import { play } from './foley';
+import type { Roofs } from './roofs';
 import { GlowBatch } from './fx';
 import { lerp, smooth } from './math';
 import { CALL, CORD, cables, carrier, enamel, finishes, terminal } from './tram';
@@ -153,6 +154,13 @@ export class Ropeway {
     deck.refresh();
     deck.hold(p);
     return deck;
+  }
+
+  shelter(roofs: Roofs) {
+    roofs.add([0, 1.068, 0], [2.15, 2.34, 2.85], 0, this.car.car);
+    for (const s of [0, RUN]) {
+      roofs.add(this.survey.point(3.31, (s ? RISE : 0) + 1.61, s), [4.34, 3.33, 11.1], this.survey.yaw);
+    }
   }
 
   private cross() {

@@ -40,6 +40,7 @@ import { BaseLevel } from '../../engine/base';
 import { type BakedLight, Builder } from '../../engine/builder';
 import type { Engine, IntroKind, Level, Shot, Spot, Walk } from '../../engine/engine';
 import { Forest } from '../../engine/forest';
+import { Roofs } from '../../engine/roofs';
 import { Shade } from '../../engine/shade';
 import { Particles, precipitation } from '../../engine/fx';
 import { type Hud, MUTED } from '../../engine/hud';
@@ -278,6 +279,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   private radio!: Radio;
   private truck!: Truck;
   private foxModel!: Fox;
+  private roofs = new Roofs();
   private snow: ReturnType<typeof precipitation>;
   /** a second, heavier fall that comes in as the page is scrolled */
   private heavy: ReturnType<typeof precipitation>;
@@ -316,7 +318,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   private loop: P3[] = [];
   private loopAt: number[] = [];
   private top = 0;
-  private afoot = { stride: 0, safe: { x: 0, y: 0, z: 0, t: 0 }, hazK: 0 };
+  private safe = { x: 0, y: 0, z: 0, t: 0 };
   /** the fox, on foot: tagging along, leading the way up to the shrine, or settled there */
   private tag = { mode: 'home' as 'home' | 'tag' | 'lead' | 'shrine', leg: 0, wait: 0, moving: false, x: 0, y: 0, z: 0 };
   private r = rng(88);
@@ -411,8 +413,8 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.buildFox();
     this.tower = new FarTower(engine, this.root, this.glows, { x: TOWER_AT[0], z: TOWER_AT[1], base: -150, scale: 2.3, fogScale: 0.45, metal: this.tex.metal, white: this.tex.white });
 
-    this.snow = precipitation(shared, 3600, { box: [44, 24, 44], velocity: [0.55, -1.25, 0.25], size: 0.07, drift: 0.35, color: [0.82, 0.88, 1] }, 41);
-    this.heavy = precipitation(shared, 4200, { box: [38, 22, 38], velocity: [2.6, -2.4, 0.9], size: 0.095, drift: 0.6, color: [0.8, 0.86, 1] }, 77);
+    this.snow = precipitation(shared, 3600, { roofs: this.roofs, box: [44, 24, 44], velocity: [0.55, -1.25, 0.25], size: 0.07, drift: 0.35, color: [0.82, 0.88, 1] }, 41);
+    this.heavy = precipitation(shared, 4200, { roofs: this.roofs, box: [38, 22, 38], velocity: [2.6, -2.4, 0.9], size: 0.095, drift: 0.6, color: [0.8, 0.86, 1] }, 77);
     this.heavy.object.visible = false;
     this.puffs = new Particles(shared, 96, 'alpha', 34, 1);
     this.root.add(this.snow.object, this.heavy.object, this.puffs.points);
@@ -493,7 +495,9 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     };
     this.lift = new Ropeway(e, this.root, this.tex, this.walk, this.interactables, PASS_LINE, true, floor);
     this.lift.show(e.exploring);
+    this.lift.shelter(this.roofs);
     this.afield = new Afield({
+      roofs: this.roofs,
       engine: e,
       root: this.field,
       tex: this.tex,
@@ -532,7 +536,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.lift?.show(on);
     if (on) {
       const pl = this.engine.player;
-      this.afoot.safe = { x: pl.x, y: pl.y, z: pl.z, t: 0 };
+      this.safe = { x: pl.x, y: pl.y, z: pl.z, t: 0 };
       if (this.fox.state === 'sit') this.tag.mode = 'tag';
       return;
     }
@@ -1075,7 +1079,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     const shared = this.engine.shared;
     const [concrete, lining, snow, flames] = [new Builder(), new Builder(), new Builder(), new Builder()];
     const hull = new Hull();
-    const tunnel = buildTunnel({ concrete, lining, snow, flames, hull });
+    const tunnel = buildTunnel({ roofs: this.roofs, concrete, lining, snow, flames, hull });
     concrete.bake(tunnel.outside);
     snow.bake(tunnel.outside);
     lining.bake(tunnel.inside);
@@ -1167,7 +1171,10 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.ids.machine = this.glows.add(mx + fwd.x * 0.5, my + 1.15, mz + fwd.z * 0.5, 1.5, [0, 0, 0]);
     this.ids.sold = this.glows.add(mx + fwd.x * 0.4 + fwd.z * 0.28, my + 0.62, mz + fwd.z * 0.4 - fwd.x * 0.28, 0.1, [0, 0, 0]);
     const [sx, sz] = SHELTER;
-    buildShelter(body, wood, snow, sx, ground(sx, sz) - 0.05, sz, Math.atan2(-sx, -sz) - 0.25);
+    const yaw = Math.atan2(-sx, -sz) - 0.25;
+    const sy = ground(sx, sz) - 0.05;
+    buildShelter(body, wood, snow, sx, sy, sz, yaw);
+    this.roofs.add([sx - 0.12 * Math.sin(yaw), sy + 1.12, sz - 0.12 * Math.cos(yaw)], [2.87, 2.44, 1.54], yaw);
     // cans, for when somebody buys one
     const cols: RGB[] = [[0.85, 0.3, 0.25], EMBER, [0.3, 0.7, 0.68]];
     cols.forEach((col, i) => {
@@ -1299,6 +1306,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     // So it rides, turned about, in a carrier, and it is the carrier that is moved.
     this.truck.group.rotation.y = Math.PI;
     this.carrier.add(this.truck.group);
+    this.roofs.add([0, 1.09, -0.94], [1.45, 1.53, 1.29], 0, this.carrier);
     this.root.add(this.carrier);
     this.ids.head = [this.glows.add(0, 0, 0, 0.55, [0, 0, 0]), this.glows.add(0, 0, 0, 0.55, [0, 0, 0])];
     this.ids.tail = [this.glows.add(0, 0, 0, 0.3, [0, 0, 0]), this.glows.add(0, 0, 0, 0.3, [0, 0, 0])];
@@ -1503,10 +1511,9 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     // the page scrolled down: the snow sets in with the cloud
     const storm = this.scrolled;
     this.heavy.object.visible = storm > 0.02;
-    // (no snow falls on anybody who is under a roof: in the station, aboard the train)
-    const sky = walking ? (this.afield?.rail.outdoors ?? 1) : 1;
-    this.heavy.material.uniforms.uAmount.value = storm * this.snowAmt * sky;
-    this.snow.material.uniforms.uAmount.value = this.snowAmt * sky;
+    this.roofs.update(e.camera.position);
+    this.heavy.material.uniforms.uAmount.value = storm * this.snowAmt;
+    this.snow.material.uniforms.uAmount.value = this.snowAmt;
     this.gate.energy = this.tower.awake > 0.6 ? 0.25 : 0;
     this.gate.update(dt, time);
     this.radio.update(dt, time);
@@ -1821,18 +1828,8 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       Object.assign(m, { vx: pl.vx * 1.5, vy: 1 + pace * 0.22, vz: pl.vz * 1.5, still: false });
       empty(e.audio, e.camera, can.position, pace * 1.5);
     });
-    // snow underfoot
-    const moved = Math.hypot(pl.vx, pl.vz) * dt;
-    if (pl.onGround && moved > 0 && this.afield.rail.outdoors > 0.6) {
-      this.afoot.stride += moved;
-      if (this.afoot.stride > (e.controls.run ? 1.55 : 0.95)) {
-        this.afoot.stride = 0;
-        e.audio.noise({ dur: 0.075, gain: 0.03, type: 'bandpass', f: 1000 + Math.random() * 700, q: 0.8 });
-        e.audio.noise({ dur: 0.05, gain: 0.022, type: 'lowpass', f: 320, at: 0.012 });
-      }
-    }
     // (falling out of the world is not the end of anything: back to the last place stood on)
-    const s = this.afoot.safe;
+    const s = this.safe;
     if (pl.onGround && pl.y > FLOOR - 6) {
       s.t += dt;
       if (s.t > 0.8) Object.assign(s, { x: pl.x, y: pl.y, z: pl.z, t: 0 });

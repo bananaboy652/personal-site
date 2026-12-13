@@ -196,6 +196,7 @@ export class Garden {
   private lowerSteps;
 
   constructor(private c: Ctx, bathY: number) {
+    c.roofs.add([HOUSE.x, HOUSE.y + 1.68, HOUSE.z], [13.05, 3.64, 8.17], HOUSE.yaw);
     const { engine: e, root, ground, tex, local } = c;
     const mats = makeMats(e.shared, tex, local);
     const k = new Batch(mats);

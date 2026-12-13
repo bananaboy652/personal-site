@@ -49,7 +49,7 @@ import { Batch, Frame, type Mats, type V, dim, lantern, makeMats, person, wall }
 import { fitStreet } from './village';
 import { HALL, PLAT, type Station, buildPlatform, buildStation, buildTrack, furnishStation, lineFrame } from './station';
 import { D, FLOOR, N, TRACK_N, nOf, tOf } from './terrain';
-import { type Kit, RAIL_Y, RUN_OUT, STONE_A, STONE_B, STOP_T, type Town, type TownLamp, buildTown } from './town';
+import { ARCADE, type Kit, RAIL_Y, RUN_OUT, STONE_A, STONE_B, STOP_T, type Town, type TownLamp, buildTown } from './town';
 import { CARS, DOORS, FY, SPOTS, buildDoor, buildTrain, clearOf, furnishTrain, solidTrain } from './train';
 
 /** where the stretch of line it runs on is: this far back behind the mountain, and this high */
@@ -128,7 +128,6 @@ export class Rail {
   private aboard = false;
   /** how long somebody has been well inside it as it stands at the platform */
   private boarded = 0;
-  private under = 0;
   private set: Stage | null = null;
   private snd = { rumble: 0, joint: 0, creak: 4, bell: 0, n: 0 };
   private cross = { x: 1150 };
@@ -205,6 +204,14 @@ export class Rail {
 
     // ...and the covered lane off Main Street
     const AF = arcadeFrame(c.floor);
+    const roof = (f: Frame, x0: number, x1: number, z0: number, z1: number, bottom: number, top: number) => {
+      const p = f.pt((x0 + x1) / 2, (bottom + top) / 2, (z0 + z1) / 2);
+      c.roofs.add([p.x, p.y, p.z], [x1 - x0, top - bottom, z1 - z0], f.yaw);
+    };
+    roof(AF, -ARCADE.wide / 2, ARCADE.wide / 2, -0.37, ARCADE.t1 - ARCADE.t0 + 0.37, -0.2, 4.47);
+    roof(this.F, PLAT.x0 + 2, PLAT.x1 - 9, PLAT.z0 - 0.4, 7.7, PLAT.top - 0.1, PLAT.top + 3.45);
+    roof(this.F, HALL.x0 - 0.67, HALL.x1 + 0.67, HALL.z0 - 0.74, HALL.z1 + 0.74, PLAT.top - 0.1, HALL.eave + 0.75);
+    c.roofs.add([(CARS[0].x0 + CARS[2].x1) / 2, FY + 1.26, 0], [CARS[2].x1 - CARS[0].x0, 2.68, 2.91], 0, this.train);
     const am = AF.pt(0, 2, 10);
     this.detail.add({
       at: [am.x, am.y, am.z],
@@ -306,11 +313,6 @@ export class Rail {
   /** standing at the platform */
   get parked() {
     return this.mode === 'valley' && this.c.line.t === STOP_T;
-  }
-
-  /** How much of the sky is over whoever is walking about: 1 in the open, 0 under a roof. */
-  get outdoors() {
-    return 1 - this.under;
   }
 
   /** What is underfoot, where that is the railway's business. */
@@ -555,15 +557,6 @@ export class Rail {
     const [lx, ly, lz] = this.within(who);
     const inTrain = !v && Math.abs(lz) < 1.5 && lx > CARS[0].x0 - 0.2 && lx < CARS[2].x1 + 0.2 && ly > FY - 0.5 && ly < FY + 2.7;
     this.aboard = inTrain && this.mode !== 'valley' ? true : inTrain && this.parked;
-    // under a roof the snow is not falling on you
-    let roof = inTrain ? (lx > CARS[0].xa ? 1 : 0.5) : 0;
-    if (this.mode !== 'away' && !inTrain) {
-      const [sx, sz] = this.F.local(who.x, who.z);
-      const sy = who.y - this.F.y;
-      if (sx > HALL.x0 && sx < HALL.x1 && sz > HALL.z0 && sz < HALL.z1 && sy > 0.9 && sy < 4) roof = 1;
-      else if (sx > PLAT.x0 + 2 && sx < PLAT.x1 - 12 && sz > 1 && sz < 7.7 && sy > 0.9 && sy < 3.6) roof = 0.55;
-    }
-    this.under += (roof - this.under) * Math.min(1, dt * 5);
     if (this.sat >= 0 && !e.seated) this.sat = -1;
     // Nobody is left standing in a seat, at a table or in the bed. Those are solid, and whoever gets up
     // out of one was put where it is: they are stood in the gangway beside it instead, and the eye
@@ -816,7 +809,6 @@ export class Rail {
     this.nap = null;
     this.door = 0;
     this.light = 1;
-    this.under = 0;
     this.sat = -1;
     this.aboard = false;
     this.boarded = 0;

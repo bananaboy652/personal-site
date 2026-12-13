@@ -33,6 +33,7 @@ import { type BakedLight, Builder, type V3 } from '../../engine/builder';
 import type { Engine, Interactable } from '../../engine/engine';
 import { FlameBatch, type GlowBatch } from '../../engine/fx';
 import { type RGB, clamp, hex, lerp, rad, rng, smooth } from '../../engine/math';
+import type { Roofs } from '../../engine/roofs';
 import type { Player, Vehicle } from '../../engine/player';
 import { type Uniforms, customMaterial, psxMaterial } from '../../engine/shaders';
 import type { Textures } from '../../engine/textures';
@@ -252,6 +253,7 @@ function poolWater(shared: Uniforms, noise: Textures['waterNoise']) {
 }
 
 export interface BathCtx {
+  roofs: Roofs;
   engine: Engine;
   /** hung in the world, but only shown while somebody is walking about */
   root: Group;
@@ -776,6 +778,8 @@ export class Bath {
     const FRONT = HN + 1.15;
     const BACK = HN - 1.55;
     const MID = (FRONT + BACK) / 2;
+    const [hx, hz] = at(HT, MID + 0.25);
+    c.roofs.add([hx, T + 1.27, hz], [4.4, 2.71, FRONT - BACK + 1.03], YAW_N);
     /** how high the roof is over the terrace at a place: it falls to the back */
     const roofAt = (n: number) => T + 2.44 + (n - BACK) * Math.tan(0.115);
     hull.add(wood, () => put(wood, HT, MID, T).box(3.9, 0.12, FRONT - BACK, DARK, TIMBER, 1), true, false);

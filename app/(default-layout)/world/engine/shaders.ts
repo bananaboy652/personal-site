@@ -4,6 +4,7 @@
 //   - lighting and fog are worked out per vertex, never per pixel
 //   - the finished frame is cut down to 15-bit colour with an ordered dither
 // The scene is drawn at a few hundred lines and scaled up with hard pixels.
+import type { Roofs } from './roofs';
 import {
   AdditiveBlending,
   DoubleSide,
@@ -1002,6 +1003,7 @@ export function flameMaterial(shared: Uniforms, noise: Texture) {
 /* ---- rain and snow -------------------------------------------------------- */
 
 export interface PrecipOptions {
+  roofs?: Roofs;
   /** the volume, in metres, that follows the camera and wraps round */
   box: [number, number, number];
   /** metres per second: fall, plus any wind */
@@ -1020,7 +1022,9 @@ export interface PrecipOptions {
  *  in a lamp's glow or a searchlight's beam and vanishes in the dark between. */
 export function precipMaterial(shared: Uniforms, o: PrecipOptions) {
   return new ShaderMaterial({
+    defines: o.roofs ? { ROOFS: o.roofs.near.length } : {},
     uniforms: {
+      ...(o.roofs ? { uRoofs: { value: o.roofs.near }, uRoofCount: o.roofs.count } : {}),
       ...shared,
       uBox: { value: new Vector3(...o.box) },
       uVel: { value: new Vector3(...o.velocity) },
@@ -1037,6 +1041,10 @@ export function precipMaterial(shared: Uniforms, o: PrecipOptions) {
       attribute float aRnd;
       uniform vec3 uBox;
       uniform vec3 uVel;
+      #ifdef ROOFS
+        uniform mat4 uRoofs[ROOFS];
+        uniform int uRoofCount;
+      #endif
       uniform float uStreak;
       uniform float uSize;
       uniform vec3 uColor;
@@ -1053,6 +1061,16 @@ export function precipMaterial(shared: Uniforms, o: PrecipOptions) {
         wp.x += sin(uTime * 0.7 + aRnd * 40.0) * uDrift;
         wp.z += cos(uTime * 0.5 + aRnd * 61.0) * uDrift;
         wp -= uVel * uStreak * aSeed.w;
+        #ifdef ROOFS
+          for (int i = 0; i < ROOFS; i++) {
+            if (i >= uRoofCount) break;
+            if (all(lessThan(abs((uRoofs[i] * vec4(wp, 1.0)).xyz), vec3(1.0)))) {
+              gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+              gl_PointSize = 1.0;
+              return;
+            }
+          }
+        #endif
         vec3 L = uAmbient * 2.2 + vec3(0.02);
         for (int i = 0; i < 4; i++) {
           float att = max(1.0 - length(uPointPos[i].xyz - wp) / uPointPos[i].w, 0.0);

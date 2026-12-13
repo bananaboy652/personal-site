@@ -611,3 +611,30 @@ test('Everything attached to the little truck stays within its mirrors, bumpers 
     assert.ok(limits.containsBox(bounds), JSON.stringify(bounds));
   }
 });
+
+test('Snow follows the roof of a moving car and clears at the eave', async () => {
+  const { Group, Vector3 } = await import('three');
+  const { Roofs } = await world('engine/roofs');
+  const under = new Roofs();
+  const line = new Group();
+  const car = new Group();
+  line.add(car);
+  line.rotation.y = 1.26;
+  line.position.set(42, 0, -43);
+  under.add([0, 1.1, 0], [2, 2.3, 3], 0, car);
+  const eye = new Vector3(42, 1.7, -43);
+  under.update(eye);
+  assert.equal(under.count.value, 1);
+  const dry = (v) => v.clone().applyMatrix4(under.near[0]).toArray().every((n) => Math.abs(n) < 1);
+  assert.ok(dry(eye));
+  car.position.z = 5;
+  car.rotation.x = 0.08;
+  under.update(eye);
+  assert.ok(!dry(eye));
+  assert.ok(dry(car.localToWorld(new Vector3(0.93, 1.85, 1.4))));
+  assert.ok(!dry(car.localToWorld(new Vector3(1.01, 1.85, 1.4))));
+  assert.ok(!dry(car.localToWorld(new Vector3(0.85, 2.31, 1.4))));
+  car.position.z = 148;
+  under.update(eye);
+  assert.equal(under.count.value, 0);
+});
