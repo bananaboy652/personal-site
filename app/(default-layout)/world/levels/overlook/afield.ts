@@ -15,7 +15,7 @@ import type { Solid } from '../../engine/solid';
 import type { Textures } from '../../engine/textures';
 import { lanternHead } from './dock';
 import { CABIN, TRACK_TOP, TRACK_VALLEY, TRESTLE, cabinPoint } from './explore';
-import { PATH, ROAD, ROPE_WAY, ROPE_WAY0, SEA, TOP_WAY, groundAt, heightAt } from './terrain';
+import { MOTOR_PATH, UPPER_PATH, PATH, ROAD, ROPE_WAY, ROPE_WAY0, SEA, TOP_WAY, groundAt, heightAt } from './terrain';
 import { laid, layWay, rounded, setStone } from './ways';
 
 export interface AfieldCtx {
@@ -177,6 +177,7 @@ export class Afield {
         const z = o.z + Math.sin(a) * d;
         const y = this.ground(x, z, o.under);
         if (y < SEA + 0.25) continue;
+        if (z > -6 && z < 56 && (off(UPPER_PATH, x, z) < 1.68 || off(MOTOR_PATH, x, z) < 1.97)) continue;
         if (off(PATH, x, z) < 1.9 || off(ROAD, x, z) < 1.9 || off(ROPE_WAY0, x, z) < 1.3 || off(TOP_WAY, x, z) < 1.1 || off(TRACK_TOP, x, z) < 2.4 || off(TRACK_VALLEY, x, z) < 2.4 || off(RAMP, x, z) < TRESTLE.width / 2 + 0.7) continue;
         if (Math.hypot(x - c.fire[0], z - c.fire[1]) < 3.2 || c.clear.some(([cx, cz, cr]) => Math.hypot(x - cx, z - cz) < cr)) continue;
         // (not through the cabin's floor; and nothing grows or lies about inside the tower, or in its doorway)

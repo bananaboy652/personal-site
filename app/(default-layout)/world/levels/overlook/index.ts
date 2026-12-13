@@ -48,14 +48,19 @@ import { type Textures, createTextures } from '../../engine/textures';
 import { Timeline, easeOut } from '../../engine/timeline';
 import { WORLDS } from '../../engine/worlds';
 import { Afield } from './afield';
-import { Explore, FELLED, buildTelescope, cabinShell, candleAt } from './explore';
+import { Forest } from '../../engine/forest';
+import { slate } from '../../engine/strata';
+import { bracken, hillTrail } from './trail';
+import { Shade } from '../../engine/shade';
+import { charts } from '../../engine/spruce';
+import { Explore, buildTelescope, cabinShell, candleAt } from './explore';
 import { EASE, HASTE, HOURS, Heavens, MOON_SIZE, onward } from './heavens';
 import { TOWER, TOWER_BASE, TOWER_H, buildCollar, buildShaft, keepLevels, shaftHoles } from './keep';
 import { MOODS, MOOD_ORDER, type Mood } from './moods';
 import { Pickup } from './pickup';
-import { TIERS, boughTexture, buildPine } from './pines';
+import { boughTexture, buildPine } from './pines';
 import { MOTOR_PATH, UPPER_PATH, PATH, ROAD, ROPE_WAY, ROPE_WAY0, SEA, TOP_WAY, type Tree, brinkZ, brinkZ0, buildSea, buildTerrain, groundAt, heightAt, plantPines, seaCorners } from './terrain';
-import { clearWays, laid, layWay, offWay } from './ways';
+import { clearWays, laid, layWay, offWay, rounded } from './ways';
 
 // The fire stands a good two metres back from the edge of the cliff (it used to sit right on the lip).
 const FIRE: [number, number] = [4.25, -8.95];
@@ -96,8 +101,6 @@ const collarR = (t: number) => lerp(22, 8.5, t) * 1.9;
 const PICKUP: [number, number, number] = [15.5, -7.0, 148];
 /** how many pines were placed by hand to frame the view (the first ones plantPines() returns) */
 const FRAMING = 13;
-const PINE_CELL = 32;
-const pineCell = (x: number, z: number) => (Math.floor(x / PINE_CELL) + 512) * 1024 + Math.floor(z / PINE_CELL) + 512;
 
 /** The whale: how long it is (metres), how long it is at the surface (seconds), and how far it swims in that time. */
 const WHALE = { len: 30, time: 12, run: 30 };
@@ -302,19 +305,12 @@ export default class Overlook implements Level {
   private pickup!: Pickup;
   private afield!: Afield;
   private lift?: Ropeway;
-  private pines!: {
-    trees: Tree[];
-    /** where each tree stands, as a matrix */
-    at: Matrix4[];
-    none: Matrix4;
-    far: InstancedMesh[];
-    near: InstancedMesh[];
-    /** which tree each place in the close-up meshes is drawing (-1: nothing) */
-    slots: number[];
-    slotOf: Map<number, number>;
-    cells: Map<number, number[]>;
-    t: number;
-  };
+  private pines!: Tree[];
+  private forest!: Forest;
+  private foliage = charts(false);
+  private fern = bracken();
+  private slate = slate();
+  private shade = new Shade(-270, -238, 458, 551);
 
   constructor(private engine: Engine) {
     const shared = engine.shared;
@@ -338,6 +334,7 @@ export default class Overlook implements Level {
     this.buildLand();
     this.buildCamp();
     this.buildValley();
+    hillTrail(this.root, engine.shared, this.solid, this.shade, this.tex, this.slate, this.fern);
     this.buildArch();
     this.buildTower();
     this.buildBirds();
@@ -455,15 +452,10 @@ export default class Overlook implements Level {
       BAY_LINE, false, (x, z) => this.solid.floor(x, z, heightAt(x, z) + 19));
     this.lift?.show(on);
     this.extra.explore(on);
-    this.pines.t = 0;
     if (!on) {
-      this.nearPines(null);
       this.pickup.reset();
       this.afield.reset();
     }
-    // the pines in the way of the ramp are there for the page's view, and gone for anybody walking
-    for (const i of FELLED) for (const mesh of this.pines.far) mesh.setMatrixAt(i, on ? this.pines.none : this.pines.at[i]);
-    for (const mesh of this.pines.far) mesh.instanceMatrix.needsUpdate = true;
   }
 
   /** Scrolling the page turns the hour on: by the foot of the page the night has passed. */
@@ -714,7 +706,7 @@ export default class Overlook implements Level {
 
   private buildLand() {
     const shared = this.engine.shared;
-    const terrain = new Mesh(buildTerrain(FIRE), psxMaterial(shared, { map: this.tex.ground, vertexColors: true, texFade: [70, 300] }));
+    const terrain = new Mesh(buildTerrain(FIRE), psxMaterial(shared, { map: this.tex.ground, shade: this.shade, vertexColors: true, texFade: [70, 300] }));
     terrain.frustumCulled = false;
     this.root.add(terrain);
     this.solid.add(terrain);
@@ -727,29 +719,26 @@ export default class Overlook implements Level {
     sea.renderOrder = 2;
     this.root.add(sea);
 
-    // pines: one small model, drawn several hundred times
-    const trunk = new Builder().prism(0.032, 0.012, 0.62, 5, { color: [0.75, 0.75, 0.75], colorTop: [1, 1, 1], uRepeat: 2, vRepeat: 5 }).build();
-    const crownB = new Builder();
-    TIERS.forEach(([y, rr, h], i) => {
-      crownB.push().translate(0, y, 0).rotateY(i * 0.9);
-      crownB.prism(rr, 0, h, 7, { color: [1, 1, 1], colorTop: [0.5, 0.5, 0.56], uRepeat: 7, vRepeat: 1 });
-      crownB.pop();
-    });
-    const trees = plantPines();
-    // (two of them stand where the pickup's ramp runs: they are taken away while somebody is in the world, and
-    // so are never something to bump into)
-    const felled = new Set(FELLED);
+    // Keep the hand-placed pines and the precise silhouette that
+    // frames the fire. Out on the hill use the same forest renderer
+    // as the pass, with the needles bare.
+    const trees = this.pines = plantPines();
     trees.forEach((t, i) => {
-      if (!felled.has(i)) this.solid.circle(t.x, t.z, Math.max(0.3, t.h * t.w * 0.034), t.y - 1, t.y + t.h * 0.5);
+      const near = i < FRAMING;
+      if (!near) {
+        const y = this.solid.surface(t.x, t.z);
+        if (isFinite(y)) t.y = y - 0.37;
+      }
+      const radius = Math.max(0.241, t.h * t.w * (near ? 0.034 : 0.022));
+      this.solid.circle(t.x, t.z, radius, t.y - 1, t.y + t.h * 0.53);
+      this.shade.tree(t.x, t.z, t.h * t.w);
     });
+    this.shade.press(-41.94, 45.8, 6.1, 9.56, 0.73, BAY_LINE.yaw);
+    this.forest = new Forest(this.root, shared, this.tex, this.foliage, trees.slice(FRAMING));
     const barkMat = psxMaterial(shared, { map: this.tex.bark, vertexColors: true, wind: [0.2, 1.1, 1] });
     const crownMat = psxMaterial(shared, { map: this.tex.needles, vertexColors: true, cut: true, twoSided: true, wind: [0.2, 1.1, 1], texFade: [120, 420] });
-    const bark = new InstancedMesh(trunk, barkMat, trees.length);
-    const crown = new InstancedMesh(crownB.build(), crownMat, trees.length);
-    // The pines that frame the picture, and whichever others somebody on foot is near, are drawn with a
-    // model that stands being looked at (pines.ts). There is room for the framing ones and a few dozen more.
     const pine = buildPine();
-    const CAP = FRAMING + 56;
+    const CAP = FRAMING;
     const nearTrunk = new InstancedMesh(pine.trunk, barkMat, CAP);
     const nearBoughs = new InstancedMesh(pine.boughs, psxMaterial(shared, { map: this.boughTex, vertexColors: true, cut: true, twoSided: true, wind: [0.2, 1.1, 1], texFade: [160, 460] }), CAP);
     const nearHeart = new InstancedMesh(pine.heart, crownMat, CAP);
@@ -757,39 +746,15 @@ export default class Overlook implements Level {
     const q = new Quaternion();
     const up = new Vector3(0, 1, 0);
     const c = new Color();
-    const none = new Matrix4().makeScale(0, 0, 0);
-    const at = trees.map((t) => {
+    for (let i = 0; i < FRAMING; i++) {
+      const t = trees[i];
       q.setFromAxisAngle(up, t.rot);
-      return new Matrix4().compose(new Vector3(t.x, t.y, t.z), q, new Vector3(t.h * t.w, t.h, t.h * t.w));
-    });
-    trees.forEach((t, i) => {
-      const framing = i < FRAMING;
-      bark.setMatrixAt(i, framing ? none : at[i]);
-      crown.setMatrixAt(i, framing ? none : at[i]);
-      crown.setColorAt(i, c.setRGB(t.tint[0], t.tint[1], t.tint[2]));
-    });
-    for (let i = 0; i < CAP; i++) {
-      const t = i < FRAMING ? trees[i] : null;
-      for (const mesh of [nearTrunk, nearBoughs, nearHeart]) mesh.setMatrixAt(i, t ? at[i] : none);
-      c.setRGB(t ? t.tint[0] : 1, t ? t.tint[1] : 1, t ? t.tint[2] : 1);
-      nearBoughs.setColorAt(i, c);
+      m.compose(new Vector3(t.x, t.y, t.z), q, new Vector3(t.h * t.w, t.h, t.h * t.w));
+      for (const mesh of [nearTrunk, nearBoughs, nearHeart]) mesh.setMatrixAt(i, m);
+      nearBoughs.setColorAt(i, c.setRGB(...t.tint));
       nearHeart.setColorAt(i, c);
     }
-    for (const mesh of [bark, crown, nearTrunk, nearBoughs, nearHeart]) {
-      mesh.frustumCulled = false;
-      this.root.add(mesh);
-    }
-    // the rest, filed by where they stand, so that the ones near a walker can be found quickly
-    const cells = new Map<number, number[]>();
-    trees.forEach((t, i) => {
-      if (i < FRAMING || felled.has(i)) return;
-      const k = pineCell(t.x, t.z);
-      const list = cells.get(k);
-      if (list) list.push(i);
-      else cells.set(k, [i]);
-    });
-    for (const mesh of [nearTrunk, nearBoughs, nearHeart]) mesh.count = FRAMING;
-    this.pines = { trees, at, none, far: [bark, crown], near: [nearTrunk, nearBoughs, nearHeart], slots: new Array<number>(CAP).fill(-1), slotOf: new Map(), cells, t: 0 };
+    this.root.add(nearTrunk, nearBoughs, nearHeart);
 
     // rocks: along the cliff edge, tumbled at its foot, and standing in the sea
     const rock = new Builder();
@@ -801,7 +766,9 @@ export default class Overlook implements Level {
       const seed = Math.floor(r() * 1e6);
       // (none lies in the road or in a path: its dice are thrown all the same, so the rest are where they were)
       if (Math.min(offWay(ROAD, x, z), offWay(ROPE_WAY, x, z), offWay(ROPE_WAY0, x, z)) < size * 1.25 + 1.3 || offWay(TOP_WAY, x, z) < size * 1.25 + 0.7) return;
+      if (z > -4 && Math.min(offWay(UPPER_PATH, x, z), offWay(MOTOR_PATH, x, z)) < size + 1.33) return;
       this.boulders.push([x, z, size]);
+      this.shade.press(x, z, size * 1.6, size * 1.71, 0.62);
       rock.reset().translate(x, heightAt(x, z) - size * sink, z).rotateY(turn);
       rock.blob(size, { seed, jitter: 0.28, detail: size > 2 ? 1 : 0, squash, color: stoneA, colorTop: stoneB, uvScale: 0.4 });
     };
@@ -1040,6 +1007,8 @@ export default class Overlook implements Level {
         const g = this.solid.floor(x, z, heightAt(x, z) + 1.5);
         return g > -1e8 ? g : heightAt(x, z);
       };
+      layWay(ways, rounded(UPPER_PATH, 0.72), { half: 0.707, ground, fire: FIRE, seed: 44, fadeIn: 1.5, wear: 0.96, gravel: true });
+      layWay(over, rounded(MOTOR_PATH), { half: 0.934, ground, fire: FIRE, seed: 59, fadeIn: 0.6, fadeOut: 2.4, wear: 0.83, gravel: true });
       layWay(ways, ROAD, { half: 1.15, ground, fire: FIRE, seed: 1, fadeOut: 4 });
       layWay(ways, TOP_WAY, { half: 0.55, ground, fire: FIRE, seed: 3, fadeOut: 3 });
       // (The way to the rope leaves the road, and for its first few strides lies on it. It is laid over
@@ -1047,7 +1016,7 @@ export default class Overlook implements Level {
       layWay(over, ROPE_WAY, { half: 0.62, ground, fire: FIRE, seed: 2, fadeOut: 1 });
       // (drawn a hair nearer than they lie, and what lies on another a hair nearer again: see ways.ts)
       for (const [b, by] of [[ways, 1.5], [over, 2.5]] as const) {
-        const mesh = new Mesh(b.build(), laid(psxMaterial(shared, { map: this.tex.ground, vertexColors: true, twoSided: true, texFade: [70, 300] }), by));
+        const mesh = new Mesh(b.build(), laid(psxMaterial(shared, { map: this.tex.ground, shade: this.shade, vertexColors: true, twoSided: true, texFade: [70, 300] }), by));
         mesh.frustumCulled = false;
         this.root.add(mesh);
       }
@@ -1836,14 +1805,10 @@ export default class Overlook implements Level {
       let best = 1e9;
       let bx = 0;
       let bz = 0;
-      const P = this.pines;
-      const look = (i: number) => {
-        const t = P.trees[i];
+      for (const t of this.pines) {
         const d = Math.hypot(t.x - cam.x, t.z - cam.z, t.y + t.h * 0.5 - cam.y);
         if (d < best) [best, bx, bz] = [d, t.x, t.z];
-      };
-      for (let i = 0; i < FRAMING; i++) look(i);
-      P.slotOf.forEach((_, i) => look(i));
+      }
       const k = clamp(1.25 - best / 36);
       if (k > 0.03) {
         const pan = clamp(((bx - cam.x) * Math.cos(yaw) + (bz - cam.z) * Math.sin(yaw)) / Math.max(best, 6), -0.7, 0.7);
@@ -1852,67 +1817,6 @@ export default class Overlook implements Level {
         audio.noise({ dur: 2.2, gain: 0.035 * k, type: 'highpass', f: 3800, attack: 1.3, at: 0.3, pan });
       }
     }
-  }
-
-  /** The pines nearest somebody on foot are drawn with the close-up model; the rest of the forest stays
-   *  as it is. Called a few times a second while walking, and with null to put them all back. */
-  private nearPines(eye: Vector3 | null) {
-    const P = this.pines;
-    const room = P.slots.length - FRAMING;
-    const want: number[] = [];
-    if (eye) {
-      const found: [number, number][] = [];
-      const cx = Math.floor(eye.x / PINE_CELL);
-      const cz = Math.floor(eye.z / PINE_CELL);
-      for (let ix = cx - 2; ix <= cx + 2; ix++) {
-        for (let iz = cz - 2; iz <= cz + 2; iz++) {
-          for (const i of P.cells.get((ix + 512) * 1024 + iz + 512) ?? []) {
-            const t = P.trees[i];
-            const d = Math.hypot(t.x - eye.x, t.z - eye.z, (t.y - eye.y) * 0.5);
-            // (a margin on the way out, so a tree at the edge of range does not flicker)
-            if (d < (P.slotOf.has(i) ? 66 : 54)) found.push([d, i]);
-          }
-        }
-      }
-      found.sort((a, b) => a[0] - b[0]);
-      for (let k = 0; k < Math.min(room, found.length); k++) want.push(found[k][1]);
-    }
-    const keep = new Set(want);
-    let changed = false;
-    // put away the ones no longer near
-    for (let s = FRAMING; s < P.slots.length; s++) {
-      const i = P.slots[s];
-      if (i < 0 || keep.has(i)) continue;
-      for (const mesh of P.near) mesh.setMatrixAt(s, P.none);
-      for (const mesh of P.far) mesh.setMatrixAt(i, P.at[i]);
-      P.slots[s] = -1;
-      P.slotOf.delete(i);
-      changed = true;
-    }
-    // bring in the ones that have come near
-    let s = FRAMING;
-    const c = new Color();
-    for (const i of want) {
-      if (P.slotOf.has(i)) continue;
-      while (s < P.slots.length && P.slots[s] >= 0) s++;
-      if (s >= P.slots.length) break;
-      const t = P.trees[i];
-      for (const mesh of P.near) mesh.setMatrixAt(s, P.at[i]);
-      for (const mesh of P.far) mesh.setMatrixAt(i, P.none);
-      c.setRGB(t.tint[0], t.tint[1], t.tint[2]);
-      P.near[1].setColorAt(s, c);
-      P.near[2].setColorAt(s, c);
-      P.slots[s] = i;
-      P.slotOf.set(i, s);
-      changed = true;
-    }
-    if (!changed) return;
-    // (draw no more of the close-up model than is in use: from the page's view that is the framing pines alone)
-    let used = FRAMING;
-    for (let k = FRAMING; k < P.slots.length; k++) if (P.slots[k] >= 0) used = k + 1;
-    for (const mesh of P.near) mesh.count = used;
-    for (const mesh of [...P.near, ...P.far]) mesh.instanceMatrix.needsUpdate = true;
-    for (const mesh of [P.near[1], P.near[2]]) if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }
 
   private applyMood(m: Mood) {
@@ -2080,11 +1984,8 @@ export default class Overlook implements Level {
     this.updateDeep(dt, time, dark);
     if (this.engine.exploring) {
       this.afield.update(this.engine.camera.position);
-      if ((this.pines.t -= dt) <= 0) {
-        this.pines.t = 0.3;
-        this.nearPines(this.engine.camera.position);
-      }
     }
+    this.forest.update(this.engine.camera.position);
     this.extra.update(dt, time);
     this.radio.update(dt, time);
     // Somebody inside the tower sees the heads of its four buttresses, which lean in through its wall, and
@@ -2234,6 +2135,7 @@ export default class Overlook implements Level {
     this.engine.scene.remove(this.root);
     this.root.traverse((o) => {
       const mesh = o as Mesh;
+      if (mesh instanceof InstancedMesh) mesh.dispose();
       mesh.geometry?.dispose();
       const mat = mesh.material as ShaderMaterial | ShaderMaterial[] | undefined;
       if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
@@ -2243,6 +2145,11 @@ export default class Overlook implements Level {
     this.radio.dispose();
     this.extra.dispose();
     this.boughTex.dispose();
+    this.fern.dispose();
+    this.slate.dispose();
+    this.shade.dispose();
+    this.foliage.tree.dispose();
+    this.foliage.twig.dispose();
     this.pickup.dispose();
     this.afield.dispose();
     this.lift?.dispose();

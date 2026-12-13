@@ -64,7 +64,8 @@ function topHeight(x: number, z: number) {
 // other climbs through the notch to the winding house.
 export const UPPER_PATH: [number, number][] = [
   [1.5, -3], [-2, 1], [-6.5, 4.8], [-11, 11], [-16, 14], [-22, 16], [-25, 20],
-  [-28, 26], [-34, 30], [-36.6, 34], [-36, 38], [-36.7, 40.5],
+  [-28, 26], [-34, 30], [-35, 34], [-33, 39], [-31.36, 44.64],
+  [-32, 49.78], [-34.22, 50.53], [-36.94, 48.91],
 ];
 export const MOTOR_PATH: [number, number][] = [
   [18, -3.2], [15, 0.8], [11, 3.2], [4, 4], [-1, 2.1], [-5.3, 4],
@@ -79,11 +80,11 @@ export function heightAt(x: number, z: number) {
   const across = BAY_LINE.across(x, z);
   const roll = fbm(x * 0.011, z * 0.011, 733, 3);
   const flank = Math.abs(across - 15 * Math.sin(along * 0.015));
-  const rib = smooth(8, 69, flank) * (1 - smooth(160, 435, flank));
+  const rib = smooth(5, 81, flank) * (1 - smooth(160, 435, flank));
   const high = smooth(-12, 249, along) * 49 + smooth(191, 520, along) * 25;
   const gully = -15 * smooth(0, 99, along) * (1 - smooth(135, 250, along)) * (1 - rib);
   const cliff = ridged(x * 0.005, z * 0.006, 21, 3);
-  const ridges = (high + gully + (roll - 0.41) * 33 + rib * (22 + 101 * cliff))
+  const ridges = (high + gully + (roll - 0.41) * 33 + rib * (21 + 82 * cliff))
     * smooth(19, 147, z) * (1 - smooth(398, 990, z));
   y += ridges;
   if (z < 62 && x > -82 && x < 84) {
@@ -94,7 +95,8 @@ export function heightAt(x: number, z: number) {
     const apron = smooth(7, 28, z) * field * (1 - smooth(58, 82, Math.abs(x)));
     y += apron * keep * scar;
   }
-  return BAY_LINE.grading(x, z, y);
+  // Feather the station cut into the unchanged ground around the fire.
+  return lerp(y, BAY_LINE.grading(x, z, y), smooth(5, 14, z));
 }
 
 /** The land as it was first laid out (see brinkZ0). */
@@ -167,7 +169,7 @@ export function groundAt(x: number, z: number, fire: [number, number]): 'sand' |
   const r = Math.hypot(x, z);
   if (Math.hypot(x - fire[0], z - fire[1]) < 2.6) return 'dirt';
   if (r > 20 && r < 260 && distToPath(x, z) < 1.7) return 'dirt';
-  if (z > -4 && z < 43 && Math.min(distTo(UPPER_PATH, x, z), distTo(MOTOR_PATH, x, z)) < 1.07) return 'dirt';
+  if (z > -4 && z < 52 && Math.min(distTo(UPPER_PATH, x, z), distTo(MOTOR_PATH, x, z)) < 1.07) return 'dirt';
   if (distTo(TOP_WAY, x, z) < 0.8) return 'dirt';
   return 'grass';
 }
@@ -514,7 +516,7 @@ export function plantPines(): Tree[] {
     const x = i < 260 ? p() * 126 - 85 : p() * 452 - 320;
     const z = i < 260 ? p() * 69 + 9 : p() * 353 + 39;
     if (BAY_LINE.clear(x, z) || z < 42 && x > 17) continue;
-    if (z < 49 && (distTo(UPPER_PATH, x, z) < 3.7 || distTo(MOTOR_PATH, x, z) < 4.2)) continue;
+    if (z < 57 && (distTo(UPPER_PATH, x, z) < 3.7 || distTo(MOTOR_PATH, x, z) < 4.2)) continue;
     if (z < 21 && x > -11 || z < 30 && Math.abs(x + z) < 6) continue;
     const y = heightNow(x, z);
     if (y > 81 || noise2(x * 0.03, z * 0.03, 541) < 0.12 + 0.41 * p()) continue;
@@ -527,6 +529,6 @@ export function plantPines(): Tree[] {
   // placed by hand, which the camp's view is framed by.)
   const byHand = framing.filter((f) => f[2]).length;
   return out.filter((t, i) => i < byHand || !BAY_LINE.clear(t.x, t.z) &&
-    (t.z < -5 || t.z > 45 || Math.min(distTo(UPPER_PATH, t.x, t.z), distTo(MOTOR_PATH, t.x, t.z)) > 3.25) &&
+    (t.z < -5 || t.z > 57 || Math.min(distTo(UPPER_PATH, t.x, t.z), distTo(MOTOR_PATH, t.x, t.z)) > 3.25) &&
     Math.min(distTo(ROAD, t.x, t.z), distTo(ROPE_WAY, t.x, t.z), distTo(ROPE_WAY0, t.x, t.z)) > 2.4);
 }

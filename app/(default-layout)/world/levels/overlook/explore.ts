@@ -158,9 +158,6 @@ export function cabinShell(wood: Builder) {
 /** The timber ramp that carries the pickup's track from the cliff top down to the valley floor: where it
  *  leaves the top, where it lands, and how wide its deck is. It is only there while somebody is in the world. */
 export const TRESTLE = { top: [43.9, -3.3] as [number, number], foot: [-45.9, -133.3] as [number, number], width: 5, level: 8, ease: 0.16 };
-/** Pines that would stand in the ramp's way (by their place in plantPines()), to be taken away while it is
- *  there. As it runs now it clears the tops of all of them, so there are none. */
-export const FELLED: number[] = [];
 /** How far below its head the ramp's deck is, as a share of its whole fall, a given share of the way
  *  along its slope: it leaves the cliff level, tips over gently, and then runs straight down. */
 const rampFall = (u: number) => (u <= TRESTLE.ease ? (u * u) / (TRESTLE.ease * (2 - TRESTLE.ease)) : (2 * u - TRESTLE.ease) / (2 - TRESTLE.ease));

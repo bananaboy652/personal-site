@@ -220,13 +220,31 @@ function glyphs() {
 }
 
 function tuft() {
-  const p = pal('#1f2a20', '#2a3726', '#39472d', '#4c5a36', '#636f43');
+  // Coarse grass down at the roots, then individual blades curling
+  // outwards. Cut the sky cleanly between the tips.
+  const p = pal('#222c22', '#31402d', '#465438', '#5e6942', '#879057', '#a4a166');
   const r = rng(77);
-  const heights = Array.from({ length: 16 }, () => 5 + Math.floor(r() * 11));
-  return makeTexture(16, 16, (x, y) => {
-    const a = y < heights[x] && (x + Math.floor(y / 3)) % 3 !== 0 ? 1 : 0;
-    const c = ramp(p, y / heights[x] * 0.8 + hash2(x, y, 3) * 0.2, x, y);
-    return [c[0], c[1], c[2], a];
+  const w = 60, h = 48;
+  const profile = new Float32Array(w * h);
+  for (let i = 0; i < 65; i++) {
+    const base = (r() - 0.5) * 0.87;
+    const lean = 13 * (r() - 0.5) + base * 14;
+    const high = Math.ceil((15 + r() * 32) * (1 - Math.abs(base) * 1.04));
+    const k = 0.46 + r() * 0.54;
+    const bend = 2.1 + 6.8 * r();
+    for (let y = 0; y < high; y++) {
+      const u = y / high;
+      const x = Math.floor(w * (0.5 + base) + lean * u + Math.sign(lean) * bend * u * u);
+      if (x < 1 || x >= w - 1) continue;
+      const lit = k * (0.093 + u * 0.902);
+      profile[x + y * w] = lit;
+      if (u < 0.66) profile[x + y * w + 1] = lit * 0.81;
+    }
+  }
+  return makeTexture(w, h, (x, y) => {
+    const v = profile[x + y * w];
+    const c = ramp(p, v + hash2(x, y, 3) * 0.127, x, y);
+    return [c[0], c[1], c[2], v > 0 ? 1 : 0];
   }, false);
 }
 
