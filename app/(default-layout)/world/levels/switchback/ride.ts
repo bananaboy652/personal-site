@@ -29,8 +29,9 @@ import type { Ctx } from './afield';
 import { type Arcade, TOYS, arcadeFrame, buildArcade } from './arcade';
 import { Batch, Frame, type Mats, type V, dim, makeMats, person } from './make';
 import { fitStreet } from './village';
+import { FlagStop } from './flag';
 import { PlatformSound } from './railSound';
-import { EAST, HEADLAND, MOUTH, PIER, WEST, crossing, inFrame, lineAt } from './railway';
+import { EAST, END, HEADLAND, MOUTH, PIER, PIER_NOSE, PIER_STOP, WEST, crossing, inFrame, lineAt } from './railway';
 import { HALL, PLAT, type Station, buildStation, furnishStation, lineFrame } from './station';
 import { FLOOR, N } from './terrain';
 import { ARCADE, type Kit, RAIL_Y, STOP_T, type Town, type TownLamp, buildTown } from './town';
@@ -85,7 +86,10 @@ export class Rail {
   private F: Frame;
   private S: Frame;
   private at: Frame;
-  private mode: 'valley' | 'leaving' | 'away' = 'valley';
+  private mode: 'valley' | 'away' = 'valley';
+  private leaving = false;
+  private flag: FlagStop;
+  private stop = STOP_T;
   private clock = 0;
   /** the doors: 0 open, 1 shut. The lamps: 1 up. */
   private door = 0;
@@ -137,6 +141,8 @@ export class Rail {
     (root.parent ?? root).add(this.stage);
     this.F = this.at = lineFrame();
     this.S = this.F.moved(-N[0] * SET_BACK, SET_Y - RAIL_Y, -N[1] * SET_BACK);
+
+    this.flag = new FlagStop(c.engine, this.S, this.interactables, () => this.atSea && !this.aboard);
 
     /* ---- the town and the station ---- */
     const base = new Batch(this.mats);
@@ -301,9 +307,14 @@ export class Rail {
     return [lx, p.y - this.at.y, lz];
   }
 
-  /** standing at the platform */
+  /** Choose the braking point before making this frame's movement. */
+  stationAt(dt: number) {
+    this.stop = this.atSea ? this.flag.station(dt, this.c.line) : STOP_T;
+    return this.stop;
+  }
+
   get parked() {
-    return this.mode === 'valley' && this.c.line.t === STOP_T;
+    return !this.leaving && this.c.line.t === this.stop && (this.atSea === (this.stop === PIER_STOP));
   }
 
   /** What is underfoot, where that is the railway's business. */
@@ -385,7 +396,7 @@ export class Rail {
         },
       },
       // The glass keeps someone outside from reaching a seat or the bunk.
-      { id: 'bunk', label: 'Sleep', center: this.pos.bunk, radius: 0.6, reach: 3.2, ...walk, hidden: () => !this.aboard || e.seated || !!this.nap || this.mode === 'leaving', onClick: () => this.sleep() },
+      { id: 'bunk', label: 'Sleep', center: this.pos.bunk, radius: 0.6, reach: 3.2, ...walk, hidden: () => !this.aboard || e.seated || !!this.nap || this.leaving, onClick: () => this.sleep() },
     );
     // the game corner: the capsule machines, and the three cabinets showing off
     this.interactables.push({ id: 'capsules', label: 'Turn the crank', center: this.crankAt, radius: 0.75, reach: 3.2, ...walk, hidden: () => !this.arcade || !!this.prize, onClick: () => this.crank() });
@@ -413,7 +424,7 @@ export class Rail {
         radius: 0.5,
         reach: 2.8,
         ...walk,
-        hidden: () => !this.aboard || e.down || this.mode === 'leaving',
+        hidden: () => !this.aboard || e.down || this.leaving,
         onClick: () => {
           const p = this.at.pt(...s.at);
           const [x, , z] = s.at;
@@ -453,10 +464,9 @@ export class Rail {
   private depart() {
     if (!this.parked) return;
     const a = this.c.engine.audio;
-    this.mode = 'leaving';
+    this.leaving = true;
     this.clock = 0;
     this.boarded = 0;
-    this.gate.visible = true;
     for (const at0 of [0, 0.45]) a.chime(12, { gain: 0.12, decay: 1.6, at: at0 });
     a.noise({ dur: 1.1, gain: 0.07, type: 'lowpass', f: [260, 180], attack: 0.1, at: 0.35 });
     a.noise({ dur: 0.07, gain: 0.14, type: 'lowpass', f: 300, at: 1.5 });
@@ -467,14 +477,14 @@ export class Rail {
 
   /** Whoever it was shutting its doors for has stepped off again: it stays, and they open. */
   private stay() {
-    this.mode = 'valley';
+    this.leaving = false;
     this.boarded = 0;
   }
 
   /** The bunk. At the platform, going to bed is also leaving. */
   private sleep() {
     const e = this.c.engine;
-    if (this.nap || this.mode === 'leaving') return;
+    if (this.nap || this.leaving) return;
     if (e.down) e.rise();
     const p = this.at.pt(...SPOTS.bunk);
     e.rest([p.x, p.y, p.z], this.yawOf(...SPOTS.bunkFeet), undefined, false, {
@@ -487,6 +497,8 @@ export class Rail {
   }
 
   private hideCoast() {
+    this.flag.clear();
+    this.stop = STOP_T;
     if (!this.set) return;
     this.set.group.visible = this.set.towerAt.visible = false;
     for (const id of [...this.set.towerIds, ...this.set.lamps.map(l => l.id)]) this.glows.setColor(id, 0, 0, 0);
@@ -564,7 +576,7 @@ export class Rail {
 
     // A passing locomotive nudges a walker aside. Leave a person
     // on a step, in a coach or over the roof alone.
-    if (line.t !== STOP_T && !inTrain && ly < 3.5 && ly > -2.6 && Math.abs(lz) < 2.3 && lx < 1.5 && lx > CARS[0].x0) {
+    if (line.t !== this.stop && !inTrain && ly < 3.5 && ly > -2.6 && Math.abs(lz) < 2.3 && lx < 1.5 && lx > CARS[0].x0) {
       const push = (lz < 0 ? -2.4 : 2.4) - lz;
       who.x -= N[0] * push;
       who.z -= N[1] * push;
@@ -581,7 +593,8 @@ export class Rail {
     const line = c.line;
     const away = this.mode === 'away';
     this.stage.visible = shown || away;
-    this.approach.update(e, away ? this.S : this.F, dt, away ? this.s + STOP_T : line.t, !this.stage.visible || !this.train.visible);
+    this.approach.update(e, away ? this.S : this.F, dt, away ? this.s + STOP_T : line.t,
+      !this.stage.visible || !this.train.visible, STOP_T + (away ? PIER_NOSE : 0));
     // (riding, the valley is a long way below and behind, and nothing of it need be drawn)
     if (away) c.root.visible = false;
     if (!this.stage.visible) return;
@@ -629,14 +642,15 @@ export class Rail {
 
     /* ---- leaving ---- */
     // (it goes for whoever is aboard: if they have stepped off again while the doors were closing, it stays)
-    if (this.mode === 'leaving' && !this.aboard) this.stay();
-    if (this.mode === 'leaving') {
+    if (this.leaving && !this.aboard) this.stay();
+    if (this.leaving) {
       this.clock += dt;
       const t = this.clock;
       this.door = smooth(0.3, 1.5, t);
+      this.gate.visible = this.door >= 0.37;
       if (t > 2.55) {
-        this.mode = 'valley';
-        this.c.line.t = STOP_T + 0.02;
+        this.leaving = false;
+        this.c.line.t = this.stop + 0.02;
         this.door = 1;
       }
     } else if (!this.parked) {
@@ -644,7 +658,7 @@ export class Rail {
       this.gate.visible = true;
     } else {
       this.door = Math.max(0, this.door - dt * 1.2);
-      if (this.door === 0) this.gate.visible = false;
+      this.gate.visible = this.door >= 0.37;
     }
     if (away) this.ride(dt, time);
     this.doors.forEach((d) => (d.position.x = (d.userData.x as number) + (1 - this.door) * (d.userData.slide as number)));
@@ -658,7 +672,7 @@ export class Rail {
       if (!nap.out && !e.resting) this.nap = null;
       else {
         want = Math.min(want, 1 - 0.72 * smooth(2.4, 5, nap.t));
-        if (!nap.out && nap.t > 5.4 && line.t !== STOP_T) {
+        if (!nap.out && nap.t > 5.4 && line.t !== this.stop) {
           nap.out = true;
           nap.t = 100;
           void e.fadeTo(1, 2.6);
@@ -690,14 +704,17 @@ export class Rail {
     const [gx, gz] = this.S.local(e.camera.position.x, e.camera.position.z);
     const h = e.camera.position.y - this.S.y;
     const near = Math.hypot(gx - clamp(gx, s - 75, s), gz, h - 2);
-    const pass = s > PIER - 325 && s < PIER + 114;
+    const pass = s > PIER - 325 && s < PIER + 78;
+    this.flag.update(dt);
     const snd = this.snd;
     const was = snd.x;
-    snd.x = s;
+    if (dt > 0) snd.x = s;
+    const speed = dt > 0 ? clamp((s - was) / dt, 0, 29) : 0;
+    const moving = smooth(1, 17, speed);
     const tunnel = (1 - smooth(MOUTH - 12, MOUTH + 9, gx)) + smooth(HEADLAND - 9, HEADLAND + 12, gx);
     // Short streaks of snow whipping past a lit window.
     st.streaks.visible = near < 34 && this.train.visible;
-    st.streakMat.uniforms.uAlpha.value = 0.36 * (1 - tunnel) * (1 - smooth(10, 34, near));
+    if (dt > 0) st.streakMat.uniforms.uAlpha.value = 0.36 * moving * (1 - tunnel) * (1 - smooth(10, 34, near));
     st.streaks.position.x = s + 40 - ((s * 1.15) % 40);
     st.glitter.forEach((m, i) => {
       m.position.set(gx, 0, gz);
@@ -711,7 +728,7 @@ export class Rail {
     }
     if (dt <= 0 || !a.running) return;
     if (near < 68 && this.train.visible) {
-      const k = 1 / (1 + (near / 14) ** 2);
+      const k = moving / (1 + (near / 14) ** 2);
       if ((snd.rumble -= dt) <= 0) {
         snd.rumble = 0.21;
         a.noise({ dur: 0.36, gain: (0.029 + 0.061 * tunnel) * k, type: 'lowpass', f: 210 + 260 * tunnel, attack: 0.09, send: 0.1 + 0.6 * tunnel });
@@ -730,7 +747,7 @@ export class Rail {
     const dist = Math.hypot(far, gz, h - 2);
     if (pass && dist < 250 && (snd.bell -= dt) <= 0) {
       snd.bell = 0.4;
-      const bend = 1 + (this.aboard ? 29 : 0) * far / ((dist + 1) * 340);
+      const bend = 1 + (this.aboard ? speed : 0) * far / ((dist + 1) * 340);
       const loud = 0.098 / (1 + (dist / 34) ** 2);
       const p = this.S.pt(PIER, 2, 0);
       const eye = e.camera.position;
@@ -755,8 +772,9 @@ export class Rail {
     if (on) return;
     this.approach.stop();
     const line = this.c.line;
-    if (this.mode !== 'valley' || (line.t > STOP_T && line.t < 9999)) Object.assign(line, { t: STOP_T, dwell: 14, wait: 7 });
+    if (this.atSea || this.leaving || (line.t > STOP_T && line.t < END)) Object.assign(line, { t: STOP_T, dwell: 14, wait: 7 });
     this.mode = 'valley';
+    this.leaving = false;
     this.nap = null;
     this.door = 0;
     this.light = 1;
@@ -858,7 +876,7 @@ export class Rail {
     const towerIds = [1, 2, 3, 4].map((n) => mark + n);
 
     const solid = new Solid();
-    const trees = buildShore(c, S, this.mats, group, towerAt, solid, glow);
+    const trees = buildShore(c, S, this.mats, group, towerAt, solid, this.flag, glow);
 
     // Snow streaks past each window as it moves.
     const strokes = new Builder();

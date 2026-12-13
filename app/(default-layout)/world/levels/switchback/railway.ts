@@ -13,6 +13,12 @@ export const HEADLAND = MOUTH + SPAN * SECTIONS;
 export const PIER = 1152;
 export const FIRST = MOUTH - 120;
 export const LAST = HEADLAND + 120;
+// A stopped train leaves the crossing and the whole rear step clear.
+export const PIER_NOSE = PIER + 82;
+export const PIER_STOP = EAST + PIER_NOSE - FIRST;
+// From the bench, leave enough time to see the headlamps reach
+// the crossing before the diesel comes level with the shelter.
+export const APPROACH = PIER_STOP - 106;
 export const CIRCUIT = EAST - WEST + LAST - FIRST;
 const TURN = WEST - 94; // put the nose in the west bore before it enters the valley
 export const END = TURN + CIRCUIT;
@@ -44,3 +50,35 @@ export function crossing(x: number, y: number, z: number, sea: boolean) {
 // Repeating rib spacing is shared by the galleries and both bores.
 // Visible maintenance lights are offset from the crown of the train.
 export const PORTAL = 6.64;
+
+/** A driver needs just under 350 metres to stop from 29 m/s. If
+ * someone puts up the flag too late they get the following service.
+ * Keep using the same stop through acceleration on the far side. */
+export class RequestStop {
+  raised = false;
+  accepted = false;
+
+  signal() {
+    this.raised = true;
+  }
+
+  clear() {
+    this.accepted = this.raised = false;
+  }
+
+  station(t: number) {
+    const left = PIER_STOP - t;
+    if (this.raised && left > 360 && left <= 440) this.accepted = true;
+    if (!this.accepted) return STOP_T;
+    if (left <= 0) this.raised = false;
+    if (left < -480 || left > 441) this.clear();
+    return this.accepted ? PIER_STOP : STOP_T;
+  }
+
+  /** Only after a passenger has let time pass on the bench. */
+  wait(tr: { t: number }) {
+    if (!this.raised || (this.accepted && tr.t >= APPROACH)) return;
+    tr.t = APPROACH;
+    this.accepted = true;
+  }
+}

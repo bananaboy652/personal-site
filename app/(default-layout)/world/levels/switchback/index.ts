@@ -1703,7 +1703,8 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     } else {
       const was = tr.t;
       // (it draws up at the station, stands a while, and goes on: town.ts)
-      runTrain(tr, dt, out && !this.afield?.rail.atSea);
+      const stop = this.afield?.rail.stationAt(dt) ?? STOP_T;
+      runTrain(tr, dt, out && (stop !== STOP_T || !this.afield?.rail.atSea), stop);
       if (loop && tr.t >= END) tr.t -= CIRCUIT;
       // Its lit windows are going by under the tower: more often than not, the tower answers them.
       // (Nobody is told, and it is not on any clock but the railway's.)

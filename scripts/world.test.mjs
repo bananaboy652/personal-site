@@ -1292,3 +1292,48 @@ test('The summit railway joins both snow sheds in both directions with no lost d
     assert.ok(Math.abs(meters - CIRCUIT) < 1e-5);
   }
 });
+
+test('Raising the arm late leaves the driver room to brake on the next pass', async () => {
+  const { RequestStop, PIER_STOP, PIER_NOSE, PIER } = await world('levels/switchback/railway');
+  const { runTrain, STOP_T } = await world('levels/switchback/town');
+  const { CARS, DOORS } = await world('levels/switchback/train');
+  assert.ok(PIER_NOSE + CARS[0].x0 > PIER + 6);
+  for (const [a, b] of DOORS) {
+    assert.ok(PIER_NOSE + a > PIER + 7.17 && PIER_NOSE + b < PIER + 69.42);
+  }
+  for (const hz of [15, 30, 144]) {
+    const call = new RequestStop();
+    call.signal();
+    const tr = { t: PIER_STOP - 310, dwell: 0 };
+    while (tr.t < PIER_STOP + 36) {
+      assert.equal(call.station(tr.t), STOP_T);
+      runTrain(tr, 1 / hz, true, call.station(tr.t));
+    }
+    assert.ok(call.raised && !call.accepted);
+    // The train comes round again. No need to pull twice.
+    tr.t = PIER_STOP - 530;
+    let speed = 29;
+    for (let i = 0; i < hz * 54; i++) {
+      const start = tr.t;
+      runTrain(tr, 1 / hz, true, call.station(tr.t));
+      const moving = (tr.t - start) * hz;
+      assert.ok(moving <= speed + 1e-6 && moving >= 0);
+      speed = moving;
+    }
+    assert.equal(tr.t, PIER_STOP);
+    assert.ok(call.accepted && !call.raised);
+    tr.t += 0.02;
+    for (let i = 0; i < hz * 59; i++) runTrain(tr, 1 / hz, true, call.station(tr.t));
+    assert.ok(!call.accepted && !call.raised);
+  }
+  const call = new RequestStop();
+  const tr = { t: 10 };
+  call.wait(tr);
+  assert.equal(tr.t, 10);
+  call.signal();
+  call.wait(tr);
+  assert.equal(call.station(tr.t), PIER_STOP);
+  assert.ok(tr.t < PIER_STOP);
+  call.clear();
+  assert.equal(call.station(tr.t), STOP_T);
+});

@@ -104,7 +104,7 @@ export class PlatformSound {
     n.loop.stop(t + 0.07);
   }
 
-  update(e: Engine, line: Frame, dt: number, t: number, away: boolean) {
+  update(e: Engine, line: Frame, dt: number, t: number, away: boolean, station = STOP_T) {
     const a = e.audio;
     if (away || !a.running) return this.stop();
     if (dt <= 0) return;
@@ -145,14 +145,14 @@ export class PlatformSound {
     }
     // At walking speed, a flange sings most clearly just before
     // the wheels stop turning. The air and doors follow the stop.
-    if (t < STOP_T && speed > 0 && speed < 5 && (this.brake -= dt) <= 0) {
+    if (t < station && speed > 0 && speed < 5 && (this.brake -= dt) <= 0) {
       this.brake = 0.494;
       const f = 837 + 92 * Math.sin(speed * 3.8);
       const gain = 0.026 * level(near, 24) * smooth(5, 1, speed) * smooth(0, 0.8, speed);
       a.tone({ f: [f, f * 0.91], dur: 0.51, gain, pan: pan(near), attack: 0.154, send: 0.45, vib: [16, 4] });
       a.noise({ f: [f * 1.72, f * 1.35], q: 4, dur: 0.6, gain: gain * 1.9, attack: 0.126, pan: pan(near) });
     }
-    if (before < STOP_T && t === STOP_T) {
+    if (before < station && t === station) {
       play(a, 'rail-air', 1.41, vent, 0.164 * level(near, 32), pan(near), 0.28, 1, 0.006, 2);
       for (const [start, end] of DOORS) {
         const u = t + (start + end) / 2;

@@ -688,13 +688,13 @@ export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
 /** The night's one train, along the line (`t` is where its nose is). It comes in under the tower, draws
  *  up with its nose at STOP_T, stands there a while with its windows lit, and goes on down the valley.
  *  `held`: somebody is out in the scene, and it waits at the platform for as long as they like. */
-export function runTrain(tr: { t: number; dwell: number }, dt: number, held: boolean) {
-  if (tr.t < STOP_T) {
-    tr.t = Math.min(STOP_T, tr.t + Math.min(29, Math.sqrt(2.4 * (STOP_T - tr.t)) + 0.21) * dt);
-    if (tr.t >= STOP_T) tr.dwell = 24;
-  } else if (tr.t === STOP_T) {
+export function runTrain(tr: { t: number; dwell: number }, dt: number, held: boolean, station = STOP_T) {
+  if (tr.t < station) {
+    tr.t = Math.min(station, tr.t + Math.min(29, Math.sqrt(2.4 * (station - tr.t)) + 0.21) * dt);
+    if (tr.t >= station) tr.dwell = 24;
+  } else if (tr.t === station) {
     if (!held && (tr.dwell -= dt) <= 0) tr.t += 0.02;
-  } else tr.t += Math.min(29, Math.sqrt(1.82 * (tr.t - STOP_T)) + 0.41) * dt;
+  } else tr.t += Math.min(29, Math.sqrt(1.82 * (tr.t - station)) + 0.41) * dt;
 }
 
 /** Snow banked up to the river's ice along both sides, so that the ice lies in

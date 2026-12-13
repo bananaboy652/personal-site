@@ -7,6 +7,7 @@ import { Forest } from '../../engine/forest';
 import { type RGB, TAU, clamp, ridged, rng, smooth } from '../../engine/math';
 import type { Solid } from '../../engine/solid';
 import type { Ctx } from './afield';
+import { type FlagStop, SEAT } from './flag';
 import { bore } from './bore';
 import { Batch, Frame, type Mats, type V, lantern, wall } from './make';
 import { FIRST, HEADLAND, LAST, MOUTH, PIER, PORTAL, SECTIONS, SPAN } from './railway';
@@ -77,7 +78,9 @@ function bank(k: Batch) {
     const slope = [ -0.2, -0.45, 3.3, 4.3, 4.82, 7.4, 13, 18, 27, 16, 7, WATER - 2 ][n];
     const shape = [0, 0, 0.18, 0.74, 2.5, 6, 12, 17, 23, 16, 6, 0][n];
     const v = shape * (ridged(1 + x * 0.012, 5 + z * 0.021, 93, 4) * 2 - 0.45);
-    return [x, slope + v * smooth(4, 26, Math.abs(x - PIER)), z];
+    const shoulder = smooth(PIER - 16, PIER - 6, x) * (1 - smooth(PIER + 76, PIER + 86, x));
+    const face = n === 2 ? slope - 1.94 * shoulder : slope;
+    return [x, face + v * smooth(4, 26, Math.abs(x - PIER)), z];
   };
   const land = k.on('snow');
   for (let x = MOUTH; x < HEADLAND; x += 12) {
@@ -89,7 +92,7 @@ function bank(k: Batch) {
   }
   const fence = k.on('wood');
   for (let x = MOUTH; x < HEADLAND; x += 6) {
-    if (Math.abs(x + 3 - PIER) < 4) continue;
+    if (x >= PIER - 6 && x <= PIER + 72) continue;
     fence.reset().translate(x, -0.5, 3.1).box(0.09, 1.3, 0.09, WOOD);
     for (const y of [0.13, 0.55]) fence.reset().translate(x + 3, y, 3.1).box(6, 0.052, 0.04, WOOD);
     k.fence.reset().quad([x, -0.44, 3.1], [x + 6, -0.44, 3.1], [x + 6, 0.56, 3.1], [x, 0.56, 3.1]);
@@ -149,15 +152,15 @@ function landing(k: Batch, glow: Glow) {
   for (const [x, z, n] of [[3.4, 3.4, 0], [-3.4, -2.2, 1]]) {
     for (const b of [iron, k.fence]) f.at(b).translate(x, -0.23, z).box(0.12, 3.96, 0.12, IRON);
     for (const q of [0.62, -0.62]) {
-      const mount = (b: typeof iron) => f.at(b).translate(x, 3.17, z).rotateY(Math.PI / 2).rotateZ(q);
+      const mount = (b: typeof iron) => f.at(b).translate(x, 3.17, z).rotateZ(q);
       mount(iron).translate(0, -0.08, 0).box(1.52, 0.16, 0.065, [1.34, 1.26, 1.19]);
       for (const u of [-1, 1]) mount(iron).translate(0.52 * u, -0.08, 0).box(0.21, 0.16, 0.076, [0.98, 0.28, 0.17]);
     }
-    f.at(iron).translate(x, 2.06, z).box(0.24, 0.39, 0.97, DARK);
+    f.at(iron).translate(x, 2.06, z).box(0.97, 0.39, 0.24, DARK);
     f.at(iron).translate(x, 3.78, z).prism(0.184, 0.121, 0.13, 8, { color: IRON });
     for (const s of [-0.24, 0.24]) {
-      f.at(iron).translate(x, 2.27, z + s).rotateZ(1.57).translate(0, -0.14, 0).prism(0.14, 0.14, 0.28, 9, { color: [0.65, 0.025, 0.019] });
-      glow(PIER + x, 2.27, z + s, 0.59, [1.5, 0.12, 0.08], n + (s > 0 ? 1 : 0));
+      f.at(iron).translate(x + s, 2.27, z).rotateX(1.57).translate(0, -0.14, 0).prism(0.14, 0.14, 0.28, 9, { color: [0.65, 0.025, 0.019] });
+      glow(PIER + x + s, 2.27, z, 0.59, [1.5, 0.12, 0.08], n + (s > 0 ? 1 : 0));
     }
   }
   // Short joists and wet boards with an extra head at the mooring.
@@ -187,7 +190,7 @@ function landing(k: Batch, glow: Glow) {
   }
 }
 
-export function buildShore(c: Ctx, f: Frame, mats: Mats, group: Group, trees: Group, solid: Solid, glow: Glow) {
+export function buildShore(c: Ctx, f: Frame, mats: Mats, group: Group, trees: Group, solid: Solid, flag: FlagStop, glow: Glow) {
   const k = new Batch(mats);
   for (const middle of [FIRST, LAST]) {
     cap(k, middle - 120);
@@ -196,6 +199,9 @@ export function buildShore(c: Ctx, f: Frame, mats: Mats, group: Group, trees: Gr
   line(group, mats);
   bank(k);
   landing(k, glow);
+  flag.build(k, group, mats);
+  c.roofs.add([SEAT, 2.4, 3.9], [4.31, 2.72, 1.98], 0, group);
+  glow(SEAT, 3.4, 3.87, 0.54, [0.72, 0.95, 1.23]);
   const mid = (HEADLAND + MOUTH) / 2, len = HEADLAND - MOUTH;
   k.col.reset().translate(mid, -0.31, 0).box(len, 0.11, 4.6);
   k.col.reset().translate(mid, WATER - 2.2, -2.88).box(len, 2.573 - WATER, 1.25);
@@ -211,7 +217,7 @@ export function buildShore(c: Ctx, f: Frame, mats: Mats, group: Group, trees: Gr
   const firs: ConstructorParameters<typeof Forest>[4] = [];
   for (let n = 0; n < 980; n++) {
     const x = MOUTH + r() * len, z = 8.34 + 140 * r() ** 1.7;
-    if (Math.abs(x - PIER) < 9 && z < 34) continue;
+    if (x > PIER - 8 && x < PIER + 77 && z < 13) continue;
     if (Math.sin(x * 0.023 + z * 0.071) + Math.cos(x * 0.045) < -0.42) continue;
     const p = f.pt(x, 0, z);
     const y = solid.floor(p.x, p.z);
