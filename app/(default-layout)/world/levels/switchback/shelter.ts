@@ -36,7 +36,7 @@ export function waitAt(f: Frame, roofs: Roofs, e: Engine, id: string, sit: () =>
     id, label: 'Sit', center: new Vector3(p.x, p.y + 0.1, p.z), radius: 0.88, reach: 3,
     marker: false, walkOnly: true, hidden: () => e.down,
     onClick: () => {
-      e.sit([p.x, p.y, p.z], (Math.PI - f.yaw) * 180 / Math.PI, -5);
+      e.sit([p.x, p.y, p.z], (Math.PI - f.yaw) * 180 / Math.PI - (id === 'pass-bench' ? 23 : 0), -1.8);
       sit();
     },
   };

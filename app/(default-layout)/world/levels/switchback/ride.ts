@@ -99,7 +99,7 @@ export class Rail {
   readonly interactables: Interactable[] = [];
   readonly town: Town;
   private station: Station;
-  private mats: Mats;
+  readonly mats: Mats;
   private trainMats: Mats;
   private glows: GlowBatch;
   private lamps: Lamp[] = [];

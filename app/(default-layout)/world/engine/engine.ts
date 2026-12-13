@@ -361,6 +361,9 @@ export class Engine {
   /** how much of the world's own time this frame is (see Walk.before) */
   private worldDt = 0;
   /** lying on your back somewhere, looking at the sky (see rest), or sat on the ground (see sit): `t` runs 0..1 as you go down */
+  /** On a moving deck, both the seat and the spot in the aisle where
+   *  you stand back up are in the vehicle's own coordinates. */
+  private aboard: { deck: Deck; aisle: Vector3; from: Vector3 } | null = null;
   private lying = { on: false, t: 0, x: 0, y: 0, z: 0, yaw: 0, sit: false, pitch: 0, use: null as (() => void) | null };
   /** Whoever is walking about was lying down (asleep, in a bunk) when this world took the place of the last.
    *  A world that has somewhere for them to wake may lay them down there when they step into it
@@ -467,6 +470,7 @@ export class Engine {
     this.asleep = this.lying.on && !this.lying.sit;
     this.lying.on = false;
     this.lying.t = 0;
+    this.aboard = null;
     this.people.setLevel(level);
   }
 
@@ -1214,6 +1218,7 @@ export class Engine {
     this.riding = null;
     this.lying.on = false;
     this.lying.t = 0;
+    this.aboard = null;
     this.hud.menu = null;
     for (const v of this.level?.walk?.vehicles ?? []) v.reset();
     this.level?.explore?.(false);
@@ -1293,6 +1298,7 @@ export class Engine {
     const ex = this.explore;
     if (!ex.on || ex.vehicle || this.lying.on || this.carry) return;
     this.dropLine();
+    this.aboard = null;
     Object.assign(this.lying, { on: true, x: at[0], y: at[1], z: at[2], yaw, sit: false, use: use ?? null });
     Object.assign(this.controls, { f: 0, r: 0, run: false, jump: false, up: 0 });
     Object.assign(this.player, { vx: 0, vy: 0, vz: 0 });
@@ -1307,11 +1313,18 @@ export class Engine {
   /** Somebody walking about sits down on the ground at a place. They are turned to face `yaw` as they go
    *  down, looking `pitch` degrees up (down, if negative): the view the place was chosen for. After that
    *  they can look where they like, and use whatever is in reach; any wish to move gets them up again. */
-  sit(at: [number, number, number], yaw: number, pitch = -6) {
+  sit(at: [number, number, number], yaw: number, pitch = -6, ride?: { deck: Deck; aisle: Vector3 }) {
     const ex = this.explore;
     if (!ex.on || ex.vehicle || this.lying.on || this.carry) return;
     this.dropLine();
     Object.assign(this.lying, { on: true, x: at[0], y: at[1], z: at[2], yaw, sit: true, pitch, use: null });
+    this.aboard = null;
+    if (ride) {
+      const p = this.player;
+      const from = ride.deck.object.worldToLocal(new Vector3(p.x, p.y, p.z));
+      this.aboard = { ...ride, from };
+      ride.deck.hold(this.lying);
+    }
     Object.assign(this.controls, { f: 0, r: 0, run: false, jump: false, up: 0 });
     Object.assign(this.player, { vx: 0, vy: 0, vz: 0 });
     ex.hint = 0;
@@ -1375,6 +1388,26 @@ export class Engine {
     const pl = this.player;
     if (L.on && (c.f || c.r || c.jump)) this.rise();
     L.t = clamp(L.t + (L.on ? dt / 1.5 : -dt / 0.9));
+    if (this.aboard) {
+      const { deck, from, aisle } = this.aboard;
+      const yaw = L.yaw;
+      if (deck.shown && deck.carry(L)) {
+        pl.yaw += L.yaw - yaw;
+        const p = this.tmp.copy(L.on ? from : aisle).applyMatrix4(deck.object.matrixWorld);
+        pl.x = p.x;
+        pl.y = p.y;
+        pl.z = p.z;
+        if (L.t > 0) deck.hold(L);
+        else {
+          this.riding = deck;
+          deck.hold(pl);
+          this.aboard = null;
+        }
+      } else {
+        L.on = false;
+        this.aboard = null;
+      }
+    }
     if (L.t <= 0) return false;
     if (L.on && L.t < 1) {
       // on the way down the view comes round to lie along the body, and tips back to the sky

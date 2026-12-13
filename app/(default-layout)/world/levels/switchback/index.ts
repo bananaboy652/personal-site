@@ -52,6 +52,7 @@ import { cloudMaterial, customMaterial, psxMaterial, underCar } from '../../engi
 import { Sky } from '../../engine/sky';
 import { Timeline, easeOut } from '../../engine/timeline';
 import { Afield } from './afield';
+import { Bus } from './bus';
 import { SOCK, SOCK_H } from './airfield';
 import { Dash } from './dash';
 import { Drive } from './drive';
@@ -283,6 +284,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   private truck!: Truck;
   private foxModel!: Fox;
   private roofs = new Roofs();
+  private bus?: Bus;
   private snow: ReturnType<typeof precipitation>;
   /** a second, heavier fall that comes in as the page is scrolled */
   private heavy: ReturnType<typeof precipitation>;
@@ -475,6 +477,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       decks: [],
       before: (dt) => {
         this.lift?.update(dt);
+        this.bus?.update(dt);
         if (this.afield) this.updateCar(dt, e.time);
       },
       tick: (dt, pl, v) => this.walkTick(dt, pl, v),
@@ -544,6 +547,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       if (this.fox.state === 'sit') this.tag.mode = 'tag';
       return;
     }
+    this.bus?.reset();
     // back as it was framed: the tracks swept, the fox on its seat
     this.drive.reset();
     this.passenger = new Passenger();
@@ -1184,10 +1188,14 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     shelter(layBy(), body, wood, snow, glass, names, true);
     this.add(glass, psxMaterial(shared, { map: this.tex.white, lit: false, vertexColors: true, blend: 'alpha', alpha: 0.18, twoSided: true }));
     this.add(names, psxMaterial(shared, { map: this.local.font, vertexColors: true, cut: true }));
-    // A bench at either end of the road.
+    // Survey and build the bus only when someone sits at one of the two stops.
+    const wait = (top: boolean) => {
+      this.bus ??= this.own(new Bus(this.engine, this.field, this.ground, this.afield, this.roofs, this.interactables));
+      this.bus.wait(top);
+    };
     this.interactables.push(
-      waitAt(layBy(), this.roofs, this.engine, 'pass-bench', () => {}),
-      waitAt(forecourt(lineFrame()), this.roofs, this.engine, 'station-bench', () => {}),
+      waitAt(layBy(), this.roofs, this.engine, 'pass-bench', () => wait(true)),
+      waitAt(forecourt(lineFrame()), this.roofs, this.engine, 'station-bench', () => wait(false)),
     );
     // cans, for when somebody buys one
     const cols: RGB[] = [[0.85, 0.3, 0.25], EMBER, [0.3, 0.7, 0.68]];
