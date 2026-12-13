@@ -637,6 +637,8 @@ export function auroraMaterial(shared: Uniforms, map: Texture) {
 /* ---- water -------------------------------------------------------------- */
 
 export interface WaterOptions {
+  /** Local depth chart and a small, selective reflection of the shore. */
+  shore?: Uniforms;
   /** [height in metres, wavelength (1 = a gentle swell), speed] */
   wave?: [number, number, number];
   /** distances between which the swell flattens out */
@@ -649,8 +651,10 @@ export interface WaterOptions {
  *  shader, glitter toward the bright horizon, and up to six ripple rings. */
 export function waterMaterial(shared: Uniforms, map: Texture, o: WaterOptions = {}) {
   return new ShaderMaterial({
+    defines: o.shore ? { SHORE: '' } : {},
     uniforms: {
       ...shared,
+      ...o.shore,
       map: { value: map },
       uWaterDeep: { value: v3() },
       uWaterTint: { value: v3([1, 1, 1]) },
@@ -663,6 +667,10 @@ export function waterMaterial(shared: Uniforms, map: Texture, o: WaterOptions = 
     },
     vertexShader: /* glsl */ `
       ${COMMON}
+      #ifdef SHORE
+        uniform mat4 uProject;
+        uniform float uLevel;
+      #endif
       uniform vec3 uWaterDeep;
       uniform vec3 uWaterTint;
       uniform vec3 uWave;
@@ -674,6 +682,10 @@ export function waterMaterial(shared: Uniforms, map: Texture, o: WaterOptions = 
       varying float vGlit;
       varying float vH;
       varying vec2 vW;
+      #ifdef SHORE
+        varying vec3 vBank;
+        varying float vNear;
+      #endif
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
         float d0 = length(wp.xz - cameraPosition.xz);
@@ -683,6 +695,10 @@ export function waterMaterial(shared: Uniforms, map: Texture, o: WaterOptions = 
         float b = wp.z * 0.13 * k - uTime * 1.1 * uWave.z + wp.x * 0.04 * k;
         float h = sin(a) + sin(b);
         vW = wp.xz;
+        #ifdef SHORE
+          vBank = (uProject * vec4(wp.x, uLevel, wp.z, 1.0)).xyw;
+          vNear = 1.0 - smoothstep(105., 186., d0);
+        #endif
         // (swellAt, below, does this same sum for whatever must float on it: change one, change both)
         wp.y += h * amp;
         vH = h * 0.5;
@@ -702,6 +718,12 @@ export function waterMaterial(shared: Uniforms, map: Texture, o: WaterOptions = 
         gl_Position = psxSnap(projectionMatrix * viewMatrix * wp);
       }`,
     fragmentShader: /* glsl */ `
+      #ifdef SHORE
+        uniform vec4 uShore;
+        uniform sampler2D uChart;
+        uniform sampler2D uBank;
+        uniform float uShine;
+      #endif
       uniform sampler2D map;
       uniform vec3 uGlitCol;
       uniform vec3 uFoamCol;
@@ -715,6 +737,10 @@ export function waterMaterial(shared: Uniforms, map: Texture, o: WaterOptions = 
       varying float vGlit;
       varying float vH;
       varying vec2 vW;
+      #ifdef SHORE
+        varying vec3 vBank;
+        varying float vNear;
+      #endif
       void main() {
         float a = texture2D(map, vUvA).r;
         float b = texture2D(map, vUvB).r;
@@ -731,6 +757,34 @@ export function waterMaterial(shared: Uniforms, map: Texture, o: WaterOptions = 
           ring += wave * uRipple[i].w * (1.0 - age / 7.0);
         }
         col += uGlitCol * min(ring, 1.5) * 0.6;
+        #ifdef SHORE
+          if(vNear > 0.0) {
+            vec2 cell = vW * uShore.xy + uShore.zw;
+            vec2 coord = (floor(vW * 14.) + 0.5) / 14.;
+            float s = texture2D(map, coord * vec2(.051,.192) + vec2(uTime * .015,-uTime * .023)).r;
+            float t = texture2D(map, coord * vec2(.069,.113) - vec2(uTime * .016,-uTime * .006)).g;
+            vec2 coast = texture2D(uChart,cell).rg;
+            float edge = min(min(cell.x,cell.y),1.-max(cell.x,cell.y));
+            float local = vNear * smoothstep(0.0,.014,edge);
+            float depth = 5. - 6. * coast.x + .32 * vH;
+            float sand = (1. - smoothstep(.3,4.9,depth)) * local;
+            col += (.53 + .76 * a) * sand * vec3(.019,.083,.077);
+            if (uShine > 0. && vBank.z > 0.02) {
+              vec2 uv = vBank.xy / vBank.z * .5 + .5;
+              float fade = min(min(uv.x,uv.y), 1. - max(uv.x,uv.y));
+              float wet = .5 * (a + b) - .5;
+              float shear = s * .59 + t * .41 - .5;
+              uv += vec2(.016,.106) * shear + vec2(.006,.058) * wet;
+              vec4 bank = texture2D(uBank, uv);
+              col = mix(col, bank.rgb * vec3(.64,.78,.9), bank.a * uShine * vNear
+                * smoothstep(-.015,.081,fade) * (.62 + .32 * s));
+            }
+            float lace = max(1. - smoothstep(.0,.413,depth), smoothstep(.46,1.,coast.g));
+            float crest = .52 * s + .37 * t + .11 * a;
+            float froth = smoothstep(.79,.862,crest + .45 * lace) * min(1.,lace * 2.7);
+            col = mix(col, uGlitCol * .69 + vec3(.049,.069,.072), local * froth * .73);
+          }
+        #endif
         col = mix(col, vFog.rgb, vFog.a);
         col += uGlitCol * step(0.88 - 0.6 * vGlit, a * b + 0.1 * vGlit) * (0.1 + 0.9 * vGlit);
         gl_FragColor = vec4(col, 1.0);

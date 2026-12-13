@@ -99,7 +99,8 @@ export class Dock {
   readonly route: [number, number][] = [];
   /** the path along the shore, as it was drawn before it was rounded off: [x, z] points */
   private shore: [number, number][] = [];
-  private shown: Object3D[] = [];
+  private shown: Mesh[] = [];
+  readonly piles: Mesh[] = [];
   private sock: Mesh;
   private lines: Mesh;
   private knock = 4;
@@ -471,6 +472,7 @@ export class Dock {
       if (!b.triangles) return;
       const mesh = new Mesh(b.build(), mat);
       this.shown.push(mesh);
+      if (b === wood || b === glass || b === metal) this.piles.push(mesh);
     };
     add(wood, psxMaterial(shared, { map: k.tex.wood, vertexColors: true, texFade: [120, 380] }));
     add(metal, psxMaterial(shared, { map: k.tex.metal, vertexColors: true, texFade: [120, 380] }));

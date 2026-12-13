@@ -50,6 +50,8 @@ import { WORLDS } from '../../engine/worlds';
 import { Afield } from './afield';
 import { Forest } from '../../engine/forest';
 import { slate } from '../../engine/strata';
+import { Reflection } from '../../engine/reflection';
+import { Tide } from './tide';
 import { seaStacks } from './stacks';
 import { bracken, hillTrail } from './trail';
 import { Shade } from '../../engine/shade';
@@ -194,6 +196,8 @@ export default class Overlook implements Level {
   private now: Mood = MOODS.night;
 
   // handles on things that change over time
+  private tide = new Tide();
+  private reflection!: Reflection;
   private waterMat!: ShaderMaterial;
   private mistMat!: ShaderMaterial;
   private beamMat!: ShaderMaterial;
@@ -336,7 +340,10 @@ export default class Overlook implements Level {
     this.buildCamp();
     this.buildValley();
     hillTrail(this.root, engine.shared, this.solid, this.shade, this.tex, this.slate, this.fern);
-    seaStacks(this.root, engine.shared, this.solid, this.shade, this.slate);
+    const stacks = seaStacks(this.root, engine.shared, this.solid, this.shade, this.slate);
+    this.reflection.reflect(stacks);
+    for (const rock of stacks) this.tide.trace(rock.geometry);
+    this.tide.finish();
     this.buildArch();
     this.buildTower();
     this.buildBirds();
@@ -420,6 +427,8 @@ export default class Overlook implements Level {
     // the floatplane, kept round the point under the cliff (see dock.ts)
     this.interactables.push(this.extra.dock.plane.interactable);
     // what the far places look like from close to: built when somebody comes near, and not before
+    this.reflection.reflect(this.extra.dock.piles);
+    this.reflection.follow(this.extra.dock.plane.o.object);
     this.afield = new Afield({ engine, root: this.root, tex: this.tex, solid: this.solid, fire: FIRE, arch: ARCH, tower: TOWER, quay: this.extra.quay, pierEnd: this.pierEnd, clear: [[PICKUP[0], PICKUP[1], 3.4], [6.9, -11.7, 3.2], [WILL[0], WILL[1], 1.8]], rocks: this.boulders, shoreWay: this.extra.dock.route });
     this.walk = {
       solid: this.solid,
@@ -713,7 +722,17 @@ export default class Overlook implements Level {
     this.root.add(terrain);
     this.solid.add(terrain);
 
-    this.waterMat = waterMaterial(shared, this.tex.waterNoise);
+    this.tide.trace(terrain.geometry);
+    // Close to the water, let the land interrupt the reflected sky.
+    // No second draw when on the hill or well outside the cove.
+    this.reflection = new Reflection(this.engine, SEA, 292, 172, 24, (p, look) => {
+      if (look.y > 0.83 || p.y > SEA + 41) return 0;
+      const d = Math.hypot(p.x - 73, p.z + 129);
+      return (1 - smooth(179, 242, d)) * (1 - smooth(18, 41, p.y - SEA));
+    });
+    this.waterMat = waterMaterial(shared, this.tex.waterNoise, {
+      shore: { ...this.tide.uniforms, ...this.reflection.uniforms },
+    });
     const sea = new Mesh(buildSea(), this.waterMat);
     sea.frustumCulled = false;
     // (drawn after everything else that is solid, and after the lid over the boat's hull, which is what
@@ -817,6 +836,7 @@ export default class Overlook implements Level {
     rocks.frustumCulled = false;
     this.root.add(rocks);
     this.solid.add(rocks);
+    this.tide.trace(rocks.geometry);
 
     // grass tufts on the top, thickest near the edge
     const tuft = new Builder();
@@ -1081,7 +1101,9 @@ export default class Overlook implements Level {
     this.root.add(mesh);
     this.solid.add(mesh);
 
+    this.reflection.reflect([mesh]);
     this.buildBoat(heading, addLamp);
+    this.reflection.follow(this.boat);
   }
 
   /** How high the sea stands at a place at this moment, as it is drawn. The swell is the water shader's:
@@ -2147,6 +2169,8 @@ export default class Overlook implements Level {
     this.radio.dispose();
     this.extra.dispose();
     this.boughTex.dispose();
+    this.tide.dispose();
+    this.reflection.dispose();
     this.fern.dispose();
     this.slate.dispose();
     this.shade.dispose();
