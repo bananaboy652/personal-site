@@ -53,6 +53,7 @@ import { Sky } from '../../engine/sky';
 import { Timeline, easeOut } from '../../engine/timeline';
 import { Afield } from './afield';
 import { SOCK, SOCK_H } from './airfield';
+import { Dash } from './dash';
 import { Drive } from './drive';
 import { Passenger } from './passenger';
 import { buildShrine, shrineCedars } from './gate';
@@ -301,6 +302,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   private field = new Group();
   /** the traffic mirror on the pole: a real glass (see buildBend) */
   private mirror!: Mirror;
+  private dash?: Dash;
   private deck!: Mesh;
   private baked: BakedLight[] = [];
   private sparks: Spark[] = [];
@@ -1424,6 +1426,10 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     // inside (and whoever is in it) is what is seen
     T.windows.visible = !this.drive.vehicle.occupied;
     T.inside.visible = this.drive.vehicle.occupied;
+    if (T.inside.visible) {
+      this.dash ??= this.own(new Dash(e, T));
+      this.dash.tick(dt, this.drive.vehicle);
+    }
     T.cones.uniforms.uAlpha.value = 0.075 * hk;
     // Aim from the actual lenses. The beam rides the springs over a
     // crest. Under cover it reaches further, with a little red spill
@@ -1861,6 +1867,12 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     if (v) {
       v.heading += 180;
       v.camYaw += 180;
+      // The vehicle has already written this frame's pose. The camera
+      // in the cab needs the new one before it looks out of the glass.
+      v.sync();
+      pl.x = v.x;
+      pl.z = v.z;
+      pl.yaw += 180;
     } else {
       pl.yaw += 180;
       this.engine.turnLine(summitAbout);
