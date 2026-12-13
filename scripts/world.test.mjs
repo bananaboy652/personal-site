@@ -668,3 +668,62 @@ test('The half turn under the mountain takes both ends of a grapple with it', as
   }
   line.dispose();
 });
+
+test('The mountain bus keeps a continuous turning circle from the lay-by to the platform and back', async () => {
+  const { loopPath, descentPath, benchPath, nearest } = await world('levels/switchback/road');
+  const { heightAt } = await world('levels/switchback/terrain');
+  const { BRIDGE } = await world('levels/switchback/town');
+  const { service } = await world('levels/switchback/service');
+  const road = descentPath(heightAt, BRIDGE[0]);
+  const loopWay = loopPath(-0.08, -19.26).pts;
+  const benchWay = benchPath(heightAt, -19.26, (x, z) => nearest(road, x, z).y);
+  const { up, down, back } = service({ road, loopWay, benchWay }, { floor: () => -Infinity });
+  for (const [run, next] of [[down, up], [up, back], [back, down]]) {
+    const a = run.at(run.length), b = next.at(0);
+    assert.ok(Math.hypot(a.x - b.x, a.z - b.z, a.y - b.y) < 0.001);
+    assert.ok(Math.cos(a.yaw - b.yaw) > 0.9999);
+    let prev = run.at(0);
+    for (let i = 0.25; i <= run.length; i += 0.25) {
+      const p = run.at(i);
+      const turn = 4 * Math.acos(Math.min(1, Math.cos(p.yaw - prev.yaw)));
+      assert.ok(turn < 0.265, i + ' m, one radian in ' + 1 / turn + ' m');
+      assert.ok(turn * run.speed(i) < 0.87, i + ' m, corner taken too fast');
+      if (run.reverse) assert.ok(run.speed(i) < 2.2);
+      prev = p;
+    }
+  }
+});
+
+test('A fresh jump near the end of the line can clear a roof, moving or stationary', async () => {
+  const { Group } = await import('three');
+  const { Deck, DeckShape, Ground } = await world('engine/deck');
+  for (const hz of [15, 30, 60, 144]) {
+    for (const speed of [0, 3.5]) {
+      const bus = new Group();
+      const roof = new Deck(bus, new DeckShape().box(-2, 2, -6, 0, 0, 2.81).build());
+      const g = new Ground();
+      g.decks.push(roof);
+      g.solid = floor;
+      const p = new Player();
+      p.place(0, 0, 5.12, 0);
+      p.eye = 1.86;
+      p.onGround = true;
+      p.motion.catch(p, 0, 2.67, 0);
+      let land = false;
+      for (let i = 0; i < hz; i++) {
+        const t = i / hz;
+        bus.position.z = -t * speed;
+        roof.refresh();
+        if (p.motion.attached) p.motion.move(0, 2.67, bus.position.z, 1 / hz);
+        const c = { ...keys(), f: t > 0.085 && t < 0.66 ? 1 : 0, hook: true, jump: i === Math.round(0.15 * hz) };
+        p.update(1 / hz, c, g, null);
+        if (p.onGround && p.y > 2.6) {
+          assert.ok(Math.abs(p.y - 2.81) < 0.001 && p.z < bus.position.z);
+          land = true;
+          break;
+        }
+      }
+      assert.ok(land, hz + ' Hz at ' + speed + ' m/s');
+    }
+  }
+});

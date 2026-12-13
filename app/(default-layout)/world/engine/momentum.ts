@@ -28,11 +28,13 @@ export class Momentum {
   recovery = 0;
   burst = 0;
   dashed = false;
+  vaulted = false;
   private queue = 0;
   private bank = 0;
   private first = false;
   private steering = 0;
   private age = 0;
+  private lip = 0;
 
   get ready() {
     return 1 - this.recovery / RECOVER;
@@ -44,8 +46,8 @@ export class Momentum {
 
   reset() {
     this.release();
-    this.recovery = this.burst = this.queue = this.bank = 0;
-    this.dashed = false;
+    this.recovery = this.burst = this.queue = this.bank = this.lip = 0;
+    this.dashed = this.vaulted = false;
   }
 
   release() {
@@ -58,7 +60,7 @@ export class Momentum {
     if (d <= MIN || d > REACH + 6) return;
     Object.assign(this.pin, { x, y, z, vx: 0, vy: 0, vz: 0 });
     this.length = d;
-    this.age = 0;
+    this.lip = this.age = 0;
     this.first = this.attached = true;
   }
 
@@ -99,11 +101,21 @@ export class Momentum {
   /** True while the feet should be free of braking. A very early
    *  second tap is kept for the last tenth of a second of recovery. */
   start(p: Player, c: Controls, dt: number) {
+    // The line winds in before a boot reaches the ledge. Give a
+    // jump the same small allowance as walking off an edge.
+    if (this.lip > 0) {
+      this.lip = c.hook && !p.onGround ? Math.max(0, this.lip - dt) : 0;
+      if (this.lip) {
+        this.pin.x += dt * this.pin.vx;
+        this.pin.y += dt * this.pin.vy;
+        this.pin.z += dt * this.pin.vz;
+      }
+    }
     this.recovery = Math.max(0, this.recovery - dt);
     this.burst = Math.max(0, this.burst - dt);
     this.queue = c.dash ? 0.105 : Math.max(0, this.queue - dt);
     c.dash = false;
-    this.dashed = false;
+    this.dashed = this.vaulted = false;
     this.steering = rad(p.yaw);
     if (this.queue && !this.recovery) {
       this.queue = 0;
@@ -133,6 +145,31 @@ export class Momentum {
     return this.attached || this.burst > ROLL - BURST;
   }
 
+  /** Spring up off a short line. Take the approach around the lip
+   *  into the jump, leaving any sideways swing and the anchor's own
+   *  motion alone. No repositioning and no help from a hidden floor.
+   *  If the anchor is halfway up a wall, expect to hit the wall. */
+  vault(p: Player, gravity: number) {
+    if (this.dashed || this.age <= 0 || (!this.lip && (!this.attached || this.taut < 0.25))) return false;
+    const a = this.pin;
+    const x = a.x - p.x, z = a.z - p.z, lift = a.y - p.y;
+    const gap = Math.hypot(x, z);
+    if (lift < -0.15 || lift > 4.3 || gap < 0.236 || gap > 5.54) return false;
+    const ux = x / gap, uz = z / gap;
+    const speed = (p.vx - a.vx) * ux + (p.vz - a.vz) * uz;
+    if (speed < 1.4 && (!this.lip || speed < -1)) return false;
+    const vy = Math.sqrt(2 * gravity * (lift + 0.974));
+    const turn = Math.min((gap + 0.36) * gravity / vy, speed + 3.3) - speed;
+    p.vx += ux * turn;
+    p.vz += uz * turn;
+    p.vy = Math.max(p.vy, vy + a.vy);
+    p.onGround = p.swimming = false;
+    this.release();
+    this.lip = 0;
+    this.vaulted = true;
+    return true;
+  }
+
   /** Applied at the same short intervals as collision. Reel in with
    *  forward, let go of the stick to swing or lean back to pay out. */
   pull(p: Player, c: Controls, dt: number) {
@@ -140,6 +177,7 @@ export class Momentum {
     const x = pin.x - p.x, y = pin.y - (p.y + p.eye * 0.67), z = pin.z - p.z;
     const d = Math.hypot(x, y, z);
     if (d < MIN || d > REACH * 1.45) {
+      if (d < MIN && this.taut > 0.41) this.lip = 0.133;
       this.release();
       return;
     }
@@ -148,6 +186,7 @@ export class Momentum {
     this.age += dt;
     const wind = c.f < -0.1 ? -15 : c.f > 0.1 ? WINCH * c.f : 6 + (1 - smooth(0.24, 0.6, this.age)) * 11;
     if (c.f > 0.1 && d < 5.5 && (approach < 0 || this.length < 3.5)) {
+      if (approach >= 0) this.lip = 0.133;
       this.release();
       return;
     }

@@ -470,14 +470,18 @@ class Host {
     // He looks at whoever is near, or pointing at him, or being spoken to; a starfish goes on looking at the sky.
     const attend = !!this.caught || this.grab > 0 || this.quick > 0.74 || (this.spot.pose !== 'starfish' && (hovered || talking || !!this.bubble || near));
     fig.gaze = attend ? this.eye : null;
-    // somebody has walked up: he says hello, once each time they step in
+    // A quiet acknowledgement when somebody walks up. You can
+    // be here for the view without starting a conversation.
     if (!walking) {
       this.greeted = false;
       this.grab = this.quick = 0;
     }
     else if (!this.greeted && dist < 6 && !talking && !e.resting) {
       this.greeted = true;
-      if (!aboard) this.hello();
+      if (!aboard && !this.caught && !this.grab && !this.bubble) {
+        fig.express('happy', 1.8);
+        fig.emote(this.spot.holding ? 'nod' : 'wave');
+      }
     }
     const b = this.bubble;
     if (b) {

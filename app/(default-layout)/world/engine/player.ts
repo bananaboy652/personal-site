@@ -188,6 +188,11 @@ export class Player {
     const jump = c.jump || this.wanted > 0;
 
     const free = this.motion.start(this, c, dt);
+    // A fresh jump just as the hook takes hold. Holding jump to
+    // bunny-hop should never break an ordinary swing.
+    if (this.wanted > 0 && this.motion.vault(this, GRAVITY)) {
+      this.wanted = this.stood = this.fell = this.coyote = 0;
+    }
     if (this.motion.dashed) {
       this.stood = 0;
       this.fell = Math.min(0, this.vy);

@@ -201,6 +201,11 @@ export class Line {
 
   after(p: Player, dt: number, a: AudioEngine) {
     if (this.pulling && !p.motion.attached) this.letGo(p, a);
+    if (p.motion.vaulted) {
+      a.noise({ dur: 0.139, gain: 0.103, f: [636, 147], q: 0.74, pan: -0.08 });
+      a.tone({ f: [169, 81], dur: 0.091, gain: 0.139, type: 'triangle', pan: -0.04 });
+      a.tone({ f: [456, 834], dur: 0.078, gain: 0.029, at: 0.016, type: 'square', lp: 1280, send: 0.25 });
+    }
     if (p.motion.dashed) {
       const pan = clamp(p.motion.tilt * 0.21, -0.62, 0.62);
       // Two short steps up over the air being forced out of the way.
