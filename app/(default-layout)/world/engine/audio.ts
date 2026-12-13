@@ -9,11 +9,18 @@
 // Each world hands over an AudioSpec describing its music and its weather.
 // Nothing plays until the visitor asks for it (browsers insist on that, and
 // so should a web page).
+import type { Camera } from 'three';
+import { hearing, type Point } from './hearing';
 import { rng } from './math';
 import { Stereo } from './stereo';
 import type { Channel } from './tracks';
 
-export type Amb =
+export type Amb = {
+  /** A point source and its half-volume distance, or a wider sound
+   *  field that changes with the listener's height or position. */
+  source?: { at: () => Point; reach: number };
+  level?: (ear: Point) => number;
+} & (
   | { kind: 'wind'; gain: number; pitch?: number; gust?: number }
   | { kind: 'sea'; gain: number; period?: number }
   | { kind: 'fire'; gain: number; rate?: number }
@@ -23,7 +30,7 @@ export type Amb =
   | { kind: 'hum'; gain: number; freq?: number }
   | { kind: 'idle'; gain: number }
   | { kind: 'room'; gain: number; pitch?: number }
-  | { kind: 'trickle'; gain: number };
+  | { kind: 'trickle'; gain: number });
 
 export interface AudioSpec {
   /** MIDI note of the tonal centre (50 = the D below middle C) */
@@ -91,6 +98,7 @@ interface Voice {
   out: GainNode;
   mus: GainNode;
   send: GainNode;
+  locations: ((cam: Camera, now: number) => void)[];
   schedAt?: number;
   stoppers: (() => void)[];
   schedulers: ((t0: number, t1: number) => void)[];
@@ -124,6 +132,7 @@ export class AudioEngine {
   inCar = false;
   station: Channel = 1;
   private amb!: GainNode;
+  private room!: GainNode;
   private sfx!: GainNode;
   private reverbIn!: GainNode;
   private convolver!: ConvolverNode;
@@ -225,6 +234,7 @@ export class AudioEngine {
   setSpec(spec: AudioSpec) {
     this.spec = spec;
     if (this.ctx && this.enabled) this.startVoice(2.5, 3.5);
+    else if (this.voice) this.stopVoice(0); // switched worlds while muted
   }
 
   /** Turn sound on. Must be called from a click, tap or key press. */
@@ -303,15 +313,17 @@ export class AudioEngine {
   }
 
   /** Called every frame: keeps the music written a little way ahead. */
-  update() {
+  update(ear: Camera) {
     // (nothing is written while the browser holds the sound back: its clock is stopped, and it would all pile up at one moment)
     if (!this.ctx || !this.enabled || !this.voice || !this.out) return;
     const t = this.ctx.currentTime;
+    for (const locate of this.voice.locations) locate(ear, t);
     const dial = this.inCar ? this.station : 0;
     if (dial !== this.mixed) {
       this.mixed = dial;
       this.stereo ??= new Stereo(this.ctx, this.master);
       this.stereo.play(dial);
+      this.room.gain.setTargetAtTime(dial ? 0.11 : 1, t, dial ? 0.09 : 0.67);
       this.amb.gain.setTargetAtTime(dial ? 0.35 : 0.9, t, 0.114);
       this.sfx.gain.setTargetAtTime(dial ? 1.36 : this.inside ? SFX_INSIDE : SFX, t, 0.096);
     }
@@ -354,6 +366,8 @@ export class AudioEngine {
     this.sfx.gain.value = this.inside ? SFX_INSIDE : SFX;
     for (const bus of [this.music, this.amb, this.sfx]) bus.connect(this.master);
     this.reverbIn = ctx.createGain();
+    this.room = ctx.createGain();
+    this.room.connect(this.reverbIn);
     this.convolver = ctx.createConvolver();
     this.wet = ctx.createGain();
     this.wet.gain.value = 0.5;
@@ -461,8 +475,8 @@ export class AudioEngine {
     }
     out.connect(this.amb);
     musOut.connect(this.music);
-    send.connect(this.reverbIn);
-    const v: Voice = { out, mus: musOut, send, stoppers: [], schedulers: [], nextBar: t + 0.3, bar: 0, nextBell: t + 4 + this.r() * 4, lastBell: -99, padIn: out, bellIn: out };
+    send.connect(this.room);
+    const v: Voice = { locations: [], out, mus: musOut, send, stoppers: [], schedulers: [], nextBar: t + 0.3, bar: 0, nextBell: t + 4 + this.r() * 4, lastBell: -99, padIn: out, bellIn: out };
     v.stoppers.push(() => {
       out.disconnect();
       musOut.disconnect();
@@ -663,7 +677,32 @@ export class AudioEngine {
     const r = this.r;
     const out = ctx.createGain();
     out.gain.value = a.gain;
-    out.connect(v.out);
+    let returns: AudioNode = v.send;
+    let level = 1;
+    if (a.source || a.level) {
+      const pan = a.source ? ctx.createStereoPanner() : null;
+      if (pan) out.connect(pan).connect(v.out);
+      else out.connect(v.out);
+      const tail = ctx.createGain();
+      tail.connect(v.send);
+      returns = tail;
+      // Start with the written level for an offline audition. In the
+      // game the first location arrives during the voice's fade-in.
+      v.locations.push((ear, now) => {
+        level = a.level?.(ear.position) ?? 1;
+        if (a.source && pan) {
+          const gain = hearing(ear, a.source.at(), a.source.reach);
+          pan.pan.setTargetAtTime(gain.pan, now, 0.047);
+          level *= gain.gain;
+        }
+        out.gain.setTargetAtTime(a.gain * level, now, 0.097);
+        tail.gain.setTargetAtTime(level, now, 0.097);
+      });
+      v.stoppers.push(() => {
+        pan?.disconnect();
+        tail.disconnect();
+      });
+    } else out.connect(v.out);
     const stop: (() => void)[] = [];
     const lfo = (rate: number, depth: number, param: AudioParam) => {
       const o = ctx.createOscillator();
@@ -703,7 +742,7 @@ export class AudioEngine {
       if (send) {
         const sg = ctx.createGain();
         sg.gain.value = send * a.gain;
-        node.connect(sg).connect(v.send);
+        node.connect(sg).connect(returns);
       }
       s.start(when, r() * 2.5, dur * 2 + 0.05);
     };
@@ -725,7 +764,7 @@ export class AudioEngine {
       if (send) {
         const sg = ctx.createGain();
         sg.gain.value = send * a.gain;
-        node.connect(sg).connect(v.send);
+        node.connect(sg).connect(returns);
       }
       o.start(when);
       o.stop(when + dur * 2.5 + 0.05);
@@ -735,7 +774,7 @@ export class AudioEngine {
       v.schedulers.push((t0, t1) => {
         if (next < t0 - 0.5) next = t0 + r() * mean;
         while (next < t1) {
-          fn(next);
+          if (level > 0.002) fn(next);
           next += mean * (0.3 + r() * 1.4);
         }
       });

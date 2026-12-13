@@ -271,6 +271,7 @@ const DEEP: Hour = {
   reach: 1,
 };
 /** what it sounds like lying still: the wind dropped, and under it the mast, humming */
+const supply = { x: HUT.x, y: HUT.floor + 0.9, z: HUT.z };
 const STILL: Amb[] = [
   { kind: 'wind', gain: 0.04, pitch: 230, gust: 0.5 },
   { kind: 'hum', gain: 0.034, freq: 50 },
@@ -431,7 +432,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     wow: 6,
     ambience: [
       { kind: 'wind', gain: 0.075, pitch: 260, gust: 0.8 },
-      { kind: 'hum', gain: 0.014, freq: 50 },
+      { kind: 'hum', gain: 0.059, freq: 50, source: { at: () => supply, reach: 24 } },
       { kind: 'room', gain: 0.03, pitch: 294 },
     ],
   };

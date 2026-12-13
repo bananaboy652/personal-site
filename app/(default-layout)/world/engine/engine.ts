@@ -1642,7 +1642,7 @@ export class Engine {
     this.grapple.draw(this.camera, this.player);
     this.talk.update(real);
     this.updateHover();
-    this.audio.update();
+    this.audio.update(this.camera);
     this.hud.draw(real);
 
     const u = this.postMat.uniforms;

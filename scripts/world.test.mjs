@@ -472,3 +472,22 @@ test('The cab remembers Off, even when the visitor turns on the site sound later
   assert.equal(store.station, 2);
   assert.deepEqual(store.notes('relay'), ['test']);
 });
+
+test('A noise stays beside its source as the listener turns, banks or walks away', async () => {
+  const { PerspectiveCamera } = await import('three');
+  const { hearing } = await world('engine/hearing');
+  const ear = new PerspectiveCamera();
+  const source = { x: 10, y: 0, z: 0 };
+  const h = () => hearing(ear, source, 10);
+  assert.equal(h().gain, 0.5);
+  assert.ok(h().pan > 0.8);
+  ear.rotateY(Math.PI);
+  assert.ok(h().pan < -0.8);
+  ear.rotateZ(Math.PI / 2);
+  assert.ok(Math.abs(h().pan) < 0.001);
+  ear.position.set(10, 0, 0);
+  assert.equal(h().gain, 1);
+  assert.equal(Math.abs(h().pan), 0);
+  ear.position.set(10, 100, 0);
+  assert.ok(h().gain < 0.01);
+});

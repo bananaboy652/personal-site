@@ -4,6 +4,8 @@
 // Each is louder the nearer you stand to it, so from the bend they are only
 // just there and walked up to they are the thing itself. Nothing is built
 // until sound is on, and everything is let go when it goes off.
+import type { Camera } from 'three';
+import { hearing } from '../../engine/hearing';
 import type { AudioEngine } from '../../engine/audio';
 
 type Ctx = BaseAudioContext;
@@ -21,12 +23,12 @@ export interface Emitter {
 }
 
 export class Emitters {
-  private live: { gain: GainNode; stop: () => void }[] | null = null;
+  private live: { pan: StereoPannerNode; gain: GainNode; stop: () => void }[] | null = null;
 
   constructor(private audio: AudioEngine, private list: Emitter[]) {}
 
   /** Every frame, with where the listener is. */
-  update(ear: { x: number; y: number; z: number }) {
+  update(ear: Camera) {
     const g = this.audio.graph();
     if (!g) {
       this.dispose();
@@ -39,13 +41,14 @@ export class Emitters {
         const gain = g.ctx.createGain();
         gain.gain.value = 0;
         node.connect(gain);
-        gain.connect(g.out);
+        const pan = g.ctx.createStereoPanner();
+        gain.connect(pan).connect(g.out);
         const send = g.ctx.createGain();
         send.gain.value = 0.25;
         gain.connect(send).connect(g.send);
         for (const s of sources) s.start();
         return {
-          gain,
+          gain, pan,
           stop: () => {
             for (const s of sources) {
               try {
@@ -55,6 +58,7 @@ export class Emitters {
               }
               s.disconnect();
             }
+            pan.disconnect();
             gain.disconnect();
             send.disconnect();
           },
@@ -62,10 +66,11 @@ export class Emitters {
       });
     }
     const t = g.ctx.currentTime;
+    const live = this.live;
     this.list.forEach((e, i) => {
-      const d = Math.hypot(ear.x - e.at.x, ear.y - e.at.y, ear.z - e.at.z);
-      const near = 1 / (1 + (d / e.reach) ** 2);
-      (this.live as { gain: GainNode }[])[i].gain.gain.setTargetAtTime(e.level * near * e.on(), t, 0.2);
+      const h = hearing(ear, e.at, e.reach);
+      live[i].gain.gain.setTargetAtTime(e.level * h.gain * e.on(), t, 0.12);
+      live[i].pan.pan.setTargetAtTime(h.pan, t, 0.05);
     });
   }
 

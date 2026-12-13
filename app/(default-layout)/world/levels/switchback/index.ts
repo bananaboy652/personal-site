@@ -247,8 +247,8 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     wow: 5,
     ambience: [
       { kind: 'wind', gain: 0.085, pitch: 250, gust: 0.6 },
-      { kind: 'idle', gain: 0.02 },
-      { kind: 'hum', gain: 0.01, freq: 60 },
+      { kind: 'idle', gain: 0.031, source: { at: () => this.truckPos, reach: 9 }, level: () => this.present && !this.engine.audio.inCar ? 1 : 0 },
+      { kind: 'hum', gain: 0.018, freq: 60, source: { at: () => this.machinePos, reach: 8 }, level: () => this.machineK },
     ],
   };
   debug: [string, () => void][] = [
@@ -1333,7 +1333,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.advance(dt);
     this.clock = time;
     this.firs.update(this.engine.camera.position);
-    this.emitters.update(this.engine.camera.position);
+    this.emitters.update(this.engine.camera);
     this.airs(dt);
     const u = this.engine.shared;
     const still = !this.engine.settings.motion;

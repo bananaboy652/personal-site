@@ -156,9 +156,9 @@ export default class Overlook implements Level {
     wow: 6,
     ambience: [
       { kind: 'wind', gain: 0.1, pitch: 420 },
-      { kind: 'sea', gain: 0.07, period: 10 },
-      { kind: 'fire', gain: 0.11, rate: 5 },
-      { kind: 'insects', gain: 0.022 },
+      { kind: 'sea', gain: 0.164, period: 10, level: ({ y }) => 1 / (1 + ((y - SEA) / 45) ** 2) },
+      { kind: 'fire', gain: 0.168, rate: 5, source: { at: () => this.firePos, reach: 13 }, level: () => this.fireLit * (1 + 0.29 * this.heat) },
+      { kind: 'insects', gain: 0.022, level: ({ y }) => 1 - smooth(9, 42, Math.abs(y)) },
     ],
   };
   // Will is at the fire: sat on the grass with his back to the log, at its right-hand end, playing something
@@ -1810,6 +1810,7 @@ export default class Overlook implements Level {
       const d = Math.hypot(dx, y - cam.y, dz);
       return [clamp(1 - d / reach) ** 1.5, clamp((dx * Math.cos(yaw) + dz * Math.sin(yaw)) / Math.max(d, 4), -0.8, 0.8)];
     };
+    this.tide.surf(dt, this.engine.camera, audio);
     // a knot in the wood goes: a sharp crack, and sparks
     if (lit > 0.5 && (this.popIn -= dt) < 0) {
       this.popIn = 2.5 + r() * 7;
