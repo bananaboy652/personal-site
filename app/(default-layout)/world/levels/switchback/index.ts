@@ -24,15 +24,11 @@ import { PASS_LINE } from '../../engine/cable';
 // seeing. Scrolling the page brings cloud up the valley and thickens the snow.
 import {
   BufferGeometry,
-  Color,
   Float32BufferAttribute,
   Group,
-  InstancedMesh,
   LineSegments,
-  Matrix4,
   Mesh,
   PlaneGeometry,
-  Quaternion,
   type ShaderMaterial,
   Vector3,
 } from 'three';
@@ -41,6 +37,8 @@ import type { AudioSpec } from '../../engine/audio';
 import { BaseLevel } from '../../engine/base';
 import { type BakedLight, Builder } from '../../engine/builder';
 import type { Engine, IntroKind, Level, Shot, Spot, Walk } from '../../engine/engine';
+import { Forest } from '../../engine/forest';
+import { Shade } from '../../engine/shade';
 import { Particles, precipitation } from '../../engine/fx';
 import { type Hud, MUTED } from '../../engine/hud';
 import { FarTower, Gate, Radio } from '../../engine/kit';
@@ -58,7 +56,8 @@ import { EMBER, type Fox, TRUCK, type Truck, buildFox, buildPole, buildShelter, 
 import { stairGap } from './springWalk';
 import { Ground, Hull, type P3, inGap } from './road';
 import { Emitters, lampBuzz, machineHum, sockFlap, wireSong } from './sound';
-import { FLOOR, HEAD_SHORTER, type RoadPoint, TRACK_N, at, backwoods, buildTerrain, descent, heightAt, plantPines, springGlade, polar, railLine, riverN } from './terrain';
+import { TRACE, onTrace } from './traverse';
+import { nOf, tOf, FLOOR, HEAD_SHORTER, type RoadPoint, TRACK_N, at, backwoods, buildTerrain, descent, heightAt, plantPines, springGlade, polar, railLine, riverN } from './terrain';
 import { type LocalTextures, createLocalTextures } from './textures';
 import { addCut, buildTunnel, inSummit, summitAbout, summitCut, summitTurn } from './tunnel';
 import { MAIN_T, PLATFORM_Y, RUN_IN, RUN_OUT, STOP_T, type Spark, inCorridor, runTrain } from './town';
@@ -288,6 +287,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   private drive!: Drive;
   private afield!: Afield;
   private lift?: Ropeway;
+  private firs!: Forest;
   /** everything that is only there for somebody who has stepped in: hidden otherwise */
   private field = new Group();
   /** the traffic mirror on the pole: a real glass (see buildBend) */
@@ -918,46 +918,40 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     const shared = this.engine.shared;
     // (the summit tunnel's mouth is cut out of it, out of the picture and out of what is solid: see tunnel.ts)
     const cut = summitCut();
-    const land = this.add(buildTerrain(), psxMaterial(shared, { map: this.local.snow, vertexColors: true, texFade: [50, 220], hole: cut }));
+    const shade = this.own(new Shade(-246, -320, 616, 484));
+    const land = this.add(buildTerrain(), psxMaterial(shared, { shade, map: this.local.snow, vertexColors: true, texFade: [50, 220], hole: cut }));
     this.solids.push(() => addCut(this.ground, land, cut));
     this.drawn = drawnLand(land, ...at(14, 109), 117);
 
-    // pines, heavy with snow: one small model drawn several hundred times
-    const trunk = new Builder().prism(0.032, 0.012, 0.62, 5, { color: [0.75, 0.75, 0.75], colorTop: [1, 1, 1], uRepeat: 2, vRepeat: 5 }).build();
-    const crownB = new Builder();
-    const tiers: [number, number, number][] = [[0.17, 0.27, 0.36], [0.34, 0.215, 0.33], [0.52, 0.16, 0.29], [0.7, 0.11, 0.3]];
-    tiers.forEach(([y, rr, h], i) => {
-      crownB.push().translate(0, y, 0).rotateY(i * 0.9);
-      crownB.prism(rr, 0, h, 7, { color: [1, 1, 1], colorTop: [0.72, 0.76, 0.86], uRepeat: 7, vRepeat: 1 });
-      crownB.pop();
-    });
-    // (and the cedars round the lower shrine, which are planted by hand: see gate.ts)
-    // (...and the young ones in the glade where the old spring was, which come after all the rest: see springGlade)
     const snowline = drawnLand(land, ...at(105, 862), 400);
-    const trees = [...backwoods(snowline), ...plantPines().filter((_, i) => !FELLED.includes(i)), ...shrineCedars(this.drawn), ...springGlade(this.drawn).pines].filter(({ x, z }) => !PASS_LINE.clear(x, z));
+    const shoulder = drawnLand(land, ...at(145, 117), 133);
+    const pines = plantPines().filter((_, i) => !FELLED.includes(i));
+    for (const t of pines) {
+      const n = nOf(t.x, t.z), u = tOf(t.x, t.z);
+      // Trees stand on the triangles the traveller sees. The difference
+      // from the survey can be several metres on the steep shoulder.
+      if (n < 249 && u > 48 && u < 254) t.y = shoulder(t.x, t.z) - 0.375;
+      else if (n < 210 && n > -6 && u > -69 && u < 51) t.y = this.drawn(t.x, t.z) - 0.375;
+    }
+    const trees = [
+      ...backwoods(snowline), ...pines,
+      ...shrineCedars(this.drawn), ...springGlade(this.drawn).pines,
+    ].filter(({ x, z }) => !PASS_LINE.clear(x, z) && !onTrace(tOf(x, z), nOf(x, z), 3.28));
+    for (const t of trees) shade.tree(t.x, t.z, t.h * t.w);
+    const [x, , z] = PASS_LINE.point(2.63, 0, 284);
+    shade.press(x, z, 6.4, 9, 0.74, PASS_LINE.yaw);
+    for (let i = 1; i < TRACE.length; i++) {
+      const [t, n] = TRACE[i - 1], [a, b] = TRACE[i];
+      const steps = Math.ceil(Math.hypot(t - a, n - b) * 0.62);
+      for (let j = 0; j < steps; j++) {
+        shade.press(...at(lerp(t, a, j / steps), lerp(n, b, j / steps)), 2.73, 2.73, i === 1 ? 0.117 : 0.408);
+      }
+    }
     // (a trunk is something to walk into; the boughs are not)
     this.solids.push(() => {
-      for (const t of trees) this.ground.circle(t.x, t.z, Math.max(0.3, t.h * t.w * 0.034), t.y - 1, t.y + t.h * 0.5);
+      for (const t of trees) this.ground.circle(t.x, t.z, Math.max(0.3, t.h * t.w * 0.022), t.y - 1, t.y + t.h * 0.5);
     });
-    const bark = new InstancedMesh(trunk, psxMaterial(shared, { map: this.tex.bark, vertexColors: true, wind: [0.14, 0.9, 1] }), trees.length);
-    const crown = new InstancedMesh(
-      crownB.build(),
-      psxMaterial(shared, { map: this.local.snowNeedles, vertexColors: true, cut: true, twoSided: true, wind: [0.14, 0.9, 1], texFade: [130, 460] }),
-      trees.length,
-    );
-    const m = new Matrix4();
-    const q = new Quaternion();
-    const up = new Vector3(0, 1, 0);
-    const c = new Color();
-    trees.forEach((t, i) => {
-      q.setFromAxisAngle(up, t.rot);
-      m.compose(new Vector3(t.x, t.y, t.z), q, new Vector3(t.h * t.w, t.h, t.h * t.w));
-      bark.setMatrixAt(i, m);
-      crown.setMatrixAt(i, m);
-      crown.setColorAt(i, c.setRGB(t.tint[0], t.tint[1], t.tint[2]));
-    });
-    bark.frustumCulled = crown.frustumCulled = false;
-    this.root.add(bark, crown);
+    this.firs = new Forest(this.root, shared, this.tex, this.local, trees);
   }
 
   /** Everything below: the road down, its lamps, the shrine at its head, the river, the town, the railway. */
@@ -1114,13 +1108,14 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     line.forEach(([x, z], i) => {
       const y = ground(x, z) - 0.25;
       // (a few posts at the far end of the rim, out of the picture, are left out: the loop bridge goes through there)
-      const open = inGap(x, z);
+      const pass = (a: number, b: number) => Math.abs(tOf(a, b) - 71.12) < 0.65;
+      const open = inGap(x, z) || pass(x, z);
       if (!open) {
         body.reset().translate(x, y, z).box(0.1, 1.06, 0.1, post);
         if (i % 3 === 0) body.reset().translate(x, y + 0.86, z).box(0.12, 0.08, 0.12, EMBER);
       }
       const nx = line[i + 1];
-      if (!nx || open || inGap(nx[0], nx[1])) return;
+      if (!nx || open || inGap(nx[0], nx[1]) || pass(...nx)) return;
       if (stairGap((x + nx[0]) / 2, (z + nx[1]) / 2)) return;
       const y2 = ground(nx[0], nx[1]) - 0.25;
       const len = Math.hypot(nx[0] - x, nx[1] - z);
@@ -1327,6 +1322,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   update(dt: number, time: number) {
     this.advance(dt);
     this.clock = time;
+    this.firs.update(this.engine.camera.position);
     this.emitters.update(this.engine.camera.position);
     this.airs(dt);
     const u = this.engine.shared;

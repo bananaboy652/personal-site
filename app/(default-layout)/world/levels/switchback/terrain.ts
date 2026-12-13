@@ -1,4 +1,3 @@
-import { PASS_LINE } from '../../engine/cable';
 // The lie of the land. heightAt() is the single source of truth: the mesh is
 // sampled from it and everything stands on it.
 //
@@ -7,9 +6,11 @@ import { PASS_LINE } from '../../engine/cable';
 // To your right the verge widens into a lay-by: a round shelf of packed snow
 // with the rail running round its rim. Beyond the rail the mountain falls
 // steeply, then eases into a broad apron that the same road zigzags down, all
-// the way to a town on a frozen river two kilometres off. Across the valley
+// the way to a town on a frozen river beyond the bend. Across the valley
 // stand ranges, and through a gap in them, the tower.
 import { BufferGeometry, Float32BufferAttribute } from 'three';
+import { PASS_LINE } from '../../engine/cable';
+import { shoulder } from './traverse';
 import { type RGB, TAU, clamp, fbm, hash2, hex, lerp, mixRGB, noise2, rad, ridged, rng, smooth } from '../../engine/math';
 
 /* ---- two ways of saying where something is ---- */
@@ -163,7 +164,7 @@ function land(x: number, z: number, n: number, t: number) {
 
 export function heightAt(x: number, z: number) {
   const y = hill(x, z);
-  return PASS_LINE.grading(x, z, y);
+  return shoulder(tOf(x, z), nOf(x, z), PASS_LINE.grading(x, z, y));
 }
 
 function hill(x: number, z: number) {

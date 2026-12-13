@@ -2,7 +2,7 @@
 // on a moving mesh. Raycast only on the press. Momentum owns the pull,
 // so letting go or running out of line never zeroes the player's speed.
 import {
-  BufferAttribute, BufferGeometry, type Camera, DoubleSide, DynamicDrawUsage, type Intersection,
+  BufferAttribute, BufferGeometry, type Camera, ClampToEdgeWrapping, type DataTexture, DoubleSide, DynamicDrawUsage, type Intersection,
   type Material, Mesh, MeshBasicMaterial, type Object3D, Raycaster, type Scene, type ShaderMaterial, Vector3,
 } from 'three';
 import type { AudioEngine } from './audio';
@@ -84,7 +84,20 @@ export class Line {
       const m = (h.object as Mesh).material;
       const mat = Array.isArray(m) ? m[h.face?.materialIndex ?? 0] : m;
       if (!solid(mat)) continue;
-      const hole = (mat as ShaderMaterial).uniforms?.uHole?.value;
+      const shader = mat as ShaderMaterial;
+      if (h.uv && shader.defines?.CUTOUT !== undefined) {
+        // A gap between branches is a gap the cord can pass through.
+        const map: DataTexture = shader.uniforms.map.value;
+        const { data, width, height } = map.image;
+        const uv = shader.uniforms.uUv.value;
+        const time = shader.uniforms.uTime.value;
+        const pixel = (s: number, n: number, wrap: number) =>
+          Math.min(n - 1, Math.floor(n * (wrap === ClampToEdgeWrapping ? clamp(s) : s - Math.floor(s))));
+        const x = pixel(h.uv.x * uv.x + time * uv.z, width, map.wrapS);
+        const y = pixel(h.uv.y * uv.y + time * uv.w, height, map.wrapT);
+        if (data && data[4 * (y * width + x) + 3] < 128) continue;
+      }
+      const hole = shader.uniforms?.uHole?.value;
       if (hole) {
         const v = this.delta.copy(h.point).applyMatrix4(hole);
         if (Math.max(Math.abs(v.x), Math.abs(v.y), Math.abs(v.z)) < 1) continue;

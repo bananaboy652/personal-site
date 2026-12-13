@@ -283,3 +283,60 @@ test('The brake holds mid-span and the car stops level with both sills', () => {
     assert.equal(car.s, 0);
   }
 });
+
+test('The hook can pass through clear space between needles to a solid behind', async () => {
+  const { Mesh, MeshBasicMaterial, PlaneGeometry, Scene } = await import('three');
+  const { psxMaterial, createShared } = await world('engine/shaders');
+  const { makeTexture } = await world('engine/textures');
+  const { Line } = await world('engine/line');
+  const player = new Player();
+  player.place(-0.5, 0, 0, 0);
+  const scene = new Scene(), hook = new Line();
+  const sheet = makeTexture(2, 2, (x) => [1, 1, 1, x], false);
+  const foliage = new Mesh(new PlaneGeometry(3, 5), psxMaterial(createShared(), { map: sheet, cut: true }));
+  const tree = new Mesh(new PlaneGeometry(3, 5), new MeshBasicMaterial());
+  foliage.position.z = -5;
+  tree.position.z = -11;
+  scene.add(foliage, tree);
+  assert.equal(hook.aim(player, scene), true);
+  assert.equal(hook.point.z, -11);
+  player.x = 0.5;
+  assert.equal(hook.aim(player, scene), true);
+  assert.equal(hook.point.z, -5);
+  hook.dispose();
+});
+
+test('There is a way on foot from the shoulder to the head platform, both ways', async () => {
+  const { Group, Mesh } = await import('three');
+  const { createTextures } = await world('engine/textures');
+  const { createShared } = await world('engine/shaders');
+  const { Solid } = await world('engine/solid');
+  const { createLocalTextures } = await world('levels/switchback/textures');
+  const { TRACE } = await world('levels/switchback/traverse');
+  const { at, buildTerrain } = await world('levels/switchback/terrain');
+  const { passWalk } = await world('levels/switchback/passWalk');
+  const { Ropeway } = await world('engine/ropeway');
+  const ground = new Solid().add(new Mesh(buildTerrain()));
+  const root = new Group(), engine = { shared: createShared() }, tex = createTextures();
+  const floor = (x, z) => ground.surface(x, z);
+  const lift = new Ropeway(engine, root, tex, { solid: ground }, [], PASS_LINE, true, floor);
+  passWalk({ engine, tex, root, ground, floor, local: createLocalTextures() });
+  const path = [[71.12, -3.2, -1.99], ...TRACE, [137.5, 113.8, 27.1], [134.6, 116.2, 27.6]];
+  for (const route of [path, path.slice().reverse()]) {
+    for (const run of [false, true]) {
+      const pl = new Player();
+      const [a, b] = at(route[0][0], route[0][1]);
+      pl.place(a, ground.floor(a, b, route[0][2] + 0.36), b, 0);
+      for (const [t, n, y] of route.slice(1)) {
+        const [x, z] = at(t, n);
+        const left = () => Math.hypot(x - pl.x, z - pl.z);
+        for (let i = 0; left() > 0.26 && i < 340; i++) {
+          pl.yaw = Math.atan2(x - pl.x, pl.z - z) * 180 / Math.PI;
+          pl.update(1 / 60, { f: 1, r: 0, jump: false, run, up: 0 }, ground, null);
+        }
+        assert.ok(left() <= 0.26 && Math.abs(y - pl.y) < 0.32, 'clear route to ' + t + ', ' + n);
+      }
+    }
+  }
+  lift.dispose();
+});

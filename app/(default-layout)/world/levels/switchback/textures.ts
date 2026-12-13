@@ -3,6 +3,7 @@
 import type { DataTexture } from 'three';
 import { fontAtlas } from '../../engine/font';
 import { type RGB, clamp, fbm, hash2, hex, noise2 } from '../../engine/math';
+import { charts } from '../../engine/spruce';
 import { makeTexture, ramp } from '../../engine/textures';
 
 type Pixel = [number, number, number, number?];
@@ -19,25 +20,6 @@ function snow() {
     const n = fbm(x / 32, y / 32, 3, 3, 4) * 0.66 + fbm(x / 8, y / 8, 17, 2, 16) * 0.24 + hash2(x, y, 9) * 0.1;
     const glint = hash2(x, y, 31) > 0.992 ? 0.5 : 0;
     return ramp(p, clamp((n - 0.2) * 1.7) + glint, x, y) as Pixel;
-  });
-}
-
-/** Pine boughs under snow. The bottom rows are cut into teeth, as on the
- *  shared needles; above them the snow lies in soft clumps with the green
- *  showing between. */
-function snowNeedles() {
-  const green = pal('#0f1a1b', '#152724', '#1e3630', '#28463b');
-  const white = pal('#7f8eb6', '#9dabd0', '#bcc9e8', '#dde6fb');
-  return makeTexture(32, 64, (x, y) => {
-    const v = (y + 0.5) / 64;
-    const tooth = Math.abs(((x / 32) * 4) % 1 - 0.5) * 2;
-    const a = v > 0.15 * tooth ? 1 : 0;
-    const n = fbm((x / 32) * 6, (y / 64) * 10, 41, 3, 6, 10);
-    const clump = fbm((x / 32) * 4, (y / 64) * 5, 77, 2, 4, 5);
-    // snow lies thickest toward the top of each bough
-    const snowy = clump + v * 0.55 > 0.74;
-    const c = snowy ? ramp(white, clump * 0.9 + v * 0.3 + hash2(x, y, 5) * 0.12, x, y) : ramp(green, n * 0.9 + hash2(x, y, 8) * 0.2, x, y);
-    return [c[0], c[1], c[2], a];
   });
 }
 
@@ -264,6 +246,6 @@ function panes() {
 }
 
 export function createLocalTextures() {
-  return { snow: snow(), siding: siding(), enamel: enamel(), foot: foot(), grit: grit(), snowNeedles: snowNeedles(), panel: panel(), vending: vending(), mirror: mirror(), chevron: chevron(), concrete: concrete(), rail: rail(), house: house(), lacquer: lacquer(), cloth: cloth(), shoji: shoji(), shutter: shutter(), panes: panes(), font: fontAtlas() };
+  return { snow: snow(), siding: siding(), enamel: enamel(), foot: foot(), grit: grit(), ...charts(true), panel: panel(), vending: vending(), mirror: mirror(), chevron: chevron(), concrete: concrete(), rail: rail(), house: house(), lacquer: lacquer(), cloth: cloth(), shoji: shoji(), shutter: shutter(), panes: panes(), font: fontAtlas() };
 }
 export type LocalTextures = { [K in keyof ReturnType<typeof createLocalTextures>]: DataTexture };

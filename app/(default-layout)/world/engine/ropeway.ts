@@ -116,7 +116,7 @@ export class Ropeway {
     const { x, y, z } = camera.position;
     const l = this.survey;
     const d = l.along(x, z) - PASS;
-    const k = smooth(159, 96, Math.abs(d)) * smooth(87, 28, Math.abs(l.across(x, z))) *
+    const k = smooth(114, 68, Math.abs(d)) * smooth(87, 28, Math.abs(l.across(x, z))) *
       smooth(75, 29, Math.abs(y - l.y - floorAt(PASS)));
     if (k <= 0.001) return 0;
     camera.updateMatrixWorld();

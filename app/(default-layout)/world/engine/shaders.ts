@@ -18,6 +18,7 @@ import {
   Vector4,
 } from 'three';
 import type { RGB } from './math';
+import type { Shade } from './shade';
 
 export type Uniforms = Record<string, IUniform>;
 const v3 = (c: RGB = [0, 0, 0]) => new Vector3(c[0], c[1], c[2]);
@@ -149,6 +150,10 @@ uniform vec2 uTexFade;
 uniform vec3 uWind;
 uniform float uFogK;
 uniform float uBaked;
+#ifdef SHADE
+  uniform vec4 uShadeUV;
+  varying vec2 vShade;
+#endif
 #ifdef BAKED
   attribute vec3 light;
 #endif
@@ -175,6 +180,9 @@ void main() {
     mat4 m = modelMatrix;
   #endif
   vec4 wp = m * vec4(position, 1.0);
+  #ifdef SHADE
+    vShade = wp.xz * uShadeUV.xy + uShadeUV.zw;
+  #endif
   #ifdef WIND
     #ifdef WIND_UV
       float ww = uv.y;
@@ -240,6 +248,10 @@ uniform vec4 uCalm;
 uniform float uAlpha;
 uniform vec3 uEmissive;
 uniform vec3 uTexAvg;
+#ifdef SHADE
+  uniform sampler2D uShade;
+  varying vec2 vShade;
+#endif
 varying vec3 vColor;
 varying vec2 vUv;
 varying vec3 vAff;
@@ -275,6 +287,9 @@ void main() {
     if (t.a < 0.5) discard;
   #endif
   vec3 col = mix(uTexAvg, t.rgb, vTexFade) * vColor;
+  #ifdef SHADE
+    col *= 1.0 - texture2D(uShade, vShade).r * vec3(1.0, 0.94, 0.835);
+  #endif
   #ifdef EMISSIVE_MASK
     col = mix(uEmissive, col, t.a);
   #endif
@@ -311,6 +326,7 @@ function averageOf(map: Texture): RGB {
 }
 
 export interface PsxOptions {
+  shade?: Shade;
   map: Texture;
   lit?: boolean;
   cut?: boolean;
@@ -349,6 +365,7 @@ export function psxMaterial(shared: Uniforms, o: PsxOptions): ShaderMaterial {
   const defines: Record<string, string> = {};
   if (o.lit !== false) defines.LIT = '';
   if (o.cut) defines.CUTOUT = '';
+  if (o.shade) defines.SHADE = '';
   if (o.twoSided) defines.TWO_SIDED = '';
   if (o.wind) defines.WIND = '';
   if (o.windUv) defines.WIND_UV = '';
@@ -361,6 +378,7 @@ export function psxMaterial(shared: Uniforms, o: PsxOptions): ShaderMaterial {
   return new ShaderMaterial({
     uniforms: {
       ...shared,
+      ...(o.shade ? { uShade: { value: o.shade.tex }, uShadeUV: { value: o.shade.uv } } : {}),
       ...(o.hole ? { uHole: { value: o.hole } } : {}),
       map: { value: o.map },
       uUv: { value: new Vector4(...(o.uv ?? [1, 1, 0, 0])) },
@@ -1092,9 +1110,10 @@ export function postMaterial() {
           vec2 uv = vUv - 0.5;
           float along = dot(uv, uAlong.xy) + uAlong.z;
           float a = uAlong.w + along * 2.6;
-          float b = uAlong.w + along * metres;
+          float reach = min(metres, 106.0);
+          float b = uAlong.w + along * reach;
           float depth = abs(along) < 0.00001
-            ? pow(max(0.0, 1.0 - a*a), 2.0) * (metres - 2.6)
+            ? pow(max(0.0, 1.0 - a*a), 2.0) * (reach - 2.6)
             : (bank(b) - bank(a)) / along;
           vec3 vapour = vec3(0.36, 0.44, 0.55) + uv.y * vec3(0.17, 0.19, 0.21);
           c = mix(c, vapour, uCloud * (1.0 - exp(-max(0.0, depth) * 0.36)));

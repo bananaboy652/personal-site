@@ -1,3 +1,5 @@
+import { passWalk } from './passWalk';
+import { onTrace } from './traverse';
 // THE SWITCHBACK, FURTHER AFIELD
 // Everything that is only there for somebody who steps into the scene and goes
 // somewhere: the loop bridge down from the lay-by, the road below made into
@@ -313,6 +315,7 @@ export class Afield {
 
     this.bath = new Bath({ engine, root, tex, glows, drive: c.drive, bench }, kit);
     this.garden = new Garden(c, this.bath.level.t);
+    passWalk(c);
     this.interactables.push(...this.garden.interactables);
     lights.push(...this.bath.lights);
     this.wreck = buildWreck(kit);
@@ -513,6 +516,7 @@ export class Afield {
   private groundAt(x: number, z: number, y: number): Surface {
     // (the station's boards and stone, and the floor of the train wherever it is)
     const own = this.garden.surface(x, z, y) ?? this.rail.surfaceAt(x, z, y);
+    if (onTrace(tOf(x, z), nOf(x, z), 1.13, y)) return 'wood';
     if (own) return own;
     if (y < FLOOR + 12) {
       const t = tOf(x, z);
