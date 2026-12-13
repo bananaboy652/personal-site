@@ -47,7 +47,7 @@ export class Frame {
   }
 }
 
-export const MATS = ['wood', 'boards', 'under', 'conc', 'snow', 'road', 'panel', 'mark', 'lacquer', 'cloth', 'house', 'paper', 'panes', 'shutter', 'glow', 'glass', 'text', 'vend'] as const;
+export const MATS = ['wood', 'enamel', 'siding', 'foot', 'boards', 'under', 'conc', 'snow', 'road', 'panel', 'mark', 'lacquer', 'cloth', 'house', 'paper', 'panes', 'shutter', 'glow', 'glass', 'text', 'vend'] as const;
 export type MatName = (typeof MATS)[number];
 export type Mats = Record<MatName, ShaderMaterial>;
 
@@ -64,6 +64,9 @@ export function makeMats(shared: Uniforms, tex: Textures, local: LocalTextures):
   };
   return {
     wood: lit(tex.wood, { twoSided: true }),
+    enamel: lit(local.enamel, { texFade: [40, 130] }),
+    siding: lit(local.siding, { twoSided: true, texFade: [55, 160] }),
+    foot: laid(psxMaterial(shared, { map: local.foot, lit: false, blend: 'alpha', alpha: 0.62, twoSided: true }), -8),
     // (boards laid on something: a floor on its slab. And boards that lie under something: a roof's, under its snow.)
     boards: laid(lit(tex.wood, { twoSided: true }), -6),
     under: laid(lit(tex.wood, { twoSided: true }), 6, 1),
@@ -75,8 +78,8 @@ export function makeMats(shared: Uniforms, tex: Textures, local: LocalTextures):
     lacquer: lit(local.lacquer),
     cloth: lit(local.cloth),
     house: lit(local.house, { emissive: [1.2, 0.8, 0.4] }),
-    paper: lit(local.shoji, { emissive: [1.5, 1.08, 0.6] }),
-    panes: lit(local.panes, { emissive: [1.35, 0.95, 0.5] }),
+    paper: lit(local.shoji, { emissive: [0.71, 0.63, 0.48] }),
+    panes: lit(local.panes, { emissive: [0.68, 0.62, 0.51] }),
     shutter: lit(local.shutter),
     glow: psxMaterial(shared, { map: tex.white, lit: false, vertexColors: true }),
     glass: psxMaterial(shared, { map: tex.white, lit: false, vertexColors: true, blend: 'alpha', alpha: 0.2, twoSided: true }),
@@ -92,8 +95,8 @@ export function dim(mats: Mats, k: number) {
     if (name === 'glow' || name === 'vend') u.uTint.value.setScalar(k);
     else u.uBaked.value = k;
   }
-  mats.paper.uniforms.uEmissive.value.set(1.5 * k, 1.08 * k, 0.6 * k);
-  mats.panes.uniforms.uEmissive.value.set(1.35 * k, 0.95 * k, 0.5 * k);
+  mats.paper.uniforms.uEmissive.value.set(0.71 * k, 0.63 * k, 0.48 * k);
+  mats.panes.uniforms.uEmissive.value.set(0.68 * k, 0.62 * k, 0.51 * k);
 }
 
 /** What is being built, kept by what it is made of. */

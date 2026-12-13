@@ -22,12 +22,13 @@
 // along the line the way the train goes, from where its nose stops; z is toward
 // the town; y is above the rails.
 import type { BakedLight, Builder } from '../../engine/builder';
+import { BAY, type Canopy, platformLight, platformTruss } from '../../engine/platform';
 import { type RGB, lerp } from '../../engine/math';
 import { type Batch, BRASS, Frame, IRON, lantern, pendant, wall, wallSolid, write } from './make';
 import { buildShelter, buildVending } from './props';
 import { type P3, ROAD, banks, ribbon } from './road';
 import { D, FLOOR, TRACK_N, at, riverN } from './terrain';
-import { type Address, type Kit, PACKED, RAIL_Y, SNOW, STONE_A, STONE_B, STOP_T, type TownLamp, type Way, YARD } from './town';
+import { type Address, type Kit, PACKED, RAIL_Y, RUN_IN, RUN_OUT, SNOW, STONE_A, STONE_B, STOP_T, type TownLamp, type Way, YARD } from './town';
 import { GREEN_A, GREEN_B, WOOD_A, WOOD_B } from './train';
 
 /** the line's own frame is turned this way: its x is the way the train goes */
@@ -82,6 +83,32 @@ export function buildTrack(k: Batch, F: Frame, x0: number, x1: number, sleepers 
   for (let x = x0 + 0.4; x < x1; x += 0.8) F.at(k.on('mark')).quad([x - 0.12, -0.17, 1.25], [x + 0.12, -0.17, 1.25], [x + 0.12, -0.17, -1.25], [x - 0.12, -0.17, -1.25], [0, 0, 0.2, 1], [0.34, 0.3, 0.32]);
 }
 
+// On the exposed stretches a gallery carries snow from the hillside
+// over the tracks. Its downhill side is open between the buttresses.
+function snowShed(k: Batch, f: Frame, start: number) {
+  const end = start + 136;
+  const mid = (start + end) / 2;
+  const b = k.on('conc');
+  const snow = k.on('snow');
+  for (const [bd, cap] of [[b, snow], [k.col, k.col]]) {
+    f.at(bd).translate(mid, 5.5, 0).box(136, 0.77, 8.9, STONE_A, STONE_B);
+    f.at(bd).translate(mid, -2.65, -3.27).box(136, 8.15, 0.55, STONE_A);
+    f.at(cap).quad([start, 6.3, 4.7], [end, 6.3, 4.7], [end, 7.76, -4.5], [start, 7.76, -4.5], [0, 0, 14, 2], SNOW);
+    f.at(cap).quad([start, 7.76, -4.5], [end, 7.76, -4.5], [end, -2.9, -22], [start, -2.9, -22], [0, 0, 14, 2], SNOW);
+  }
+  f.at(snow).translate(mid, 6.12, 4.44).box(136, 0.2, 0.62, SNOW);
+  for (let x = start; x <= end; x += 4) {
+    for (const m of [b, k.fence]) f.at(m).translate(x, -2.43, 3.32).box(0.63, 8, 0.62, STONE_A, STONE_B);
+    f.at(b).translate(x, 5.15, 0).box(0.76, 0.36, 7.88, STONE_A);
+  }
+  for (const s of [-1, 1]) {
+    const x = s > 0 ? end : start;
+    f.at(snow).translate(x, 0, 0).rotateY(s * Math.PI / 2)
+      .tri([4.5 * s, 7.76, 0], [4.5 * s, 6.24, 0], [-4.7 * s, 6.24, 0], [1, 1], [1, 0], [0, 0], SNOW);
+    f.at(b).translate(x, -2.64, -4.1).box(1, 10.3, 1.44, STONE_A);
+  }
+}
+
 /** The platform and what stands on it: the slab with its ramps and its edge, the canopy on its posts,
  *  the lamps hung under that, the name board. Built in `F`; solid if `solid`. Returns its lamps. */
 export function buildPlatform(k: Batch, F: Frame, solid: boolean): P3[] {
@@ -105,23 +132,48 @@ export function buildPlatform(k: Batch, F: Frame, solid: boolean): P3[] {
   strip(z0, z0 + 0.32, [0.95, 0.97, 1.05]);
   strip(z0 + 0.62, z0 + 0.76, WHITE);
   // the canopy: a row of posts along the back, arms across, a shallow roof of boards under snow
-  const [ca, cb] = [x0 + 2, x1 - 12];
+  const [ca, cb] = [x0 + 2, x1 - 9];
   const [ridgeZ, ridgeY, frontZ, frontY, backZ, backY] = [5.0, top + 3.66, z0 - 0.4, top + 3.12, 7.7, top + 3.3];
-  for (let x = ca + 1; x <= cb - 0.5; x += 7) {
-    F.at(k.on('wood')).translate(x, top, 5.6).box(0.18, 3.36, 0.18, POST);
-    if (solid) F.at(k.fence).translate(x, top, 5.6).box(0.22, 2.4, 0.22);
-    F.at(k.on('wood')).translate(x, top + 3.12, (frontZ + backZ) / 2).box(0.14, 0.2, backZ - frontZ - 0.2, POST);
-    for (const s of [-1, 1]) F.at(k.on('wood')).translate(x, top + 2.42, 5.6 + s * 0.09).rotateX(s * 0.82).box(0.1, 1.05, 0.1, POST);
+  const kit: Canopy = {
+    panel: k.on('enamel'), dark: k.on('panel'), white: k.on('mark'), lamp: k.on('glow'),
+    at: (b, x, y, z) => F.at(b).translate(x, y, z),
+  };
+  const grey: RGB = [0.5, 0.54, 0.58];
+  for (let x = ca + 1; x <= cb - 0.5; x += BAY) {
+    platformTruss(kit, x, top);
+    if (solid) F.at(k.fence).translate(x, top, 5.6).box(0.23, 2.6, 0.23);
   }
-  for (const [bd, lift, c] of [[k.on('under'), 0, BOARD], [k.on('snow'), 0.1, SNOW]] as const) {
+  for (const z of [2, 3.05, 4.2, 5, 6.15, 7.3]) {
+    const y = ridgeY - Math.abs(z - 5) * 0.139;
+    kit.at(kit.panel, (ca + cb) / 2, y - 0.142, z).box(cb - ca, 0.117, 0.081, grey);
+  }
+  kit.at(kit.dark, (ca + cb) / 2, top + 3.37, 4.2).box(cb - ca, 0.119, 0.224, IRON);
+  // The coping is made in short precast sections, yellow tiles behind it.
+  for (let x = x0; x < x1 - 0.01; x += 1.5) {
+    F.at(k.on('conc')).translate(x + 0.75, top - 0.184, z0 + 0.11).box(1.486, 0.181, 0.357, grey, WHITE);
+    kit.at(kit.white, x + 0.75, top + 0.012, z0 + 0.68).box(1.46, 0.019, 0.267, [0.84, 0.63, 0.27]);
+  }
+  for (let x = x0; x < x1 - 0.01; x += 2) for (let z = z0 + 0.31; z < z1; z += 2.2) {
+    const end = Math.min(z + 2.18, z1);
+    F.at(k.on('road')).quad([x, top + 0.006, end], [x + 1.98, top + 0.006, end], [x + 1.98, top + 0.006, z], [x, top + 0.006, z], [x / 6, z / 6, (x + 2) / 6, end / 6], grey, STONE_B, STONE_B, grey);
+  }
+  for (const [bd, lift, c] of [[k.on('under'), 0, grey], [k.on('snow'), 0.1, SNOW]] as const) {
     F.at(bd).quad([ca, ridgeY + lift, ridgeZ], [cb, ridgeY + lift, ridgeZ], [cb, frontY + lift, frontZ], [ca, frontY + lift, frontZ], [0, 0, (cb - ca) / 2, 2], c);
     F.at(bd).quad([ca, backY + lift, backZ], [cb, backY + lift, backZ], [cb, ridgeY + lift, ridgeZ], [ca, ridgeY + lift, ridgeZ], [0, 0, (cb - ca) / 2, 2], c);
   }
-  F.at(k.on('wood')).translate((ca + cb) / 2, frontY - 0.2, frontZ).box(cb - ca, 0.22, 0.06, POST);
+  if (solid) {
+    F.at(k.col).quad([ca, ridgeY + 0.1, ridgeZ], [cb, ridgeY + 0.1, ridgeZ], [cb, frontY + 0.1, frontZ], [ca, frontY + 0.1, frontZ]);
+    F.at(k.col).quad([ca, backY + 0.1, backZ], [cb, backY + 0.1, backZ], [cb, ridgeY + 0.1, ridgeZ], [ca, ridgeY + 0.1, ridgeZ]);
+  }
+  for (const [z, y] of [[frontZ, frontY], [backZ, backY]]) {
+    kit.at(kit.panel, (ca + cb) / 2, y - 0.18, z).box(cb - ca, 0.23, 0.083, grey);
+    kit.at(k.on('snow'), (ca + cb) / 2, y, z).box(cb - ca + 0.21, 0.123, 0.195, SNOW);
+  }
   const lamps: P3[] = [];
-  for (let x = ca + 4.5; x < cb; x += 14) {
-    pendant(k, (b) => F.at(b).translate(x, top + 3.5, 4.2), 0.5);
-    lamps.push(F.pt(x, top + 2.82, 4.2));
+  for (let x = ca + 4.5, i = 0; x < cb; x += BAY, i++) {
+    const alive = i % 2 === 1 && i !== 5;
+    platformLight(kit, x, top, alive);
+    if (alive) lamps.push(F.pt(x, top + 2.74, 4.2));
   }
   // The name of the place, as the railway writes it: this station large; the one the train has come
   // from and the one it goes on to, small beneath, each on its own side with an arrow that way.
@@ -159,22 +211,26 @@ export function buildStation(kit: Kit, k: Batch, yard: P3[]): Station {
 
   /* ---- the railway: a bank the length of the valley, a girder bridge where the river comes under it ---- */
 
-  for (let x = -790; x < 610; x += 35) {
-    const [a, b] = [x, x + 35];
-    if (b > SPAN.x0 && a < SPAN.x1) continue;
-    const low = (lx: number, lz: number) => ground(F.pt(lx, 0, lz).x, F.pt(lx, 0, lz).z) - RAIL_Y - 0.3;
-    for (const s of [-1, 1]) {
-      // (on the town's side the forecourt is made up level with it: no bank there)
-      if (s > 0 && b > YARD.t0 - STOP_T && a < YARD.t1 - STOP_T) continue;
-      const [fa, fb] = [Math.min(-0.5, low(a, s * 6.4)), Math.min(-0.5, low(b, s * 6.4))];
-      const quad = (bd: Builder) => (s < 0 ? bd.quad([a, -0.2, -2.3], [b, -0.2, -2.3], [b, fb, -6.4], [a, fa, -6.4], [0, 0, 5, 1], SNOW) : bd.quad([a, fa, 6.4], [b, fb, 6.4], [b, -0.2, 2.3], [a, -0.2, 2.3], [0, 0, 5, 1], SNOW));
-      quad(F.at(k.on('snow')));
-      quad(F.at(k.col));
+  const west = RUN_IN - STOP_T - 230;
+  const east = RUN_OUT - STOP_T + 156;
+  for (const [left, right] of [[west, SPAN.x0], [SPAN.x1, east]]) {
+    buildTrack(k, F, left, right, false);
+    for (let a = left; a < right; a += 25) {
+      const b = Math.min(a + 25, right);
+      const low = (lx: number, lz: number) => ground(F.pt(lx, 0, lz).x, F.pt(lx, 0, lz).z) - RAIL_Y - 0.3;
+      for (const s of [-1, 1]) {
+        // (on the town's side the forecourt is made up level with it: no bank there)
+        if (s > 0 && b > YARD.t0 - STOP_T && a < YARD.t1 - STOP_T) continue;
+        const [fa, fb] = [Math.min(-0.5, low(a, s * 6.4)), Math.min(-0.5, low(b, s * 6.4))];
+        const quad = (bd: Builder) => (s < 0 ? bd.quad([a, -0.2, -2.3], [b, -0.2, -2.3], [b, fb, -6.4], [a, fa, -6.4], [0, 0, 5, 1], SNOW) : bd.quad([a, fa, 6.4], [b, fb, 6.4], [b, -0.2, 2.3], [a, -0.2, 2.3], [0, 0, 5, 1], SNOW));
+        quad(F.at(k.on('snow')));
+        quad(F.at(k.col));
+      }
+      F.at(k.col).quad([a, -0.2, 2.3], [b, -0.2, 2.3], [b, -0.2, -2.3], [a, -0.2, -2.3]);
     }
-    F.at(k.col).quad([a, -0.2, 2.3], [b, -0.2, 2.3], [b, -0.2, -2.3], [a, -0.2, -2.3]);
   }
-  buildTrack(k, F, -790, SPAN.x0, false);
-  buildTrack(k, F, SPAN.x1, 610, false);
+  snowShed(k, F, RUN_IN - STOP_T - 110);
+  snowShed(k, F, RUN_OUT - STOP_T - 115);
   // (sleepers where anybody will stand near enough to see them)
   for (let x = -130; x < 30; x += 0.8) F.at(k.on('mark')).quad([x - 0.12, -0.17, 1.25], [x + 0.12, -0.17, 1.25], [x + 0.12, -0.17, -1.25], [x - 0.12, -0.17, -1.25], [0, 0, 0.2, 1], [0.34, 0.3, 0.32]);
   {
@@ -310,14 +366,14 @@ export function buildStation(kit: Kit, k: Batch, yard: P3[]): Station {
     F.at(k.on('panel')).translate(px, 0, lz).prism(0.09, 0.06, ly + (i === 0 ? 0.5 : -0.3), 6, { color: IRON, colorTop: [0.4, 0.42, 0.5] });
     F.at(k.fence).translate(px, 0, lz).box(0.22, 2.4, 0.22);
     if (i === 0) F.at(k.on('panel')).translate((px + lx) / 2, ly + 0.36, lz).box(4.6, 0.07, 0.07, IRON);
-    lantern(k, (b) => F.at(b).translate(lx, ly - 0.3, lz), 0.56, [1.9, 1.9, 1.7]);
+    lantern(k, (b) => F.at(b).translate(lx, ly - 0.3, lz), 0.56, [1.05, 1.08, 1.0]);
     F.at(k.on('snow')).translate(lx, ly + 0.2, lz).box(0.34, 0.07, 0.34, SNOW);
-    shine(F.pt(lx, ly - 0.1, lz), [1.5, 1.5, 1.35], 17);
+    shine(F.pt(lx, ly - 0.1, lz), [0.71, 0.75, 0.73], 13);
   });
 
   /* ---- the platform ---- */
 
-  for (const p of buildPlatform(k, F, true)) lamps.push({ at: shine(p, [1.9, 1.6, 1.1], 12), color: [1.3, 1.15, 0.8], size: 0.9 });
+  for (const p of buildPlatform(k, F, true)) lamps.push({ at: shine(p, [0.75, 0.85, 0.94], 10), color: [0.43, 0.51, 0.52], size: 0.78 });
   // a fence along its back, either side of the building
   for (const [a, b] of [[PLAT.x0, HALL.x0 - 0.3], [HALL.x1 + 0.3, PLAT.x1]]) {
     for (let x = a + 0.2; x <= b; x += 2.2) F.at(k.on('wood')).translate(x, PLAT.top, PLAT.z1 - 0.12).box(0.1, 1.05, 0.1, POST);
@@ -387,7 +443,7 @@ export function buildStation(kit: Kit, k: Batch, yard: P3[]): Station {
     const [ex0, ex1, ez0, ez1, rz] = [x0 - 0.8, x1 + 0.8, z0 - 0.9, z1 + 0.9, (z0 + z1) / 2];
     const slope = (ridge - eave) / ((z1 - z0) / 2);
     const ey = eave - 0.9 * slope;
-    for (const [bd, lift, c] of [[k.on('under'), 0, BOARD], [k.on('snow'), 0.12, SNOW]] as const) {
+    for (const [bd, lift, c] of [[k.on('under'), 0, BOARD], [k.on('snow'), 0.12, SNOW], [k.col, 0.12, SNOW]] as const) {
       F.at(bd).quad([ex0, ey + lift, ez1], [ex1, ey + lift, ez1], [ex1, ridge + lift, rz], [ex0, ridge + lift, rz], [0, 0, 6, 2], c);
       F.at(bd).quad([ex1, ey + lift, ez0], [ex0, ey + lift, ez0], [ex0, ridge + lift, rz], [ex1, ridge + lift, rz], [0, 0, 6, 2], c);
     }
@@ -401,7 +457,7 @@ export function buildStation(kit: Kit, k: Batch, yard: P3[]): Station {
       F.at(k.on('wood')).translate(x, 0, pz - 0.3).box(0.2, py, 0.2, POST);
       F.at(k.fence).translate(x, 0, pz - 0.3).box(0.24, 2.4, 0.24);
     }
-    for (const [bd, lift, c] of [[k.on('under'), 0, BOARD], [k.on('snow'), 0.1, SNOW]] as const) {
+    for (const [bd, lift, c] of [[k.on('under'), 0, BOARD], [k.on('snow'), 0.1, SNOW], [k.col, 0.1, SNOW]] as const) {
       F.at(bd).quad([dz, pr + lift, pz + 0.3], [dz, pr + lift, z1], [pa - 0.3, py + lift - 0.1, z1], [pa - 0.3, py + lift - 0.1, pz + 0.3], [0, 0, 1, 2], c);
       F.at(bd).quad([dz, pr + lift, z1], [dz, pr + lift, pz + 0.3], [pb + 0.3, py + lift - 0.1, pz + 0.3], [pb + 0.3, py + lift - 0.1, z1], [0, 0, 1, 2], c);
     }

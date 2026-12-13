@@ -26,6 +26,7 @@
 // What is solid in it is said apart from what is drawn (solidTrain), as plain
 // boxes: the floor, the walls less their doorways, a block for each group of
 // seats. Nothing in a gangway to catch on.
+import { BROW, FRONT, HEADLIGHTS, SLOPE, SNOUT, buildDiesel, runningGear, windowFrame } from './diesel';
 import type { Builder } from '../../engine/builder';
 import type { RGB } from '../../engine/math';
 import { type Batch, BRASS, type Face, IRON, type V, pendant, person, wall, wallSolid, write } from './make';
@@ -48,20 +49,20 @@ export const ENGINE = { x0: -14.6, x1: 0 };
 /** the two doors on the platform's side: from x to x */
 export const DOORS: [number, number][] = [[-58.25, -57.15], [-17.3, -16.2]];
 
-const BLUE_A: RGB = [0.13, 0.19, 0.42];
-const BLUE_B: RGB = [0.19, 0.28, 0.58];
-const GOLD: RGB = [1.3, 1.0, 0.42];
+const BLUE_A: RGB = [0.13, 0.22, 0.29];
+const BLUE_B: RGB = [0.26, 0.38, 0.49];
+const GOLD: RGB = [1.08, 0.91, 0.6];
 const ROOF: RGB = [0.3, 0.32, 0.4];
 const UNDER: RGB = [0.09, 0.09, 0.11];
 /** the railway's dark lacquered wood and its green cloth (the station's waiting room is fitted out in the same) */
-export const WOOD_A: RGB = [0.62, 0.31, 0.23];
-export const WOOD_B: RGB = [0.84, 0.45, 0.32];
+export const WOOD_A: RGB = [0.42, 0.35, 0.31];
+export const WOOD_B: RGB = [0.71, 0.61, 0.53];
 const CREAM: RGB = [1.15, 1.05, 0.86];
-export const GREEN_A: RGB = [0.18, 0.44, 0.34];
-export const GREEN_B: RGB = [0.26, 0.6, 0.45];
-const CARPET: RGB = [0.22, 0.4, 0.33];
+export const GREEN_A: RGB = [0.18, 0.25, 0.31];
+export const GREEN_B: RGB = [0.36, 0.43, 0.46];
+const CARPET: RGB = [0.22, 0.25, 0.27];
 const SNOW: RGB = [1.02, 1.07, 1.18];
-const LAMP: RGB = [0.82, 0.6, 0.35];
+const LAMP: RGB = [0.465, 0.445, 0.393];
 
 type Holes = [number, number, number, number][];
 const win = (a: number, b: number, y0 = SILL, y1 = HEAD): [number, number, number, number] => [a, b, y0, y1];
@@ -136,7 +137,7 @@ export const SPOTS = {
     { at: [BAYS[2] - 0.62, FY + 0.42, -1.0] as V, look: [0.8, -0.7] as [number, number], pitch: 0 },
   ],
   /** the glass of each of the engine's two headlamps, and of the lamp on the tail's rail */
-  headlamps: [[0.14, 1.62, 0.92], [0.14, 1.62, -0.92]] as V[],
+  headlamps: HEADLIGHTS,
   tail: [CARS[0].x0 - 0.1, 2.3, 0] as V,
   /** the middle of each car's windows, for the glow they throw on a platform */
   cars: CARS.map((c) => [(c.xa + c.x1) / 2, 2.5, 0] as V),
@@ -165,6 +166,7 @@ function roofOver(k: Batch, xa: number, xb: number, snow = true) {
 
 function underframe(k: Batch, xa: number, xb: number) {
   const len = xb - xa;
+  runningGear(k, xa, xb);
   at(k.on('panel'), (xa + xb) / 2, 0.62, 0).box(len - 0.3, 0.42, 2.6, UNDER, [0.16, 0.16, 0.2]);
   for (const bx of [xa + 2.9, xb - 2.9]) {
     at(k.on('panel'), bx, 0.2, 0).box(3.0, 0.44, 2.1, UNDER, [0.14, 0.14, 0.17]);
@@ -175,7 +177,7 @@ function underframe(k: Batch, xa: number, xb: number) {
 /** The train as it is seen from anywhere: the engine, the three cars' bodies, roofs and wheels, their
  *  walls inside and out, floors, ceilings and the lamps in them. (What is in the cars is furnishTrain's.) */
 export function buildTrain(k: Batch) {
-  const outF: Face = { b: k.on('panel'), c: BLUE_A, top: BLUE_B, uv: 0.5 };
+  const outF: Face = { b: k.on('enamel'), c: [0.87, 0.84, 0.73], top: CREAM, uv: 0.5 };
   const innF: Face = { b: k.on('lacquer'), c: WOOD_A, top: WOOD_B, uv: 1.1 };
   const lamp = (x: number, z: number, range = 5.2) => {
     at(k.on('paper'), x, CY - 0.14, z).box(0.36, 0.13, 0.36, [1, 1, 1]);
@@ -193,22 +195,25 @@ export function buildTrain(k: Batch) {
       wall(place, a, b, 1.0, CY, 0.1, holes, outF, innF);
       for (const [ha, hb, hy0, hy1] of holes) {
         if (hy0 < SILL - 0.1) continue;
+        windowFrame(place, k, ha, hb, hy0, hy1);
         place(k.on('glass')).quad([ha, hy0, 0], [hb, hy0, 0], [hb, hy1, 0], [ha, hy1, 0], [0, 0, 1, 1], [0.25, 0.32, 0.46]);
       }
       // the gold line under the windows, a thinner one over them, and what the car is. (A line is
       // painted on the wall: it stops at any opening it comes to, a doorway or a window, and takes up
       // again beyond it. The door's own leaf carries the piece between: see buildDoor.)
-      const line = (y: number, h: number) => {
+      const line = (y: number, h: number, color: RGB = GOLD) => {
         let x = a;
         for (const [ha, hb] of holes.filter((o) => o[2] < y + h && o[3] > y).sort((p, q) => p[0] - q[0])) {
-          if (ha - x > 0.01) place(k.on('mark')).translate((x + ha) / 2, y, 0.052).box(ha - x, h, 0.004, GOLD);
+          if (ha - x > 0.01) place(k.on('mark')).translate((x + ha) / 2, y, 0.053).box(ha - x, h, 0.004, color);
           x = Math.max(x, hb);
         }
-        if (b - x > 0.01) place(k.on('mark')).translate((x + b) / 2, y, 0.052).box(b - x, h, 0.004, GOLD);
+        if (b - x > 0.01) place(k.on('mark')).translate((x + b) / 2, y, 0.053).box(b - x, h, 0.004, color);
       };
-      line(SILL - 0.2, 0.06);
-      line(HEAD + 0.1, 0.025);
-      write(place(k.on('text')).translate((a + b) / 2, 1.42, 0.056), ['LOUNGE', 'DINING', 'SLEEPING'][i], 0.15, GOLD);
+      line(1.0, 0.765, BLUE_B);
+      line(1.765, 0.067, [1.03, 0.61, 0.21]);
+      line(HEAD + 0.184, 0.126, BLUE_B);
+      for (const x of [a + 0.12, b - 0.12]) place(k.on('panel')).translate(x, 1.09, 0.066).box(0.064, 2.48, 0.046, ROOF);
+      write(place(k.on('text')).translate((a + b) / 2, 1.42, 0.062), ['LOUNGE', 'DINING', 'SLEEPING'][i], 0.15, GOLD);
       // (and the end of the wall itself at each corner of the car, which would otherwise stand open)
       for (const [x, s] of [[a, -1], [b, 1]]) {
         const q: V[] = [[x, 1.0, s * 0.05], [x, 1.0, -s * 0.05], [x, CY, -s * 0.05], [x, CY, s * 0.05]];
@@ -234,6 +239,10 @@ export function buildTrain(k: Batch) {
     }
     for (let x = c.xa + 1.2; x < c.x1; x += 2.45) at(k.on('lacquer'), x, CY - 0.07, 0).box(0.08, 0.07, IW * 2, WOOD_A);
     roofOver(k, c.x0, c.x1);
+    for (let x = c.xa + 2.39; x < c.x1 - 1.31; x += 4.96) {
+      at(k.on('enamel'), x, CY + 0.38, 0).box(0.85, 0.2, 1.07, ROOF);
+      at(k.on('snow'), x, CY + 0.58, 0).box(0.93, 0.074, 1.17, SNOW);
+    }
     underframe(k, c.x0, c.x1);
     // the gangway to the next: a plate to walk on, and a dark bellows round it
     if (i < 2) {
@@ -268,6 +277,19 @@ export function buildTrain(k: Batch) {
   }
   // the galley's wall along the passage, with its hatch
   wall((b) => at(b, 0, 0, GALLEY.z), GALLEY.x0, GALLEY.x1, FY, CY, 0.07, [[GALLEY.x0 + 1.3, GALLEY.x0 + 3.3, FY + 1.0, FY + 1.85]], innF, innF);
+  // Luggage racks above the windows, with grab rails and folded brackets.
+  for (const c of CARS) for (const s of [-1, 1]) {
+    const start = c.xa + 0.61;
+    const end = c.x1 - 0.51;
+    const m = (start + end) / 2;
+    for (const z of [IW - 0.33, IW - 0.13]) {
+      at(k.on('panel'), m, CY - 0.31, s * z).box(end - start, 0.039, 0.047, [0.5, 0.5, 0.49]);
+    }
+    for (let x = start + 0.1; x <= end; x += 1.62) {
+      at(k.on('panel'), x, CY - 0.35, s * (IW - 0.21)).box(0.034, 0.042, 0.41, BRASS);
+      at(k.on('panel'), x, CY - 0.35, s * (IW - 0.37)).box(0.034, 0.34, 0.036, BRASS);
+    }
+  }
   // lamps down every car: paper boxes on the ceiling
   for (let x = CARS[0].x0 + 3.6; x < CARS[0].x1; x += 2.45) lamp(x, 0);
   for (const x of BAYS) lamp(x + 0.98, 0.07, 4.6);
@@ -311,40 +333,9 @@ export function buildTrain(k: Batch) {
   }
 
   /* ---- the engine ---- */
-  {
-    const { x0, x1 } = ENGINE;
-    const nose = x1 - 1.0;
-    at(k.on('panel'), (x0 + nose) / 2, 1.0, 0).box(nose - x0, CY - 1.0, HW * 2, BLUE_A, BLUE_B, 0.5);
-    roofOver(k, x0, nose);
-    underframe(k, x0, x1 - 0.4);
-    // its nose: a low bonnet, the cab's glass leaning back over it, lamps, and a plough for the drifts
-    at(k.on('panel'), nose + 0.5, 1.0, 0).box(1.0, 1.15, HW * 2 - 0.1, BLUE_A, BLUE_B, 0.5);
-    at(k.on('glow')).quad([nose + 0.98, 2.15, HW - 0.2], [nose + 0.98, 2.15, -HW + 0.2], [nose + 0.02, CY - 0.1, -HW + 0.2], [nose + 0.02, CY - 0.1, HW - 0.2], [0, 0, 1, 1], [0.34, 0.3, 0.24], [0.34, 0.3, 0.24], [0.2, 0.2, 0.2], [0.2, 0.2, 0.2]);
-    for (const s of [-1, 1]) {
-      const [a, b, c]: V[] = [[nose, 2.15, s * (HW - 0.05)], [nose + 1.0, 2.15, s * (HW - 0.05)], [nose, CY, s * (HW - 0.05)]];
-      if (s > 0) at(k.on('panel')).tri(a, b, c, [0, 0], [1, 0], [0, 1], BLUE_B);
-      else at(k.on('panel')).tri(b, a, c, [1, 0], [0, 0], [0, 1], BLUE_B);
-    }
-    // (Two headlamps, one each side of the bonnet's face: a brass drum, the glass in the mouth of it,
-    // and the light of each where its own glass is. ride.ts hangs a glow on each: SPOTS.headlamps.)
-    for (const [hx, hy, hz] of SPOTS.headlamps) {
-      at(k.on('panel'), x1, hy, hz).rotateZ(-Math.PI / 2).prism(0.17, 0.16, 0.08, 8, { color: BRASS, capTop: true });
-      at(k.on('glow'), x1 + 0.08, hy, hz).rotateZ(-Math.PI / 2).prism(0.125, 0.125, 0.03, 8, { color: [2.6, 2.5, 2.1], capTop: true });
-      k.lights.push({ pos: [hx + 0.3, hy, hz], color: [1.0, 0.95, 0.78], range: 2.4 });
-    }
-    at(k.on('panel')).quad([x1 + 0.6, 0.12, 0], [x1 + 0.6, 0.86, 0], [x1 - 0.2, 0.86, HW], [x1 - 0.2, 0.12, HW], [0, 0, 1, 1], [0.3, 0.32, 0.4]);
-    at(k.on('panel')).quad([x1 - 0.2, 0.12, -HW], [x1 - 0.2, 0.86, -HW], [x1 + 0.6, 0.86, 0], [x1 + 0.6, 0.12, 0], [0, 0, 1, 1], [0.42, 0.44, 0.52]);
-    // along its sides: the gold line, grilles, a door for the crew, a number
-    for (const s of [-1, 1]) {
-      at(k.on('mark'), (x0 + nose) / 2, SILL - 0.2, s * (HW + 0.004)).box(nose - x0, 0.06, 0.004, GOLD);
-      at(k.on('shutter'), x0 + 5.2, 2.0, s * (HW + 0.02)).box(5.6, 0.9, 0.03, [0.3, 0.36, 0.5]);
-      at(k.on('panel'), nose - 1.3, 1.0, s * (HW + 0.015)).box(0.8, 2.0, 0.03, BLUE_B);
-      at(k.on('glow'), nose - 1.3, 2.3, s * (HW + 0.035)).box(0.5, 0.5, 0.01, [0.3, 0.26, 0.2]);
-      write(at(k.on('text'), x0 + 10.4, 1.42, s * (HW + 0.03)).rotateY(s > 0 ? 0 : Math.PI), 'NO. 9', 0.16, GOLD);
-    }
-    at(k.on('panel'), x0 + 3, CY + 0.42, 0).box(1.2, 0.3, 0.9, ROOF);
-    at(k.on('snow'), x0 + 3, CY + 0.72, 0).box(1.1, 0.06, 0.8, SNOW);
-  }
+  buildDiesel(k, ENGINE.x0);
+  roofOver(k, ENGINE.x0, SNOUT, false);
+  underframe(k, ENGINE.x0, ENGINE.x1 - 0.4);
 }
 
 /** A door of the platform's side: a leaf of blue with a pane in it, hung about its own middle, its foot at the origin. */
@@ -352,8 +343,8 @@ export function buildDoor(k: Batch) {
   const w = DOORS[0][1] - DOORS[0][0] + 0.06;
   const h = DOOR_H - FY;
   at(k.on('panel'), 0, 0, 0).box(w, 0.86, 0.045, BLUE_A, BLUE_B);
-  at(k.on('panel'), 0, 1.88, 0).box(w, h - 1.88, 0.045, BLUE_B);
-  for (const s of [-1, 1]) at(k.on('panel'), s * (w / 2 - 0.09), 0.86, 0).box(0.18, 1.02, 0.045, BLUE_B);
+  at(k.on('panel'), 0, 1.88, 0).box(w, h - 1.88, 0.045, CREAM);
+  for (const s of [-1, 1]) at(k.on('panel'), s * (w / 2 - 0.09), 0.86, 0).box(0.18, 1.02, 0.045, CREAM);
   at(k.on('glass')).quad([-w / 2 + 0.18, 0.86, 0], [w / 2 - 0.18, 0.86, 0], [w / 2 - 0.18, 1.88, 0], [-w / 2 + 0.18, 1.88, 0], [0, 0, 1, 1], [0.25, 0.32, 0.46]);
   at(k.on('mark'), 0, SILL - 0.2 - FY, 0.025).box(w, 0.06, 0.004, GOLD);
   at(k.on('panel'), w / 2 - 0.14, 1.0, -0.04).box(0.03, 0.26, 0.03, BRASS);
@@ -376,7 +367,7 @@ export function furnishTrain(k: Batch) {
   const tableLamp = (x: number, y: number, z: number) => {
     at(k.on('panel'), x, y, z).prism(0.05, 0.02, 0.04, 6, { color: BRASS });
     at(k.on('panel'), x, y + 0.04, z).box(0.014, 0.2, 0.014, BRASS);
-    at(k.on('glow'), x, y + 0.2, z).prism(0.1, 0.06, 0.13, 6, { color: [1.5, 1.0, 0.52], colorTop: [2.1, 1.5, 0.8] });
+    at(k.on('glow'), x, y + 0.2, z).prism(0.1, 0.06, 0.13, 6, { color: [1.0, 0.77, 0.51], colorTop: [1.08, 0.93, 0.73] });
     k.lights.push({ pos: [x, y + 0.22, z], color: [0.5, 0.34, 0.18], range: 1.7 });
   };
   /** curtains drawn back at the two sides of a window in a side wall (side: 1 the right wall, -1 the left) */
@@ -411,7 +402,7 @@ export function furnishTrain(k: Batch) {
     for (let n = 0; n < 9; n++) at(cloth, x0 + 13.8 + n * 0.14, FY + 0.72 + (n % 2) * 0.01, 0.8).box(0.1, 0.3 + (n % 3) * 0.04, 0.02, [[0.6, 0.2, 0.18], [0.2, 0.3, 0.5], [0.6, 0.5, 0.25]][n % 3] as RGB);
     at(k.on('panel'), x0 + 14.4, FY + 1.3, 1.05).prism(0.13, 0.13, 0.22, 8, { color: BRASS, capTop: true });
     // a runner down the middle of the carpet
-    at(k.on('mark')).quad([x0 + 2.5, FY + 0.006, 0.3], [x0 + 15.1, FY + 0.006, 0.3], [x0 + 15.1, FY + 0.006, -0.3], [x0 + 2.5, FY + 0.006, -0.3], [0, 0, 12, 1], [0.62, 0.2, 0.18]);
+    at(k.on('mark')).quad([x0 + 2.5, FY + 0.006, 0.3], [x0 + 15.1, FY + 0.006, 0.3], [x0 + 15.1, FY + 0.006, -0.3], [x0 + 2.5, FY + 0.006, -0.3], [0, 0, 12, 1], [0.39, 0.29, 0.24]);
     // the vestibule: the car's number
     write(at(k.on('text'), x0 + 18.7, FY + 1.6, IW - 0.01).rotateY(Math.PI), 'CAR 1', 0.11, GOLD);
     // the conductor
@@ -465,7 +456,7 @@ export function furnishTrain(k: Batch) {
     // a reading lamp on the wall over the pillow, a shelf with a book and a cup, slippers, a robe on a hook
     // (its arm comes off the compartment's end wall, over the headboard, to the shade)
     at(k.on('panel'), x - 1.53, FY + 1.2, -1.1).box(0.47, 0.02, 0.02, BRASS);
-    at(k.on('glow'), x - 1.3, FY + 1.08, -1.1).prism(0.09, 0.05, 0.12, 6, { color: [1.5, 1.0, 0.52], colorTop: [2.1, 1.5, 0.8] });
+    at(k.on('glow'), x - 1.3, FY + 1.08, -1.1).prism(0.09, 0.05, 0.12, 6, { color: [1.0, 0.77, 0.51], colorTop: [1.08, 0.93, 0.73] });
     k.lights.push({ pos: [x - 1.3, FY + 1.12, -1.04], color: [0.7, 0.46, 0.23], range: 2.6 });
     at(lac, x + 1.2, FY, -1.0).box(0.8, 0.44, 0.66, WOOD_A, WOOD_B, 1.1);
     at(cloth, x + 1.2, FY + 0.44, -1.0).box(0.76, 0.06, 0.62, GREEN_A, GREEN_B);
@@ -475,7 +466,7 @@ export function furnishTrain(k: Batch) {
     for (const d of [0, 0.14]) at(cloth, x - 0.2 + d, FY, -0.4).box(0.1, 0.05, 0.26, [0.7, 0.66, 0.56]);
     at(cloth, x + 1.72, FY + 0.7, -0.3).box(0.04, 1.0, 0.4, [0.62, 0.66, 0.8], [0.8, 0.84, 1.0]);
     // in the corridor: a strip of carpet, the car's number; the engine's door
-    at(k.on('mark')).quad([CORRIDOR.x0, FY + 0.006, 1.1], [CORRIDOR.x1, FY + 0.006, 1.1], [CORRIDOR.x1, FY + 0.006, 0.55], [CORRIDOR.x0, FY + 0.006, 0.55], [0, 0, 12, 1], [0.62, 0.2, 0.18]);
+    at(k.on('mark')).quad([CORRIDOR.x0, FY + 0.006, 1.1], [CORRIDOR.x1, FY + 0.006, 1.1], [CORRIDOR.x1, FY + 0.006, 0.55], [CORRIDOR.x0, FY + 0.006, 0.55], [0, 0, 12, 1], [0.39, 0.29, 0.24]);
     write(at(k.on('text'), CARS[2].x0 + 0.8, FY + 1.6, IW - 0.01).rotateY(Math.PI), 'CAR 3', 0.11, GOLD);
     at(lac, CARS[2].x1 - 0.12, FY, 0).box(0.04, 2.0, 0.9, WOOD_A, WOOD_B, 1.1);
     write(at(k.on('text'), CARS[2].x1 - 0.15, FY + 1.5, 0).rotateY(-Math.PI / 2), 'CREW', 0.1, GOLD);
@@ -526,6 +517,6 @@ export function solidTrain(k: Batch, open: boolean) {
     for (let i = 0; i < p.length - 1; i++) at(col).quad([xa, p[i][1], p[i][0]], [xb, p[i][1], p[i][0]], [xb, p[i + 1][1], p[i + 1][0]], [xa, p[i + 1][1], p[i + 1][0]]);
   };
   CARS.forEach((c2, i) => over(c2.x0 - (i ? 0.3 : 0), c2.x1 + 0.3));
-  over(ENGINE.x0 - 0.3, ENGINE.x1 - 1.0);
-  at(col).quad([ENGINE.x1 - 1.0, CY, HW - 0.2], [ENGINE.x1 - 0.02, 2.15, HW - 0.2], [ENGINE.x1 - 0.02, 2.15, -HW + 0.2], [ENGINE.x1 - 1.0, CY, -HW + 0.2]);
+  over(ENGINE.x0 - 0.3, FRONT);
+  at(col).quad([FRONT, BROW, HW - 0.2], [0, SLOPE, HW - 0.2], [0, SLOPE, -HW + 0.2], [FRONT, BROW, -HW + 0.2]);
 }

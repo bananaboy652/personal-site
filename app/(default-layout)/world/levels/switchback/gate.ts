@@ -45,7 +45,7 @@ export interface Shrine {
 }
 
 /** where the lantern way begins, in road coordinates, and the way it runs (a unit vector, t and n) */
-const FOOT: [number, number] = [29.73, 151.5];
+export const FOOT: [number, number] = [-5.4, 104.5];
 const WAY: [number, number] = [-0.5, 0.866];
 /** the way: how long it is from its foot to the steps, and half its width */
 const LEN = 12.4;
@@ -83,7 +83,7 @@ const ROCK_A: RGB = [0.3, 0.31, 0.38];
 const ROCK_B: RGB = [0.62, 0.64, 0.74];
 const VERMILION: RGB = [1.0, 0.36, 0.2];
 const DEEP: RGB = [0.7, 0.24, 0.14];
-const FLAME: RGB = [1.7, 1.12, 0.52];
+const FLAME: RGB = [0.94, 0.8, 0.54];
 const ICE: RGB = [0.62, 0.82, 1.05];
 
 const [FX, FZ] = at(FOOT[0], FOOT[1]);
@@ -146,7 +146,7 @@ function turning(): [number, number][] {
 /** Cedars: behind the crag on the knoll, and down the far side of the lantern way. They are the same
  *  snow-laden trees as the rest of the mountain's, taller than most; none stands between the bend and
  *  the gate or its lanterns. (x left of the way, z along it, height.) */
-const CEDARS: [number, number, number][] = [[-2.8, 30.5, 15.5], [4.6, 31.8, 17], [11.6, 27, 14], [-10.4, 27.5, 14.5], [13.6, 16.5, 12.5], [18.5, 10.5, 12], [-9.4, 22.6, 12]];
+const CEDARS: [number, number, number][] = [[4.6, 31.8, 14.8], [11.6, 27, 13], [-10.4, 27.5, 11], [13.6, 16.5, 10.5], [18.5, 10.5, 12], [-9.4, 22.6, 8]];
 export function shrineCedars(land: (x: number, z: number) => number): Tree[] {
   return CEDARS.map(([lx, lz, h], i) => {
     const [x, z] = out(lx, lz);
@@ -194,8 +194,9 @@ export function buildShrine(kit: ShrineKit): Shrine {
   const zG = zT + TERRACE.gate;
 
   // the yard is the road's own height beside the road (a kerb's depth under it, so that the two
-  // never lie in one plane) and the way's height at the way's foot, and nowhere under the land
+  // never lie in one plane) then eases down to the turning place
   const road = head();
+  const turnout = land(...at(29.73, 151.5)) + 0.22;
   const yardAt = (x: number, z: number) => {
     let near = { d: Infinity, x: 0, z: 0, sx: 0, sz: 0 };
     for (let i = 0; i < road.length - 1; i++) {
@@ -210,7 +211,7 @@ export function buildShrine(kit: ShrineKit): Shrine {
     // (the road's height there, worked out as road.ts works it out: clear of the land under its middle and under both its edges)
     const lift = roadLift(Math.hypot(near.x - road[0][0], near.z - road[0][1]));
     const ry = Math.max(heightAt(near.x, near.z) + lift, land(near.x, near.z) + 0.3, land(near.x + near.sx, near.z + near.sz) + 0.3, land(near.x - near.sx, near.z - near.sz) + 0.3) - 0.12;
-    return Math.max(land(x, z) + 0.12, lerp(ry, w0, smooth(6, 16, near.d)));
+    return Math.max(land(x, z) + 0.12, lerp(ry, turnout, smooth(6, 16, near.d)));
   };
 
   /* ---- the yard: packed snow, with banks of it round the open sides ---- */
@@ -324,9 +325,9 @@ export function buildShrine(kit: ShrineKit): Shrine {
     o(snow).translate(0, 1.74, 0).blob(0.24, { seed: 9 + x * 3 + z, jitter: 0.1, detail: 0, squash: [1.5, 0.5, 1.5], color: [0.92, 0.97, 1.08], colorTop: SNOW, uvScale: 2 });
     const f = p3(x, y + 1.42 * k, z);
     fires.push(f);
-    lights.push({ pos: [f[0], f[1] + 0.1, f[2]], color: [1.7, 0.95, 0.42], range: 6.5 });
+    lights.push({ pos: [f[0], f[1] + 0.1, f[2]], color: [0.65, 0.53, 0.34], range: 5.3 });
   };
-  for (const z of [1.3, 4.8, 8.3, 11.5]) for (const x of [-2.75, 2.75]) lantern(x, lie(x, z) - 0.05, z);
+  for (const z of [1.3, 10.8]) for (const x of [-2.75, 2.75]) lantern(x, lie(x, z) - 0.05, z);
 
   // one torii across the way: two red posts on stone feet, a tie beam, a lintel with its ends lifted, snow along the top
   {
@@ -389,7 +390,7 @@ export function buildShrine(kit: ShrineKit): Shrine {
   hull.add(stone, () => put(stone).translate(5.95, level - 0.2, zG + 0.5).rotateZ(-0.05).prism(0.66, 0.54, 1.9, 4, { color: GATE_A, colorTop: GATE_B, twist: 0.5, capTop: true, uRepeat: 2 }), false);
   put(snow).translate(5.9, level + 1.68, zG + 0.5).blob(0.42, { seed: 21, jitter: 0.1, detail: 0, squash: [1.2, 0.45, 1.2], color: [0.92, 0.97, 1.08], colorTop: SNOW, uvScale: 2 });
   hull.add(stone, () => put(stone).translate(-5.7, level - 0.2, zG - 1.0).rotateY(0.5).rotateZ(0.42).box(0.95, 0.95, 2.0, GATE_A, GATE_B, 0.5), false);
-  lights.push({ pos: p3(0, level + 3.2, zG - 1.7), color: [0.26, 0.76, 0.95], range: 13 }, { pos: p3(0, level + 3.6, zG + 2.2), color: [0.24, 0.7, 0.9], range: 13 });
+  lights.push({ pos: p3(0, level + 3.2, zG - 1.7), color: [0.21, 0.37, 0.56], range: 10 }, { pos: p3(0, level + 3.6, zG + 2.2), color: [0.18, 0.31, 0.55], range: 11 });
 
   /* ---- the crag behind: living rock in a horseshoe, snow on its ledges and its heads ---- */
 

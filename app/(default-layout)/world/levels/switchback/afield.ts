@@ -80,7 +80,7 @@ const WARM: RGB = [1.5, 0.9, 0.42];
 const LANTERNS = 34;
 
 /** where the town's streets come out into its main street (t, n): the plough leaves no ridge across them */
-const MOUTHS: [number, number][] = [[MAIN_T, 2283], [MAIN_T, 2350.5]];
+const MOUTHS: [number, number][] = [[MAIN_T, 623], [MAIN_T, 690.5]];
 
 const v3 = (p: P3, lift = 0) => new Vector3(p.x, p.y + lift, p.z);
 
@@ -363,7 +363,7 @@ export class Afield {
       hull.commit(ground, b, mesh.geometry);
       return mesh;
     };
-    add(roadB, psxMaterial(shared, { map: local.snow, vertexColors: true, baked: true, texFade: [80, 300] }));
+    add(roadB, psxMaterial(shared, { map: local.grit, vertexColors: true, baked: true, texFade: [80, 300] }));
     add(snowB, psxMaterial(shared, { map: local.snow, vertexColors: true, baked: true, texFade: [60, 240] }));
     {
       // The drifts and the cracks lie a finger's breadth over the ice. From a height, or a long way off,
@@ -379,7 +379,7 @@ export class Afield {
     add(conc, psxMaterial(shared, { map: local.concrete, vertexColors: true, baked: true, twoSided: true, texFade: [140, 420] }));
     add(wood, psxMaterial(shared, { map: tex.wood, vertexColors: true, baked: true, twoSided: true }));
     add(bits, psxMaterial(shared, { map: local.panel, vertexColors: true, baked: true }));
-    add(lit, psxMaterial(shared, { map: local.house, vertexColors: true, baked: true, emissive: [1.2, 0.8, 0.4] }));
+    add(lit, psxMaterial(shared, { map: local.house, vertexColors: true, baked: true, emissive: [0.058, 0.081, 0.105] }));
     dark.forEach((b, i) => {
       const mat = psxMaterial(shared, { map: local.house, vertexColors: true, baked: true, emissive: [0.02, 0.03, 0.05] });
       add(b, mat);

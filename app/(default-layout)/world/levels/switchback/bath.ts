@@ -87,7 +87,7 @@ const BRUSH: RGB = [0.3, 0.24, 0.18];
 const BAMBOO: RGB = [0.6, 0.66, 0.36];
 const INDIGO: RGB = [0.16, 0.22, 0.52];
 const CREAM: RGB = [1.0, 0.96, 0.86];
-const PAPER: RGB = [2.3, 1.55, 0.8];
+const PAPER: RGB = [1.12, 0.9, 0.66];
 
 /** A place on the terrace given the way the bath looks: `a` metres on toward the valley from the middle
  *  of the pool, `l` metres to the right of that (the road's side). In road coordinates. */
@@ -858,7 +858,7 @@ export class Bath {
 
     /* ---- light, steam, and what moves ---- */
 
-    this.lights.push({ pos: [this.lamp.x, this.lamp.y, this.lamp.z], color: [2.0, 1.2, 0.52], range: 8 }, { pos: [this.paper.x, this.paper.y - 0.1, this.paper.z], color: [1.9, 1.15, 0.55], range: 9 });
+    this.lights.push({ pos: [this.lamp.x, this.lamp.y, this.lamp.z], color: [0.93, 0.74, 0.52], range: 6.3 }, { pos: [this.paper.x, this.paper.y - 0.1, this.paper.z], color: [0.68, 0.57, 0.44], range: 7.8 });
     this.glow = [glows.add(this.lamp.x, this.lamp.y, this.lamp.z, 0.4, [0, 0, 0]), glows.add(this.paper.x, this.paper.y, this.paper.z, 0.46, [0, 0, 0])];
     this.flames = new FlameBatch(shared, tex.waterNoise, 2);
     this.flame = this.flames.add(this.lamp.x, this.lamp.y - 0.1, this.lamp.z, 0.12, 0.2, 0);
@@ -1075,8 +1075,8 @@ export class Bath {
     // out of reach from the bath, so while somebody is near it two of the world's moving lights are
     // the bath's (the level sets its own again every frame, before this).
     if (far < 70) {
-      pointLight(e.shared, 1, this.lamp.x, this.lamp.y, this.lamp.z, 8.5, 1.7 * f, 1.0 * f, 0.44 * f);
-      pointLight(e.shared, 3, this.paper.x, this.paper.y - 0.2, this.paper.z, 12.5, 2.0, 1.2, 0.56);
+      pointLight(e.shared, 1, this.lamp.x, this.lamp.y, this.lamp.z, 5.8, 0.83 * f, 0.59 * f, 0.34 * f);
+      pointLight(e.shared, 3, this.paper.x, this.paper.y - 0.2, this.paper.z, 6.5, 0.58, 0.51, 0.41);
     }
     (this.water.uniforms.uLamp.value as Vector4).set(this.lamp.x, this.lamp.y, this.lamp.z, f);
     const r = this.r;

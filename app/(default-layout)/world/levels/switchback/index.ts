@@ -55,10 +55,10 @@ import { buildShrine, shrineCedars } from './gate';
 import { EMBER, type Fox, TRUCK, type Truck, buildFox, buildPole, buildShelter, buildTruck, buildVending } from './props';
 import { Ground, Hull, type P3, inGap } from './road';
 import { Emitters, lampBuzz, machineHum, sockFlap, wireSong } from './sound';
-import { FLOOR, HEAD_SHORTER, type RoadPoint, TRACK_N, at, buildTerrain, descent, heightAt, plantPines, springGlade, polar, railLine, riverN } from './terrain';
+import { FLOOR, HEAD_SHORTER, type RoadPoint, TRACK_N, at, backwoods, buildTerrain, descent, heightAt, plantPines, springGlade, polar, railLine, riverN } from './terrain';
 import { type LocalTextures, createLocalTextures } from './textures';
 import { addCut, buildTunnel, inSummit, summitAbout, summitCut, summitTurn } from './tunnel';
-import { type Spark, inCorridor, runTrain } from './town';
+import { MAIN_T, RUN_IN, RUN_OUT, type Spark, inCorridor, runTrain } from './town';
 
 /** The sky and the light, plus what this world adds to them. */
 interface Hour extends Atmos {
@@ -73,24 +73,24 @@ const k = (h: string, s = 1) => scaleRGB(hex(h), s);
 
 const NIGHT: Hour = {
   zenith: k('#03050d'),
-  mid: k('#0a1529'),
-  horCool: k('#13233a'),
-  horWarm: k('#2a4463'),
-  glowCore: k('#86a6c8'),
+  mid: k('#0c1526'),
+  horCool: k('#151e2e'),
+  horWarm: k('#283952'),
+  glowCore: k('#6e829e'),
   glowAz: 25.5,
   glowWidth: 3.2,
-  fogDensity: 0.00021,
+  fogDensity: 0.000273,
   fogMax: 0.9,
-  mistTop: -112,
-  mistRange: 46,
+  mistTop: -30,
+  mistRange: 52,
   mist: 0.5,
-  ambient: k('#0f1728'),
-  hemi: k('#1c2c4c', 0.9),
+  ambient: k('#101624'),
+  hemi: k('#1e2739', 0.76),
   sunAz: 25.5,
   sunEl: 24,
-  sunCol: k('#8fb0e6', 0.6),
-  fillCol: k('#182744', 0.5),
-  rim: k('#a6c6ff', 0.4),
+  sunCol: k('#99a8c5', 0.45),
+  fillCol: k('#162134', 0.44),
+  rim: k('#a8beda', 0.285),
   stars: 0.9,
   clouds: 0.8,
   cloudLit: k('#6f8fb8'),
@@ -109,8 +109,8 @@ const BLUE: Hour = {
   glowWidth: 2.4,
   fogDensity: 0.00026,
   fogMax: 0.9,
-  mistTop: -112,
-  mistRange: 46,
+  mistTop: -30,
+  mistRange: 52,
   mist: 0.6,
   ambient: k('#28364f'),
   hemi: k('#465c86', 0.8),
@@ -135,7 +135,7 @@ const CLOUD: Hour = {
   glowCore: k('#6f8cab'),
   fogDensity: 0.001,
   mistTop: -8,
-  mistRange: 46,
+  mistRange: 52,
   mist: 0.97,
   ambient: k('#111a2c'),
   sunCol: k('#8fb0e6', 0.42),
@@ -168,8 +168,8 @@ const CRATE = polar(37.5, 4.7);
 const FOX_HOME = polar(29.0, 7.4);
 const FOX_WAY: [number, number][] = [FOX_HOME, [6, -7.4], [11, -8], [16.5, -4], [23.8, 3.9]];
 const BEND_LAMP: [number, number, number] = [1.6, 5.0, 0.3];
-const WARM: RGB = [1.7, 0.95, 0.42];
-const COOL: RGB = [0.5, 0.85, 0.95];
+const WARM: RGB = [0.81, 0.74, 0.59];
+const COOL: RGB = [0.36, 0.53, 0.64];
 /** How far down the traffic mirror is tipped, radians: enough that it shows the bend and the spot the
  *  page looks from, and enough that somebody who walks up under it finds themselves in it. */
 const MIRROR_TILT = 0.24;
@@ -250,7 +250,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     ['Lights out', () => this.allLights(false)],
     ['Lights on', () => this.allLights(true)],
     ['Tower answers now', () => this.answer()],
-    ['Send a train', () => (this.train.t = -650)],
+    ['Send a train', () => (this.train.t = RUN_IN)],
     ['Fox: off you go', () => this.shooFox()],
     ['Sound the horn', () => this.honk()],
   ];
@@ -358,7 +358,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   private snowAmt = 1;
   private train = { t: 9999, wait: 7, dwell: 0, gone: false, ids: [] as number[], pos: new Vector3(), flash: 0 };
   /** somebody else on the road below, going down to the town and coming back */
-  private car = { s: 700, dir: 1, turn: -1, ids: [0, 0] };
+  private car = { s: 284, dir: 1, turn: -1, ids: [0, 0] };
   private road: RoadPoint[] = [];
 
   // the fox
@@ -420,7 +420,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       { id: 'sign', label: '"Dip your lights for the mountain"', center: this.signPos, radius: 0.55, marker: false, onClick: () => this.readSign() },
       { id: 'mirror', label: 'Look in the mirror', center: this.mirrorPos, radius: 0.5, reach: 60, onClick: () => this.look() },
       { id: 'fox', label: 'Say hello', center: this.fox.pos, radius: 0.42, marker: false, hidden: () => this.fox.state !== 'sit', onClick: () => this.shooFox() },
-      { id: 'train', label: 'Wave at the train', center: this.train.pos, radius: 40, reach: 4000, hidden: () => this.train.t > 1500 || (this.engine.exploring && this.train.pos.distanceTo(this.engine.camera.position) < 320), onClick: () => this.whistle() },
+      { id: 'train', label: 'Wave at the train', center: this.train.pos, radius: 40, reach: 4000, hidden: () => this.train.t > RUN_OUT || (this.engine.exploring && this.train.pos.distanceTo(this.engine.camera.position) < 320), onClick: () => this.whistle() },
       this.radio.interactable,
       this.gate.interactable,
       { id: 'tower', label: 'Hail the tower', center: this.tower.mid, radius: 170, reach: 1e5, marker: false, onClick: () => this.hail() },
@@ -494,7 +494,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       sparks: this.sparks,
       station: this.yard,
       lamps: this.baked,
-      train: () => ({ t: this.train.t, on: this.train.t <= 1500 }),
+      train: () => ({ t: this.train.t, on: this.train.t <= RUN_OUT }),
       line: this.train,
       whistle: () => this.whistle(),
       // (dice of its own: nothing out there may change what happens at the bend)
@@ -587,7 +587,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     t.span(5.6, 9.2, (kk) => (this.townOn = kk));
     t.at(6.5, () => this.toggleLamp(true));
     t.span(6.8, 10.6, (kk) => (this.snowAmt = kk));
-    t.at(8.6, () => (this.train.t = -650));
+    t.at(8.6, () => (this.train.t = RUN_IN));
     t.span(9.2, 11.6, (kk) => (this.towerK = lerp(0.06, 1, kk)));
     t.at(10.3, () => e.hud.title(this.title, this.subtitle()));
     t.at(12.9, () => e.hud.nudge(4.5));
@@ -910,7 +910,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     const cut = summitCut();
     const land = this.add(buildTerrain(), psxMaterial(shared, { map: this.local.snow, vertexColors: true, texFade: [50, 220], hole: cut }));
     this.solids.push(() => addCut(this.ground, land, cut));
-    this.drawn = drawnLand(land, ...at(32, 170), 70);
+    this.drawn = drawnLand(land, ...at(14, 109), 117);
 
     // pines, heavy with snow: one small model drawn several hundred times
     const trunk = new Builder().prism(0.032, 0.012, 0.62, 5, { color: [0.75, 0.75, 0.75], colorTop: [1, 1, 1], uRepeat: 2, vRepeat: 5 }).build();
@@ -923,7 +923,8 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     });
     // (and the cedars round the lower shrine, which are planted by hand: see gate.ts)
     // (...and the young ones in the glade where the old spring was, which come after all the rest: see springGlade)
-    const trees = [...plantPines().filter((_, i) => !FELLED.includes(i)), ...shrineCedars(this.drawn), ...springGlade(this.drawn).pines];
+    const snowline = drawnLand(land, ...at(105, 862), 400);
+    const trees = [...backwoods(snowline), ...plantPines().filter((_, i) => !FELLED.includes(i)), ...shrineCedars(this.drawn), ...springGlade(this.drawn).pines];
     // (a trunk is something to walk into; the boughs are not)
     this.solids.push(() => {
       for (const t of trees) this.ground.circle(t.x, t.z, Math.max(0.3, t.h * t.w * 0.034), t.y - 1, t.y + t.h * 0.5);
@@ -963,8 +964,8 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     let next = 0;
     for (const p of pts) {
       if (p.s < next) continue;
-      next = p.s + 27 + (p.s + HEAD_SHORTER > 1500 ? 22 : 0);
-      baked.push({ pos: [p.x, p.y + 4, p.z], color: [2.2, 1.2, 0.5], range: 20 });
+      next = p.s + 46 + (p.s + HEAD_SHORTER > 460 ? 21 : 0);
+      baked.push({ pos: [p.x, p.y + 4, p.z], color: [1.08, 1.06, 1.14], range: 15 });
       // they come on from the bottom of the valley upward
       this.lamps.push({ id: this.glows.add(p.x, p.y + 6.5, p.z, 2.6, [0, 0, 0]), order: 1 + ((total - p.s) / total) * 40 });
     }
@@ -1037,28 +1038,28 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
 
     // the town: windows along the near bank, a few cold street lamps, the station
     const r = rng(1905);
-    for (let i = 0; i < 118; i++) {
+    for (let i = 0; i < 52; i++) {
       const street = i % 8 === 0;
       // thickest round the middle of the town, thinning along the bank either way
-      const tt = 330 + (r() + r() + r() - 1.5) * 300;
-      const nn = riverN(tt) - 36 - r() * r() * 210;
+      const tt = MAIN_T + (r() + r() + r() - 1.5) * 201;
+      const nn = riverN(tt) - 36 - r() * r() * 126;
       const [x, z] = at(tt, nn);
       const warm = r();
-      const color: RGB = street ? [0.55, 0.8, 1.0] : warm > 0.25 ? [1.2, 0.74 + r() * 0.12, 0.36] : [1.0, 0.9, 0.7];
-      const y = FLOOR + 4 + r() * 7;
-      const size = street ? 3.4 : 2.4 + r() * 1.8;
+      const color: RGB = street ? [0.55, 0.8, 1.0] : warm > 0.58 ? [0.86, 0.68 + r() * 0.12, 0.48] : [0.47, 0.56, 0.65];
+      const y = FLOOR + 2.4 + r() * 4;
+      const size = street ? 2.4 : 1.2 + r() * 1.1;
       // (each of these turns out to be somebody's window, or a lamp on a post: the ones where
       // the main street is built by hand go out while somebody is down there)
       this.sparks.push({ x, y, z, street });
       this.town.push({ id: this.glows.add(x, y, z, size, [0, 0, 0]), color, order: r(), hide: inCorridor(x, z) });
     }
     for (let i = 0; i < 6; i++) {
-      const [x, z] = at(330 + i * 16, TRACK_N - 14);
+      const [x, z] = at(MAIN_T + i * 16, TRACK_N - 14);
       this.yard.push({ x, y: FLOOR + 6, z });
-      this.town.push({ id: this.glows.add(x, FLOOR + 6, z, 2.6, [0, 0, 0]), color: [0.95, 0.95, 0.85], order: 0.2 + i * 0.1, hide: false });
+      this.town.push({ id: this.glows.add(x, FLOOR + 6, z, 1.58, [0, 0, 0]), color: [0.61, 0.66, 0.65], order: 0.2 + i * 0.1, hide: false });
     }
     // the train: a row of lit windows
-    for (let i = 0; i < 8; i++) this.train.ids.push(this.glows.add(0, FLOOR - 50, 0, i === 0 ? 4.5 : 2.6, [0, 0, 0]));
+    for (let i = 0; i < 8; i++) this.train.ids.push(this.glows.add(0, FLOOR - 50, 0, i === 0 ? 3.0 : 1.6, [0, 0, 0]));
   }
 
   /** The summit tunnel at the far end of the shelf road, where the road comes into the valley (tunnel.ts). */
@@ -1396,7 +1397,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     spotLight(u, 0, nose, aim, 16, 27, 2.3 * hk, 2.1 * hk, 1.7 * hk);
     // the hazards light the snow beside it
     const flank = this.tmp.copy(this.truckPos).addScaledVector(this.truckSide, 1.5).setY(this.truckPos.y + 0.7);
-    pointLight(u, 2, flank.x, flank.y, flank.z, 9, 1.5 * haz, 0.68 * haz, 0.14 * haz);
+    pointLight(u, 2, flank.x, flank.y, flank.z, 6.8, 0.63 * haz, 0.28 * haz, 0.08 * haz);
     // (it smokes more when it is being made to work)
     if (this.present && dt > 0 && this.r() < dt * (2.4 + (atWheel ? Math.abs(this.drive.vehicle.throttle) * 9 : 0))) {
       const x = this.tmp.copy(T.exhaust).applyMatrix4(g.matrixWorld);
@@ -1405,13 +1406,13 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
 
     // the street lamps: the one on the pole and the one behind your shoulder
     pointLight(u, 0, this.lampPos.x, this.lampPos.y - 0.2, this.lampPos.z, 17, WARM[0] * lamp, WARM[1] * lamp, WARM[2] * lamp);
-    pointLight(u, 3, BEND_LAMP[0], BEND_LAMP[1] - 0.2, BEND_LAMP[2], 14, 2.0 * lamp, 1.15 * lamp, 0.52 * lamp);
-    this.glows.setColor(this.ids.lamp, 1.5 * lamp, 0.9 * lamp, 0.42 * lamp);
-    this.glows.setColor(this.ids.bend, 1.5 * lamp, 0.9 * lamp, 0.42 * lamp);
+    pointLight(u, 3, BEND_LAMP[0], BEND_LAMP[1] - 0.2, BEND_LAMP[2], 12, 0.82 * lamp, 0.72 * lamp, 0.58 * lamp);
+    this.glows.setColor(this.ids.lamp, 0.91 * lamp, 0.81 * lamp, 0.66 * lamp);
+    this.glows.setColor(this.ids.bend, 0.91 * lamp, 0.81 * lamp, 0.66 * lamp);
 
     // the drinks machine
     const mk = this.machineK * (this.flicker > 0 && this.lights.machine ? fl : 1);
-    (this.frontMat.uniforms.uTint.value as Vector3).setScalar(0.06 + 1.14 * mk);
+    (this.frontMat.uniforms.uTint.value as Vector3).setScalar(0.06 + 0.89 * mk);
     pointLight(u, 1, this.machineFront.x, this.machineFront.y, this.machineFront.z, 7.5, COOL[0] * mk, COOL[1] * mk, COOL[2] * mk);
     this.glows.setColor(this.ids.machine, 0.3 * mk, 0.52 * mk, 0.6 * mk);
     const sold = this.stock <= 0 ? 0.6 + 0.4 * Math.sin(time * 5) : 0;
@@ -1444,7 +1445,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     // the valley: lamps down the road, the town, the train
     for (const l of this.lamps) {
       const on = clamp(this.lampsOn - l.order);
-      this.glows.setColor(l.id, 1.2 * on, 0.58 * on, 0.19 * on);
+      this.glows.setColor(l.id, 0.65 * on, 0.66 * on, 0.71 * on);
     }
     for (const w of this.town) {
       const on = w.hide && beyond ? 0 : clamp((this.townOn - w.order * 0.8) * 5) * (0.9 + 0.1 * noise2(time * 0.7, w.order * 91, 3));
@@ -1456,12 +1457,12 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     // (from the bend a flame is less than a pixel: its glow is drawn the larger, the further off it is
     // seen from, and so is the gate's own light, the one cool thing at the end of a warm line)
     const away = clamp(Math.hypot(e.camera.position.x - this.mouth.x, e.camera.position.z - this.mouth.z) / 170);
-    const far = 0.8 * (1 + 2.6 * away);
+    const far = 0.72 * (1 + 1.3 * away);
     this.glows.setSize(sh.halo, 4.6 * (1 + 0.8 * away));
-    this.glows.setColor(sh.halo, 0.07 * (1 + 2.2 * away), 0.3 * (1 + 2.2 * away), 0.36 * (1 + 2.2 * away));
+    this.glows.setColor(sh.halo, 0.07 * (1 + away), 0.21 * (1 + away), 0.31 * (1 + away));
     for (const l of sh.lamps) {
       const f = sh.k * (0.82 + 0.18 * Math.sin(time * 9 + l.seed) * Math.sin(time * 5.3 + l.seed * 2));
-      this.glows.setColor(l.id, 1.5 * f, 0.85 * f, 0.36 * f);
+      this.glows.setColor(l.id, 0.92 * f, 0.72 * f, 0.45 * f);
       this.glows.setSize(l.id, far);
     }
     for (const m of sh.mats) m.uniforms.uBaked.value = sh.k;
@@ -1576,12 +1577,12 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     // (For somebody out in the scene the train does not stay away: it comes in, and waits at the platform
     // for as long as they like. Once it has left with them aboard, that was the night's train: ride.ts.)
     const out = this.engine.exploring || this.engine.free.on;
-    if (tr.t > 1500 && out && !tr.gone) tr.wait = Math.min(tr.wait, 0);
-    if (tr.t > 1500) {
+    if (tr.t > RUN_OUT && out && !tr.gone) tr.wait = Math.min(tr.wait, 0);
+    if (tr.t > RUN_OUT) {
       tr.wait -= dt;
       if (tr.wait <= 0) {
         tr.wait = 40 + this.r() * 30;
-        tr.t = -650;
+        tr.t = RUN_IN;
         if (this.r() < 0.6) {
           const a = this.engine.audio;
           a.tone({ f: a.hz(7, 0), dur: 1.3, type: 'triangle', gain: 0.022, attack: 0.2, lp: 900, at: 1.5, pan: -0.3, send: 1 });
@@ -1594,10 +1595,10 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       runTrain(tr, dt, out);
       // Its lit windows are going by under the tower: more often than not, the tower answers them.
       // (Nobody is told, and it is not on any clock but the railway's.)
-      if (was < 380 && tr.t >= 380 && !this.timeline && this.whim() < 0.6) this.stir();
+      if (was < 144 && tr.t >= 144 && !this.timeline && this.whim() < 0.6) this.stir();
     }
     tr.flash = Math.max(0, tr.flash - dt * 1.2);
-    const lit = tr.t <= 1500 ? 1 : 0;
+    const lit = tr.t <= RUN_OUT ? 1 : 0;
     tr.ids.forEach((id, i) => {
       const [x, z] = at(tr.t - i * 10.5, TRACK_N);
       this.glows.setPos(id, x, FLOOR + 5, z);

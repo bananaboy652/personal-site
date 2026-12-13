@@ -46,9 +46,10 @@ import type { Surface } from '../../engine/surface';
 import type { Ctx } from './afield';
 import { type Arcade, TOYS, arcadeFrame, buildArcade } from './arcade';
 import { Batch, Frame, type Mats, type V, dim, lantern, makeMats, person, wall } from './make';
+import { fitStreet } from './village';
 import { HALL, PLAT, type Station, buildPlatform, buildStation, buildTrack, furnishStation, lineFrame } from './station';
 import { D, FLOOR, N, TRACK_N, nOf, tOf } from './terrain';
-import { type Kit, RAIL_Y, STONE_A, STONE_B, STOP_T, type Town, type TownLamp, buildTown } from './town';
+import { type Kit, RAIL_Y, RUN_OUT, STONE_A, STONE_B, STOP_T, type Town, type TownLamp, buildTown } from './town';
 import { CARS, DOORS, FY, SPOTS, buildDoor, buildTrain, clearOf, furnishTrain, solidTrain } from './train';
 
 /** where the stretch of line it runs on is: this far back behind the mountain, and this high */
@@ -127,7 +128,6 @@ export class Rail {
   private aboard = false;
   /** how long somebody has been well inside it as it stands at the platform */
   private boarded = 0;
-  private told = false;
   private under = 0;
   private set: Stage | null = null;
   private snd = { rumble: 0, joint: 0, creak: 4, bell: 0, n: 0 };
@@ -187,6 +187,22 @@ export class Rail {
       },
     });
 
+    // Along Main Street, load both sides of each block together.
+    for (const first of [0, 1]) {
+      const houses = town.houses.filter((b) => b.kind !== 'outlying' && (b.z < town.square.z ? 1 : 0) === first);
+      const centre = houses[Math.floor(houses.length / 2)];
+      this.detail.add({
+        at: [centre.x, centre.y + 2, centre.z],
+        within: 126,
+        build: () => {
+          const k = new Batch(this.mats);
+          k.lights.push(...base.lights.filter((l) => Math.hypot(l.pos[0] - centre.x, l.pos[2] - centre.z) < 112));
+          fitStreet(k, houses);
+          return k.finish(root);
+        },
+      });
+    }
+
     // ...and the covered lane off Main Street
     const AF = arcadeFrame(c.floor);
     const am = AF.pt(0, 2, 10);
@@ -242,7 +258,7 @@ export class Rail {
       this.train.add(this.gate);
     }
     // (a glow to each headlamp, where its glass is, and one to the tail lamp)
-    this.ids.head = SPOTS.headlamps.map(() => this.glows.add(0, FLOOR - 90, 0, 1.25, [0, 0, 0]));
+    this.ids.head = SPOTS.headlamps.map(() => this.glows.add(0, FLOOR - 90, 0, 0.78, [0, 0, 0]));
     this.ids.tail = this.glows.add(0, FLOOR - 90, 0, 0.6, [0, 0, 0]);
     this.place(this.F);
     this.things();
@@ -525,8 +541,6 @@ export class Rail {
     this.nap = null;
     e.setFade(1);
     void e.fadeTo(0, 1.6);
-    e.hud.toast('You wake in the bunk. Only a dream', 5);
-    e.hud.toast('The train runs on', 5);
     e.audio.chime(7, { gain: 0.06, decay: 3 });
   }
 
@@ -550,15 +564,11 @@ export class Rail {
       else if (sx > PLAT.x0 + 2 && sx < PLAT.x1 - 12 && sz > 1 && sz < 7.7 && sy > 0.9 && sy < 3.6) roof = 0.55;
     }
     this.under += (roof - this.under) * Math.min(1, dt * 5);
-    if (this.aboard && !this.told && this.mode === 'valley') {
-      this.told = true;
-      e.hud.toast('The night sleeper, for the Relay', 6);
-    }
     if (this.sat >= 0 && !e.seated) this.sat = -1;
     // Nobody is left standing in a seat, at a table or in the bed. Those are solid, and whoever gets up
     // out of one was put where it is: they are stood in the gangway beside it instead, and the eye
     // comes across to them as it comes up.
-    if (inTrain && !e.down) {
+    if (inTrain && (this.parked || this.mode !== 'valley') && !e.down) {
       const clear = clearOf(lx, lz);
       if (clear !== null) {
         const w = this.at.pt(lx, 0, clear);
@@ -573,11 +583,8 @@ export class Rail {
     } else if (!inTrain) this.boarded = 0;
 
     if (this.mode === 'valley') {
-      // it is in by the time anybody gets near
-      const [sx, sz] = this.F.local(who.x, who.z);
-      if (line.t !== STOP_T && line.t <= 1500 && Math.hypot(sx + 40, sz) < 420) Object.assign(line, { t: STOP_T, dwell: 30 });
       // nobody gets to stand in front of it while it moves: it shoulders whatever is on the line aside
-      if (line.t !== STOP_T && line.t <= 1500) {
+      if (line.t !== STOP_T && line.t <= RUN_OUT) {
         const n = nOf(who.x, who.z);
         const along = line.t - tOf(who.x, who.z);
         if (Math.abs(n - TRACK_N) < 2.3 && along > -3 && along < 78 && who.y < RAIL_Y + 4) {
@@ -641,7 +648,7 @@ export class Rail {
 
     /* ---- the train in the valley: along the line, and at the platform ---- */
     if (!away) {
-      const on = line.t <= 1500;
+      const on = line.t <= RUN_OUT;
       this.train.visible = on;
       const d = line.t === STOP_T || !on ? 0 : line.t - STOP_T;
       this.place(d ? this.F.moved(D[0] * d, 0, D[1] * d) : this.F);
@@ -653,7 +660,7 @@ export class Rail {
       this.detail.update(cam);
     } else for (const m of this.inside ?? []) m.visible = true;
     const hk = this.train.visible ? 1 : 0;
-    for (const id of this.ids.head) g.setColor(id, 1.35 * hk, 1.26 * hk, 1.0 * hk);
+    for (const id of this.ids.head) g.setColor(id, 0.81 * hk, 0.77 * hk, 0.69 * hk);
     g.setColor(this.ids.tail, 0.9 * hk, 0.08 * hk, 0.05 * hk);
 
     /* ---- leaving ---- */
@@ -671,7 +678,10 @@ export class Rail {
         void e.fadeTo(0, 0.7);
       }
     } else if (away) this.ride(dt, time);
-    else {
+    else if (!this.parked) {
+      this.door = 1;
+      this.gate.visible = true;
+    } else {
       this.door = Math.max(0, this.door - dt * 1.2);
       if (this.door === 0) this.gate.visible = false;
     }
@@ -810,7 +820,6 @@ export class Rail {
     this.sat = -1;
     this.aboard = false;
     this.boarded = 0;
-    this.told = false;
     this.gate.visible = false;
     if (this.set) {
       this.set.group.visible = this.set.towerAt.visible = false;

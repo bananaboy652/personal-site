@@ -188,6 +188,63 @@ function shoji() {
   });
 }
 
+/** Ploughed snow with a thin layer of slush between the wheel marks.
+ *  There is one pair of tracks in each lane. They wander slightly. */
+function grit() {
+  const p = pal('#333339', '#44444b', '#585862', '#707380', '#848995', '#a1a4ac', '#c1c6cd');
+  return makeTexture(128, 128, (x, y) => {
+    const u = (x + 0.5) / 128;
+    const v = y / 128;
+    const salt = hash2(x, y, 31);
+    const melt = fbm(11 * u, 4 * v, 71, 3, 11, 4);
+    const offset = (fbm(4 * u, 2 * v, 3, 2, 4, 2) - 0.5) * 0.054;
+    const wheel = Math.abs(Math.abs(Math.abs(u - 0.5 + offset) - 0.23) - 0.099);
+    const rut = clamp(1 - wheel * 18 + (salt - 0.5) * 0.52);
+    const verge = clamp((Math.abs(u - 0.5) + (melt - 0.5) * 0.09 - 0.32) * 6);
+    const stripe = fbm(43 * u, 3 * v, 501, 3, 43, 3);
+    const h = 0.25 + 0.35 * melt + 0.14 * stripe + 0.23 * (salt - 0.5) + 0.41 * verge - 0.39 * rut;
+    return ramp(p, h, x, y) as Pixel;
+  });
+}
+
+/** Cedar siding. Nails in alternating boards, streaks under the laps
+ *  and under the heads of the nails. Tint comes from the building. */
+function siding() {
+  return makeTexture(64, 64, (x, y) => {
+    const i = y >> 2;
+    const grain = fbm(2 * x / 64, y / 4, 19, 3, 2, 16);
+    const nail = (x + (i % 2)) % 16 === 3;
+    const fleck = hash2(x, y, 271);
+    const damp = clamp((fbm(x / 4, y / 32, 21, 2, 16, 2) - 0.42) * 2);
+    let s = 0.25 + hash2(1, i, 49) * 0.17 + grain * 0.32 + fleck * 0.15 - damp * 0.18;
+    s *= (y & 3) === 0 ? 0.54 : (y & 3) === 3 ? 1.13 : 1;
+    if (nail && (y & 3) === 2) s *= 0.54;
+    return [s, s * 0.93, s * 0.89, 1];
+  });
+}
+
+/** A soft contact shadow. The alpha at the edge is exactly zero. */
+function foot() {
+  return makeTexture(32, 32, (x, y) => {
+    const edge = Math.max(Math.abs(15.5 - x), Math.abs(15.5 - y));
+    return [0.026, 0.036, 0.064, Math.pow(clamp((15.5 - edge) / 6), 1.5)];
+  }, false);
+}
+
+/** Painted railway steel. Dirt catches at the joints, then runs down
+ *  from the fasteners. Deliberately faint on the pale upper paint. */
+function enamel() {
+  return makeTexture(64, 64, (x, y) => {
+    const fleck = hash2(x, y, 111);
+    const streak = fbm(x / 2, y / 32, 42, 3, 32, 2);
+    const dirt = clamp(streak * 1.7 + fleck * 0.36 - 0.93);
+    const joint = x === 0 ? 0.82 : x === 1 ? 1.05 : 1;
+    const chip = fleck > 0.961 && streak > 0.6;
+    const v = (0.98 - 0.28 * dirt + 0.043 * (fleck - 0.5)) * joint;
+    return chip ? [0.48, 0.41, 0.37, 1] : [v, v * (1 - dirt * 0.11), v * (1 - dirt * 0.2), 1];
+  });
+}
+
 /** A corrugated shutter pulled down over a shop front. */
 function shutter() {
   return makeTexture(8, 8, (_x, y) => {
@@ -207,6 +264,6 @@ function panes() {
 }
 
 export function createLocalTextures() {
-  return { snow: snow(), snowNeedles: snowNeedles(), panel: panel(), vending: vending(), mirror: mirror(), chevron: chevron(), concrete: concrete(), rail: rail(), house: house(), lacquer: lacquer(), cloth: cloth(), shoji: shoji(), shutter: shutter(), panes: panes(), font: fontAtlas() };
+  return { snow: snow(), siding: siding(), enamel: enamel(), foot: foot(), grit: grit(), snowNeedles: snowNeedles(), panel: panel(), vending: vending(), mirror: mirror(), chevron: chevron(), concrete: concrete(), rail: rail(), house: house(), lacquer: lacquer(), cloth: cloth(), shoji: shoji(), shutter: shutter(), panes: panes(), font: fontAtlas() };
 }
 export type LocalTextures = { [K in keyof ReturnType<typeof createLocalTextures>]: DataTexture };

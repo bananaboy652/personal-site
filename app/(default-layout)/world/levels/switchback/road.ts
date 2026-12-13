@@ -101,7 +101,7 @@ export const inGap = (x: number, z: number) => {
 /** how high the parapets stand */
 const PARAPET = 0.8;
 const SNOW: RGB = [1.02, 1.07, 1.18];
-export const ROAD: RGB = [0.3, 0.33, 0.44];
+export const ROAD: RGB = [0.74, 0.78, 0.85];
 
 export interface Loop {
   pts: P3[];
@@ -203,6 +203,8 @@ export function benchPath(ground: (x: number, z: number) => number, startY: numb
     y = lerp(endY(x, z) + 0.05, y, clamp((s - lens[i]) / 22));
     pts.push({ x, y, z });
   });
+  // Carry the approach off the loop out across the first dip.
+  for (let i = 1; i < pts.length - 1; i++) pts[i].y = Math.max(pts[i].y, pts[i - 1].y - (lens[i] - lens[i - 1]) * 0.116);
   return pts;
 }
 
@@ -252,7 +254,7 @@ export function descentPath(ground: (x: number, z: number) => number, streetEnd:
   // the rise is a curve and not a corner: at a corner a truck going at any speed leaves the ground,
   // and lands hard on the far side of it. (Only ever built up: the land cannot be cut into.)
   const CREST = 30;                                       // the tightest a crest may curve, as a radius in metres
-  const STEEP = 0.45;                                     // and the steepest it may run: nearly one in two
+  const STEEP = 0.155;                                    // grade through the cut below the bath
   const gap = (i: number) => Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].z - pts[i].z) || 1;
   for (let pass = 0; pass < 6; pass++) {
     // (the foot of anything steeper is built out, so that it comes down over a longer run)
@@ -289,6 +291,10 @@ export function descentPath(ground: (x: number, z: number) => number, streetEnd:
       pts[i].y = Math.max(pts[i].y, chord - (d1 * d2) / (2 * 35));
     }
   }
+  // The midpoint samples above can pick up a little corner of the
+  // hillside. Carry it out into a grade too, without moving the joints.
+  for (let i = 2; i < pts.length - 2; i++) pts[i + 1].y = Math.max(pts[i + 1].y, pts[i].y - gap(i) * STEEP);
+  for (let i = pts.length - 2; i > 2; i--) pts[i].y = Math.max(pts[i].y, pts[i + 1].y - gap(i) * STEEP);
   // and straight on down the town's main street, lying on the ground
   const last = DESCENT[DESCENT.length - 1];
   const end = pts[pts.length - 1];
