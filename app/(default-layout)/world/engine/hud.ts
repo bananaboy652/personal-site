@@ -8,6 +8,7 @@ import type { Engine, Interactable } from './engine';
 import type { Plane } from './plane';
 import { CELL, COLS, G, ROWS, advance, cellXY, fontAtlas, glyphSize, shift } from './font';
 import { hudMaterial } from './shaders';
+import { dial } from './tracks';
 
 export type RGBA = [number, number, number, number];
 
@@ -37,9 +38,9 @@ const AW = COLS * CELL;
 const AH = ROWS * CELL;
 
 /** what the touch buttons say */
-const TOUCH: Record<string, string> = { back: 'Back', full: 'Full screen', note: 'Note', out: 'Get out', view: 'View', horn: 'Horn' };
+const TOUCH: Record<string, string> = { back: 'Back', full: 'Full screen', note: 'Note', out: 'Get out', view: 'View', horn: 'Horn', radio: 'Radio' };
 
-export type TouchSpot = 'back' | 'full' | 'note' | 'out' | 'view' | 'horn' | 'jump' | 'hook' | 'dash' | 'stick' | 'throttle';
+export type TouchSpot = 'back' | 'full' | 'note' | 'out' | 'view' | 'horn' | 'radio' | 'jump' | 'hook' | 'dash' | 'stick' | 'throttle';
 interface Rect { x: number; y: number; w: number; h: number }
 
 export class Hud {
@@ -414,7 +415,7 @@ export class Hud {
           : sailing
             ? ['W S sail    A D steer', 'V view    E get out    / keys']
           : ex.vehicle
-            ? ['W S drive    A D steer    Space brake', 'H horn    V view    E get out    / keys']
+            ? ['W S drive    A D steer    Space brake', 'R radio   H horn   V view   E get out   / keys']
             : ['WASD move    Shift run    Space jump    E use', 'Q dash    Hold R to grapple    / keys'];
       if (ex.help && !e.touch) {
         if (flying) hints.push('Roll then pull to turn', 'Hold S to brake    H horn');
@@ -457,6 +458,7 @@ export class Hud {
       const line = e.downUse ? 'E talk    W A S D get up' : 'W A S D get up';
       this.text(line, Math.round(cx - this.measure(line) / 2), Math.round(this.safe.y1 * this.h - 16 * u), [MUTED[0], MUTED[1], MUTED[2], a]);
     }
+    this.tuner = Math.max(0, this.tuner - dt);
     if (ex.vehicle?.o.kind === 'car' && !this.menu) this.drawDash(ex.vehicle);
     else if (ex.vehicle?.o.kind === 'plane' && !this.menu) this.drawFlight(ex.vehicle as Plane);
     if (e.touch) this.drawThumbs();
@@ -464,6 +466,8 @@ export class Hud {
   }
 
   /** For whoever is driving: the gear, the speed and a row of lamps for the revs. As little as will do. */
+  tuner = 0;
+
   private drawDash(v: { gear: number; rpm: number; vx: number; vz: number }) {
     const u = this.unit;
     const s = this.safe;
@@ -475,8 +479,17 @@ export class Hud {
     const bh = 19 * u;
     // bottom left of the clear part; with thumbs on the screen, between the stick and the button
     const x = this.engine.touch ? Math.round(this.w / 2 - bw / 2) : Math.round(s.x0 * this.w + 8 * u);
-    const y = Math.round(s.y1 * this.h - bh - (this.engine.touch ? this.css(18) : 8 * u));
+    const y = Math.round(s.y1 * this.h - bh - (this.engine.touch ? this.css(3) : 8 * u));
     this.panel(x, y, bw, bh, 0.8);
+    if (this.tuner > 0 && !this.engine.touch) {
+      const { audio } = this.engine;
+      const ch = audio.enabled ? audio.station : 0;
+      const text = ch ? 'FM ' + dial[ch] : 'Radio';
+      const cue = ch || this.tuner > 0.95 ? 'R' : 'Off';
+      this.panel(x, y - 15 * u, bw, 13 * u, 0.8);
+      this.text(text, x + 4 * u, y - 12 * u, INK, 1, false);
+      this.text(cue, x + bw - 4 * u - this.measure(cue), y - 12 * u, EMBER, 1, false);
+    }
     this.text(gear, x + 5 * u, y + 4 * u, EMBER, 1, false);
     this.text(speed, x + bw - 31 * u - this.measure(speed), y + 4 * u, INK, 1, false);
     this.text('KM/H', x + bw - 28 * u, y + 4 * u, [MUTED[0], MUTED[1], MUTED[2], 0.9], 1, false);
@@ -500,7 +513,7 @@ export class Hud {
     const bh = 19 * u;
     // bottom left of the clear part; with thumbs on the screen, between the stick and the lever
     const x = this.engine.touch ? Math.round(this.w / 2 - bw / 2) : Math.round(s.x0 * this.w + 8 * u);
-    const y = Math.round(s.y1 * this.h - bh - (this.engine.touch ? this.css(18) : 8 * u));
+    const y = Math.round(s.y1 * this.h - bh - (this.engine.touch ? this.css(3) : 8 * u));
     const dim: RGBA = [MUTED[0], MUTED[1], MUTED[2], 0.9];
     this.panel(x, y, bw, bh, 0.8);
     this.text(speed, x + 19 * u - this.measure(speed), y + 4 * u, INK, 1, false);
@@ -549,48 +562,46 @@ export class Hud {
     const k = this.thumb;
     const top = Math.round(s.y0 * this.h + 2 * u);
     // (the words along the top stay small; it is the boxes that are made big enough for a finger)
-    const bh = Math.max(15 * u, this.css(34));
+    const bh = Math.max(15 * u, this.css(38));
     const spots: Partial<Record<TouchSpot, Rect>> = {};
-    const label = (name: TouchSpot, x: number, right = false, word = TOUCH[name], row = 0) => {
-      const w = Math.max(this.measure(word) + 16 * u, this.css(52));
-      const r = { x: right ? x - w : x, y: top + row * (bh + 5 * u), w, h: bh };
-      spots[name] = r;
-      this.panel(r.x, r.y, r.w, r.h, 0.78);
-      this.text(word, Math.round(r.x + (w - this.measure(word)) / 2), Math.round(r.y + (bh - 7 * u) / 2), [INK[0], INK[1], INK[2], 0.9], 1, false);
-      return w;
-    };
     const left = Math.round(s.x0 * this.w + 2 * u);
-    const bw = label('back', left);
-    let fw = this.canFull ? label('full', left + bw + 5 * u) + 5 * u : 0;
-    // (for whoever is building the place: leave a note about what is on the screen)
-    if (this.canNote) fw += label('note', left + bw + 5 * u + fw) + 5 * u;
-    this.thumbRows = 1;
-    // Lying on your back, the whole screen is sky: one button to get up, and nothing else in the way.
-    // (A tap is still "use", which is talking to whoever lies beside you; a drag still looks about.)
+    const right = Math.round(s.x1 * this.w - 2 * u);
+    const compact = right - left < 338 * u;
+    const gap = (compact ? 3 : 5) * u;
+    const start = [left], end = [right];
+    const button = (name: TouchSpot, fromRight: boolean, word = TOUCH[name]) => {
+      const w = Math.max(this.measure(word) + (compact ? 9 : 16) * u, this.css(52));
+      let row = 0;
+      while (row < start.length && end[row] - start[row] < w) row++;
+      if (row === start.length) {
+        start.push(left);
+        end.push(right);
+      }
+      const r = { x: fromRight ? end[row] - w : start[row], y: top + row * (bh + gap), w, h: bh };
+      if (fromRight) end[row] -= w + gap;
+      else start[row] += w + gap;
+      spots[name] = r;
+      const ch = e.audio.station;
+      const tuned = name === 'radio' && this.tuner > 0 && e.audio.enabled;
+      const face = tuned ? dial[ch] : word;
+      this.panel(r.x, r.y, w, bh, 0.78);
+      this.text(face, Math.round(r.x + (w - this.measure(face)) / 2), Math.round(r.y + (bh - 7 * u) / 2), tuned ? EMBER : INK, 1, false);
+    };
+    button('back', false);
+    const v = e.explore.vehicle;
+    if (e.down) button('out', true, 'Get up');
+    else if (v) button('out', true, v.o.kind === 'plane' && v.airborne ? 'Jump out' : 'Get out');
+    if (this.canFull) button('full', false, compact ? 'Full' : TOUCH.full);
+    if (this.canNote) button('note', false);
+    if (v && !e.down) {
+      button('view', true);
+      button('horn', true);
+      if (v.o.kind === 'car') button('radio', true);
+    }
+    this.thumbRows = start.length;
     if (e.down) {
-      label('out', Math.round(s.x1 * this.w - 2 * u), true, 'Get up');
       this.spots = spots;
       return;
-    }
-    if (driving) {
-      const right = Math.round(s.x1 * this.w - 2 * u);
-      // (an aeroplane can be got out of in the air: the button says what that is)
-      const v = e.explore.vehicle;
-      const ow = label('out', right, true, v?.o.kind === 'plane' && v.airborne ? 'Jump out' : TOUCH.out);
-      // (a narrow phone has no room along the top for all of them beside the two on the left: what
-      // does not fit goes in a second row under "Get out")
-      let x = right - ow - 5 * u;
-      let row = 0;
-      for (const name of ['view', 'horn'] as const) {
-        const w = Math.max(this.measure(TOUCH[name]) + 16 * u, this.css(52));
-        if (row === 0 && x - w < left + bw + fw + 5 * u) {
-          row = 1;
-          x = right;
-        }
-        label(name, x, true, TOUCH[name], row);
-        x -= w + 5 * u;
-      }
-      this.thumbRows = row + 1;
     }
 
     // (in a conversation the thumbs have nothing to steer, and the foot of the screen is the talk's)
@@ -600,7 +611,9 @@ export class Hud {
     }
 
     // the stick: a dish with a knob in it, bottom left
-    const foot = s.y1 * this.h;
+    // On a narrow phone, keep a strip below both thumbs for the dials.
+    const reserve = compact && (v?.o.kind === 'plane' || v?.o.kind === 'car') ? 18 * u : 0;
+    const foot = s.y1 * this.h - reserve;
     const R = Math.min(this.css(54), Math.round(this.w * 0.13));
     this.home = { x: Math.round(s.x0 * this.w + this.css(26) + R), y: Math.round(foot - this.css(34) - R), r: R };
     const st = this.stick;
@@ -617,7 +630,7 @@ export class Hud {
 
     // flying, the right thumb has a lever in place of the button: the throttle, which stays where it is left
     if (e.explore.vehicle?.o.kind === 'plane') {
-      const v = e.explore.vehicle as Plane;
+      const plane = e.explore.vehicle as Plane;
       const half = this.css(24);
       const lx = Math.round(s.x1 * this.w - this.css(30) - half);
       const shut = Math.round(foot - this.css(78));
@@ -632,7 +645,7 @@ export class Hud {
       this.rect(lx - half + 3 * u, notch, half * 2 - 6 * u, u, [EDGE[0], EDGE[1], EDGE[2], 0.45]);
       const bw2 = this.measure('BRAKE');
       if (!this.leverBrake) this.text('BRAKE', Math.round(lx - bw2 / 2), notch + 3 * u, [MUTED[0], MUTED[1], MUTED[2], 0.8], 1, false);
-      const ky = this.leverBrake ? notch + Math.round(half * 0.75) : Math.round(shut - (shut - open) * Math.max(0, Math.min(1, v.power)));
+      const ky = this.leverBrake ? notch + Math.round(half * 0.75) : Math.round(shut - (shut - open) * Math.max(0, Math.min(1, plane.power)));
       const kr = Math.round(half * 0.78);
       this.disc(lx, ky, kr + u, [0, 0, 0, 0.45]);
       this.disc(lx, ky, kr, this.leverHeld ? [EMBER[0], EMBER[1], EMBER[2], 0.95] : [INK[0], INK[1], INK[2], 0.6]);
@@ -672,9 +685,12 @@ export class Hud {
   /** Which of the thumb controls, if any, is at this spot of the frame. */
   touchSpot(x: number, y: number): TouchSpot | null {
     const g = this.css(10);
-    for (const name of ['back', 'full', 'note', 'out', 'view', 'horn'] as const) {
-      const r = this.spots[name];
-      if (r && x >= r.x - g && x < r.x + r.w + g && y >= r.y - g && y < r.y + r.h + g) return name;
+    // A hit on a button always wins over a neighbour's padding.
+    for (const pad of [0, g]) {
+      for (const name of ['back', 'full', 'note', 'out', 'view', 'horn', 'radio'] as const) {
+        const r = this.spots[name];
+        if (r && x >= r.x - pad && x < r.x + r.w + pad && y >= r.y - pad && y < r.y + r.h + pad) return name;
+      }
     }
     const lv = this.spots.throttle;
     if (lv && x >= lv.x && x < lv.x + lv.w && y >= lv.y && y < lv.y + lv.h) return 'throttle';

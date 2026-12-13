@@ -1,14 +1,17 @@
 // Sound, all of it made here with oscillators and noise: there are no audio
-// files. Three layers:
+// files. Four layers:
 //   music    - slow generative ambient: a drone, soft chords that cross-fade,
 //              a few bell notes with a long echo, all slightly out of tune
 //              and drifting like an old tape
 //   ambience - the place itself: wind, sea, fire, rain, insects, drips...
-//   effects  - short, soft, toy-like blips for anything you touch
+//   effects  - close Foley, the machinery, short clicks and chirps
+//   radio    - a station on the dashboard of either truck
 // Each world hands over an AudioSpec describing its music and its weather.
 // Nothing plays until the visitor asks for it (browsers insist on that, and
 // so should a web page).
 import { rng } from './math';
+import { Stereo } from './stereo';
+import type { Channel } from './tracks';
 
 export type Amb =
   | { kind: 'wind'; gain: number; pitch?: number; gust?: number }
@@ -116,6 +119,10 @@ export class AudioEngine {
   private ctx: Ctx | null = null;
   private master!: GainNode;
   private music!: GainNode;
+  private stereo?: Stereo;
+  private mixed: Channel = 0;
+  inCar = false;
+  station: Channel = 1;
   private amb!: GainNode;
   private sfx!: GainNode;
   private reverbIn!: GainNode;
@@ -287,6 +294,8 @@ export class AudioEngine {
   }
 
   dispose() {
+    this.stereo?.play(0);
+    this.stereo = undefined;
     this.stopVoice(0);
     const ctx = this.ctx as AudioContext | null;
     if (ctx?.close) void ctx.close();
@@ -297,8 +306,20 @@ export class AudioEngine {
   update() {
     // (nothing is written while the browser holds the sound back: its clock is stopped, and it would all pile up at one moment)
     if (!this.ctx || !this.enabled || !this.voice || !this.out) return;
-    this.scheduleUntil(this.ctx.currentTime + 0.7);
-    this.music.gain.setTargetAtTime(0.9 * this.swell, this.ctx.currentTime, 1.2);
+    const t = this.ctx.currentTime;
+    const dial = this.inCar ? this.station : 0;
+    if (dial !== this.mixed) {
+      this.mixed = dial;
+      this.stereo ??= new Stereo(this.ctx, this.master);
+      this.stereo.play(dial);
+      this.amb.gain.setTargetAtTime(dial ? 0.35 : 0.9, t, 0.114);
+      this.sfx.gain.setTargetAtTime(dial ? 1.36 : this.inside ? SFX_INSIDE : SFX, t, 0.096);
+    }
+    if (dial) this.stereo?.write();
+    this.scheduleUntil(t + 0.7);
+    // The door shuts hard on the radio, leaving a moment of
+    // empty air before the music on the hillside comes back.
+    this.music.gain.setTargetAtTime(dial ? 0.01 : (this.inside ? MUSIC_INSIDE : MUSIC) * this.swell, t, dial ? 0.083 : 1.2);
   }
 
   /** For voices that go on sounding (an engine, tyres on a road): the clock, where to plug in (the

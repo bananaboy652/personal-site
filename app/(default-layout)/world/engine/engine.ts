@@ -1252,6 +1252,8 @@ export class Engine {
     }
     if (v) this.riding = null;
     ex.vehicle = v;
+    this.audio.inCar = v?.o.kind === 'car';
+    this.hud.tuner = this.audio.inCar ? 3.3 : 0;
     ex.help = false;
     ex.hint = 0;
     // (nothing an aeroplane's stick or lever was last asked for is carried into the next thing)

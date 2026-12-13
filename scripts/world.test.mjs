@@ -434,3 +434,41 @@ test('The approach piers clear the carriageway on both lower turns of the spiral
     }
   });
 });
+
+test('Both stations can play the whole arrangement through the loop seam', async () => {
+  const { house, night } = await world('engine/tracks');
+  const { reference } = await world('engine/sampler');
+  for (const score of [house, night]) {
+    const bars = [];
+    for (let i = 0; i < 65 * 16; i++) {
+      const bar = i >> 4;
+      bars[bar] ??= [];
+      score(i, (name, level, pan = 0, key = 1, length = 40, slide = 0, late = 0) => {
+        const note = reference[name];
+        const speed = note ? 2 ** ((key - note) / 12) : key;
+        assert.ok(speed > 0.2 && speed < 4 && Number.isFinite(slide));
+        assert.ok(level > 0 && level <= 1 && Math.abs(pan) <= 1 && length > 0 && late >= 0);
+        bars[bar].push([i % 16, name, key, slide]);
+      });
+    }
+    assert.deepEqual(bars[0], bars[64]);
+    assert.ok(bars.every(bar => bar.length));
+    assert.notDeepEqual(bars.slice(0, 8), bars.slice(8, 16));
+  }
+});
+
+test('The cab remembers Off, even when the visitor turns on the site sound later', async (t) => {
+  const { store } = await world('engine/store');
+  let raw = JSON.stringify({ sound: true, notes: { relay: ['test'] } });
+  globalThis.window = { localStorage: { getItem: () => raw, setItem: (_, value) => { raw = value; } } };
+  t.after(() => { delete globalThis.window; });
+  assert.equal(store.sound, false);
+  assert.equal(store.station, 1);
+  store.station = 0;
+  store.sound = true;
+  assert.equal(store.station, 0);
+  assert.equal(store.sound, true);
+  store.station = 2;
+  assert.equal(store.station, 2);
+  assert.deepEqual(store.notes('relay'), ['test']);
+});

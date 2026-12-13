@@ -125,8 +125,9 @@ export class Runtime {
     };
     e.onTravel = (id, via) => this.go(id, via);
     e.audio.onChange = () => this.onChange?.();
-    // sound is on unless it was switched off on an earlier visit (it starts at the first click, tap or key)
+    // A remembered choice. The browser may wait for the first click.
     e.audio.wanted = store.sound;
+    e.audio.station = store.station;
     e.onSound = () => this.onChange?.();
     // (the frame can change size without the window doing so: a page that was laid out before it was shown)
     e.onResize = () => {
@@ -277,6 +278,21 @@ export class Runtime {
     this.setSound(!this.engine.audio.wanted);
   }
 
+  private tune() {
+    const e = this.engine;
+    if (e.explore.vehicle?.o.kind !== 'car') return;
+    const a = e.audio;
+    if (!a.enabled) {
+      if (!a.station) a.station = 1;
+      e.setSound(true);
+    } else {
+      a.station = a.station === 1 ? 2 : a.station === 2 ? 0 : 1;
+      a.ui(a.station ? 'pick' : 'off');
+    }
+    store.station = a.station;
+    e.hud.tuner = 2.35;
+  }
+
   /** Whether the browser can fill the screen (an iPhone cannot). */
   get canFullscreen() {
     return document.fullscreenEnabled;
@@ -407,7 +423,10 @@ export class Runtime {
       case 'a': case 'arrowleft': c.r = down ? -1 : c.r < 0 ? 0 : c.r; break;
       case 'shift': c.run = down; break;
       case 'q': if (down && !e.explore.vehicle && !e.down) c.dash = true; break;
-      case 'r': c.hook = down && !e.explore.vehicle && !e.down; break;
+      case 'r':
+        if (down && e.explore.vehicle) this.tune();
+        c.hook = down && !e.explore.vehicle && !e.down;
+        break;
       case 'c': case 'control': c.up = down ? -1 : c.up < 0 ? 0 : c.up; break;
       case ' ':
         c.jump = down;
@@ -608,7 +627,7 @@ export class Runtime {
       e.touch = ev.pointerType === 'touch';
       // (while a note is being written the world is held: nothing in it is touched, pressed or looked round)
       if (this.notes.writing) return;
-      if (e.exploring && !e.touch && ev.button === 2 && !overUi(ev.target)) {
+      if (e.exploring && !e.explore.vehicle && !e.touch && ev.button === 2 && !overUi(ev.target)) {
         this.walkKey('r', true);
         ev.preventDefault();
         return;
@@ -687,6 +706,7 @@ export class Runtime {
         }
         else if (t.spot === 'view') e.explore.seat = !e.explore.seat;
         else if (t.spot === 'horn') e.controls.horn = true;
+        else if (t.spot === 'radio') this.tune();
         return;
       }
       // a touch that did not go anywhere is a tap: choose from the menu, or use what is in front
@@ -706,7 +726,7 @@ export class Runtime {
       e.touch = ev.pointerType === 'touch';
       if (this.notes.writing) return;
       // A change of buttons while another is held arrives as a move.
-      if (e.exploring && !e.touch && ev.button === 2 && !overUi(ev.target)) this.walkKey('r', !!(ev.buttons & 2));
+      if (e.exploring && !e.explore.vehicle && !e.touch && ev.button === 2 && !overUi(ev.target)) this.walkKey('r', !!(ev.buttons & 2));
       const t = this.touches.get(ev.pointerId);
       if (t && e.exploring) {
         const dx = ev.clientX - t.x;

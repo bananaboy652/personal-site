@@ -169,7 +169,9 @@ export function step(a: AudioEngine, s: Surface, k: number, pan = 0, at = 0) {
 }
 
 export function land(a: AudioEngine, s: Surface, k: number, light = false) {
-  const w = light ? 0.72 : 1;
+  // Stepping off the running board is a third of a hop.
+  // Save the full weight of both boots for a real drop.
+  const w = (light ? 0.72 : 1) * Math.min(1, 0.24 + k * 1.32);
   step(a, s, 0.93 * w, -0.175);
   step(a, s, 0.81 * w, 0.175, jitter(0.031));
   play(a, 'weight', 0.37, (m) => {
