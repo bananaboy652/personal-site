@@ -70,7 +70,7 @@ export interface Shrine {
   /** the offering box, and the bell above it */
   box: P3;
   bell: P3;
-  /** the little house at the back, whose doors glow once the parcel owed it has been left */
+  /** the little house at the back, whose doors glow when the bell rings */
   hearth: P3;
   /** three stones, one to each place on the way round: the middle of each one's sign */
   stones: P3[];
@@ -610,13 +610,6 @@ export function buildShrine(kit: ShrineKit): Shrine {
   const box = tp(C, BACK + 2.3);
   hull.add(wood, () => wood.reset().translate(box.x, Y, box.z).rotateY(YAW_T).box(0.5, 0.52, 0.95, [0.44, 0.34, 0.28], TIMBER, 1.5), false);
   for (const s of [-0.3, -0.1, 0.1, 0.3]) bits.reset().translate(box.x, Y + 0.52, box.z).rotateY(YAW_T).translate(0, 0, s).box(0.42, 0.02, 0.05, [0.12, 0.1, 0.1]);
-  // (a delivery slip stuck to the front of it, gone pale: what the box is owed. See Afield.offer.)
-  {
-    const slip = (b: Builder) => b.reset().translate(box.x, Y, box.z).rotateY(YAW_N).translate(-0.2, 0.17, 0.255);
-    slip(bits).box(0.22, 0.27, 0.012, PAPER);
-    slip(bits).translate(0, 0.2, 0.008).box(0.22, 0.05, 0.006, EMBER);
-    for (const y of [0.13, 0.08]) slip(bits).translate(-0.02, y, 0.008).box(0.14, 0.02, 0.006, [0.2, 0.2, 0.24]);
-  }
   for (const s of [-1, 1]) {
     const q = tp(C + s * 0.72, BACK + 2.3);
     wood.reset().translate(q.x, Y, q.z).box(0.09, 2.5, 0.09, [0.7, 0.24, 0.14], VERMILION);

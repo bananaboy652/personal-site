@@ -10,8 +10,7 @@
 //   the station forecourt and over the line by a level crossing (station.ts).
 //   Two streets cross it, both following the river as the first houses did:
 //     UPPER STREET, a hundred and twenty metres back from the water, crossing
-//       Main Street at the SQUARE (the post office and parcel depot the truck
-//       belongs to stands there, and people stop to talk);
+//       Main Street at the SQUARE (the post office stands there, and people stop to talk);
 //     RIVER STREET, under the levee, crossing at the foot of the bridge.
 //   Four LANES run between those two, and one of them goes on up the slope to
 //   the last houses. The streets were there first and the houses came after:
@@ -74,10 +73,6 @@ const LAMP: RGB = [1.5, 0.9, 0.42];
 
 export interface Address {
   name: string;
-  thanks: string;
-  /** where the truck has to stop: on the road outside */
-  stop: P3;
-  /** where the parcel is left */
   door: P3;
   /** where its windows are, for the light that comes on when it arrives */
   windows: P3[];
@@ -107,7 +102,7 @@ export interface Town {
   square: P3;
   /** people you can say hello to, with what they say */
   folk: { at: P3; says: string[]; r: number }[];
-  /** the door of the depot the truck belongs to */
+  /** the door of the sorting office */
   depot: P3;
   /** the streets that are not the road down */
   ways: Way[];
@@ -118,7 +113,7 @@ export interface Town {
 export interface Kit {
   /** walls with windows that glow */
   lit: Builder;
-  /** one for each address: their windows are dark until the parcel comes */
+  /** one for each address: windows to light when someone knocks */
   dark: Builder[];
   wood: Builder;
   stone: Builder;
@@ -329,11 +324,8 @@ export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
     wood.reset().translate(kx, ky - 0.3, kz).box(0.1, 1.3, 0.1, [0.6, 0.55, 0.5]);
     bits.reset().translate(kx, ky + 1.0, kz).rotateY(f.yaw).box(0.3, 0.26, 0.5, [0.75, 0.78, 0.88]);
     bits.reset().translate(kx, ky + 1.1, kz).rotateY(f.yaw).translate(0.18, 0, 0).box(0.04, 0.3, 0.16, EMBER);
-    const [sx, sz] = at(MAIN_T + f.side * 1.4, f.n);
     addresses.push({
       name: f.kind === 'no3' ? 'No. 3' : 'The bakery',
-      thanks: f.kind === 'no3' ? '"Oh! I had given it up."' : '"Flour! You have saved the morning."',
-      stop: { x: sx, y: ground(sx, sz), z: sz },
       door: { x: at0.x, y: at0.y + 0.04, z: at0.z },
       windows: [-1, 1].map((q) => ({ x: f.x + f.fx * (f.d / 2 + 0.3) - f.fz * q * f.w * 0.27, y: f.y + 2.2, z: f.z + f.fz * (f.d / 2 + 0.3) + f.fx * q * f.w * 0.27 })),
     });
@@ -342,7 +334,7 @@ export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
     f.face(k.on('panel'), along, up, 0.07).box(wide, size + 0.26, 0.06, board);
     write(f.face(k.on('text'), along, up + 0.13, 0.115), words, size, ink);
   };
-  // The post office, which is also the parcel depot the truck belongs to: the company's stripe, its
+  // The post office, which is also the sorting office: the company's stripe, its
   // sign, a roller door for the trucks, a bench for the drivers, and a pillar box by the kerb.
   const dp = front('post');
   dp.face(bits, 0, 3.5, 0.06).box(13, 0.5, 0.06, EMBER);
@@ -570,7 +562,7 @@ export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
     const size = garb.size ?? 1;
     folk.push({ at: { x, y: y + 1.45 * size, z }, says, r: 0.45 * size });
   };
-  stand(MAIN_T + 6.4, 2268, YAW_T + Math.PI + 0.4, { coat: [0.3, 0.42, 0.4], legs: [0.2, 0.22, 0.28], scarf: [0.2, 0.62, 0.6], wool: [0.5, 0.2, 0.2] }, ['"You are late."', '"They always wait up, though."']);
+  stand(MAIN_T + 6.4, 2268, YAW_T + Math.PI + 0.4, { coat: [0.3, 0.42, 0.4], legs: [0.2, 0.22, 0.28], scarf: [0.2, 0.62, 0.6], wool: [0.5, 0.2, 0.2] }, ['"I can hear the river under the ice."']);
   stand(MAIN_T + 7.3, 2270.3, YAW_T + Math.PI + 0.9, { coat: [0.75, 0.5, 0.2], legs: [0.25, 0.27, 0.36], scarf: [0.85, 0.3, 0.25], wool: [0.9, 0.86, 0.7], size: 0.62 }, ['"Are you the one from the top?"']);
   stand(MAIN_T - 6.2, 2296, YAW_T - 0.5, { coat: [0.34, 0.34, 0.5], legs: [0.2, 0.2, 0.24], scarf: [0.3, 0.4, 0.85], hair: [0.7, 0.7, 0.74], size: 0.96 }, ['"The tower blinks at us, you know."', '"Go dark up top, and it looks back."']);
 

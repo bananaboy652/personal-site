@@ -114,16 +114,6 @@ function chevron() {
   }, false);
 }
 
-/** Cardboard, taped. */
-function parcel() {
-  const p = pal('#6b5237', '#7f6243', '#947450', '#a8865e');
-  return makeTexture(16, 16, (x, y) => {
-    if (x === 7 || x === 8) return [0.86, 0.8, 0.66, 1];
-    if (x >= 10 && x <= 13 && y >= 9 && y <= 12) return [0.92, 0.92, 0.9, 1];           // the label
-    return ramp(p, 0.4 + noise2(x / 4, y / 4, 3) * 0.5 + hash2(x, y, 2) * 0.15, x, y) as Pixel;
-  });
-}
-
 /** Poured concrete in formwork panels, streaked where water has run. */
 function concrete() {
   const p = pal('#3d4250', '#4b5160', '#5a6070', '#6b7181', '#7c8292');
@@ -217,6 +207,6 @@ function panes() {
 }
 
 export function createLocalTextures() {
-  return { snow: snow(), snowNeedles: snowNeedles(), panel: panel(), vending: vending(), mirror: mirror(), chevron: chevron(), parcel: parcel(), concrete: concrete(), rail: rail(), house: house(), lacquer: lacquer(), cloth: cloth(), shoji: shoji(), shutter: shutter(), panes: panes(), font: fontAtlas() };
+  return { snow: snow(), snowNeedles: snowNeedles(), panel: panel(), vending: vending(), mirror: mirror(), chevron: chevron(), concrete: concrete(), rail: rail(), house: house(), lacquer: lacquer(), cloth: cloth(), shoji: shoji(), shutter: shutter(), panes: panes(), font: fontAtlas() };
 }
 export type LocalTextures = { [K in keyof ReturnType<typeof createLocalTextures>]: DataTexture };

@@ -1,16 +1,16 @@
-// Will at the Switchback: in the back of the truck, among the parcels.
+// Will at the Switchback: in the back of the truck, playing a handheld.
 // How to write this is explained in index.ts.
 const words = `
 # hello
 [wave] Hey! Cold enough for you? | Oh, hi! Don't mind me. | [happy] You found the lay-by.
 
 # trodden
-[surprised] Oof. | [surprised] Hey! | I'm not a parcel. | [surprised] Mind the console!
+[surprised] Oof. | [surprised] Hey! | There goes my last life. | [surprised] Mind the console!
 
 # start
 [wave] Hello! Welcome to the Switchback.
-I'm supposed to be delivering these.
-I'm *also* supposed to be on level four.
+I come here when the snow starts to stick.
+You can see the whole train from up here.
 -> menu
 
 # again
@@ -25,17 +25,16 @@ Still snowing? Good. | Back for more snow? | [happy] Hey again.
 > Stay warm. -> bye
 
 # truck
-It's warmer than it looks. Parcels are *excellent* insulation.
-And nobody asks you to do things when you're cargo.
+[think] Trying to beat this one level.
+Last time I looked up it was still light.
 
 # drive
 [nod] Keys are in it. I'll stay back here.
-Take the corners gently. I'm not strapped in.
-(He does not look worried.)
+[happy] If you get all four wheels off the ground, give me a bit of warning.
 
 # fox
 [happy] That's a fox.
-He knows somewhere good. Follow him if he goes.
+He used to sit a lot further away.
 
 # tunnel
 Up to the Relay. It's quiet up there. Good sky.
@@ -48,16 +47,16 @@ Up to the Relay. It's quiet up there. Good sky.
 // (soakin is what he says as he settles; soak is where talking to him there begins)
 
 # soakin
-[happy] Ohh. That's the stuff. | [happy] Now *this* is a delivery. | Don't tell the depot.
+[happy] Ohh. That's the stuff. | [happy] I can't feel my ears. | Is my hair frozen?
 
 # soak
-[happy] The parcels can wait. They're parcels. | [sleepy] I live here now. | [happy] Good, isn't it?
+[happy] I left my socks outside. | [sleepy] I live here now. | [happy] Good, isn't it?
 -> soakmenu
 
 # soakmenu
 > Whose bath is this? -> soakwhose
 > What are we looking at? -> soakview
-> Shouldn't we be delivering? -> soakwork
+> Ready to go? -> soakwork
 > Mm. -> soakbye
 
 # soakwhose

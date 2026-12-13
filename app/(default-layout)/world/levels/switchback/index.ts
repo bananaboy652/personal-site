@@ -1,8 +1,7 @@
 // THE SWITCHBACK
 // A mountain road at night, in snow, at the outside of a hairpin. A small
-// delivery truck is pulled up in the lay-by with its hazard lamps going, the
-// driver having a hot drink from the machine before the last drop of the
-// round. Below, the same road zigzags down under its lamps to a town on a
+// truck is pulled up in the lay-by with its hazard lamps going. Below, the
+// same road zigzags down under its lamps to a town on a
 // frozen river. Across the valley, through a gap in the ranges, stands the
 // tower, its beam standing on the horizon.
 //
@@ -18,8 +17,8 @@
 //
 // Step into the scene and it goes on past the frame: the truck can be driven,
 // a loop bridge leads down from the far end of the lay-by to the road below,
-// and the lights in the valley are a real town with three doors waiting on a
-// parcel (see afield.ts). The fox comes along, and knows somewhere worth
+// and the lights in the valley are a real town.
+// The fox comes along, and knows somewhere worth
 // seeing. Scrolling the page brings cloud up the valley and thickens the snow.
 import {
   BufferGeometry,
@@ -254,7 +253,6 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     ['Send a train', () => (this.train.t = -650)],
     ['Fox: off you go', () => this.shooFox()],
     ['Sound the horn', () => this.honk()],
-    ['Deliver the next parcel', () => this.afield?.deliver(this.afield.done.indexOf(false))],
   ];
 
   walk!: Walk;
@@ -308,7 +306,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   private loop: P3[] = [];
   private loopAt: number[] = [];
   private top = 0;
-  private afoot = { stride: 0, safe: { x: 0, y: 0, z: 0, t: 0 }, told: false, hazK: 0 };
+  private afoot = { stride: 0, safe: { x: 0, y: 0, z: 0, t: 0 }, hazK: 0 };
   /** the fox, on foot: tagging along, leading the way up to the shrine, or settled there */
   private tag = { mode: 'home' as 'home' | 'tag' | 'lead' | 'shrine', leg: 0, wait: 0, moving: false, x: 0, y: 0, z: 0 };
   private r = rng(88);
@@ -380,7 +378,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   private mirrorPos = new Vector3();
   private lightsPos = new Vector3();
   private hornPos = new Vector3();
-  private parcelPos = new Vector3();
+  private coolerPos = new Vector3();
   private tmp = new Vector3();
   private tmp2 = new Vector3();
 
@@ -414,7 +412,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.interactables.push(
       { id: 'lights', label: () => (this.lights.truck ? 'Switch the lights off' : 'Switch the lights on'), center: this.lightsPos, radius: 0.6, hidden: () => !this.parked || atWheel(), onClick: () => this.toggleTruck() },
       { id: 'horn', label: 'Sound the horn', center: this.hornPos, radius: 0.75, hidden: () => !this.parked || atWheel(), onClick: () => this.honk() },
-      { id: 'parcels', label: 'Deliver the drinks', center: this.parcelPos, radius: 0.5, hidden: () => !this.parked || this.stock > 0 || atWheel(), onClick: () => this.restock() },
+      { id: 'cooler', label: 'Refill from the cooler', center: this.coolerPos, radius: 0.5, hidden: () => !this.parked || this.stock > 0 || atWheel(), onClick: () => this.restock() },
       { id: 'machine', label: () => (this.stock > 0 ? 'Buy a hot drink' : 'Sold out'), center: this.machinePos, radius: 0.95, onClick: () => this.vend() },
       // (a can that has rolled out and come to rest: looked at and used, it is drunk)
       ...this.cans.map((can, i) => ({ id: `can-${i}`, label: 'Drink', center: can.position, radius: 0.22, reach: 3.2, walkOnly: true, marker: false, hidden: () => !can.visible || this.canState[i] !== 1 || this.canT[i] < 0.7, onClick: () => this.drink(i) })),
@@ -488,7 +486,6 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       ground: this.ground,
       floor,
       puffs: this.puffs,
-      truck: this.truck,
       drive: this.drive,
       gate: this.gate,
       mouth: this.mouth,
@@ -516,7 +513,6 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   explore(on: boolean) {
     this.ground.ensure();
     this.afield.explore(on);
-    this.afoot.told = false;
     if (on) {
       const pl = this.engine.player;
       this.afoot.safe = { x: pl.x, y: pl.y, z: pl.z, t: 0 };
@@ -537,7 +533,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.driftK = smooth(0.03, 0.9, t);
   }
 
-  subtitle = () => 'Last delivery';
+  subtitle = () => 'The snow line';
 
   /* ---- the opening ---- */
 
@@ -714,7 +710,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     }
   }
 
-  /** The truck's parcels are the machine's drinks. */
+  /** A spare case in the back of the truck. */
   restock() {
     this.stock = 3;
     this.lights.machine = true;
@@ -724,7 +720,6 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     const a = this.engine.audio;
     a.noise({ dur: 0.1, gain: 0.12, type: 'lowpass', f: 500, pan: 0.3 });
     [0, 7, 12, 14].forEach((s, i) => a.chime(s, { at: 0.25 + i * 0.1, gain: 0.09 }));
-    this.engine.hud.toast('Delivered', 2);
   }
 
   /** A can is drunk the way one is in Half-Life: looked at, used, gone. No menu and nothing to watch:
@@ -891,7 +886,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     // (its lights are found at its tail: the front of the bed is somebody's seat)
     this.lightsPos.copy(this.truckPos).addScaledVector(this.truckFwd, -1.3).setY(this.truckPos.y + 0.55);
     this.hornPos.copy(this.truckPos).addScaledVector(this.truckFwd, 1.0).setY(this.truckPos.y + 1.3);
-    this.parcelPos.copy(this.truckPos).addScaledVector(this.truckFwd, -1.25).setY(this.truckPos.y + 1.0);
+    this.coolerPos.copy(this.truckPos).addScaledVector(this.truckFwd, -1.25).setY(this.truckPos.y + 1.0);
   }
 
   /* ---- construction ---- */
@@ -1284,7 +1279,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   }
 
   private buildTruck() {
-    this.truck = buildTruck(this.engine.shared, { panel: this.local.panel, parcel: this.local.parcel, white: this.tex.white });
+    this.truck = buildTruck(this.engine.shared, { panel: this.local.panel, white: this.tex.white });
     for (const t of this.truck.textures) this.own(t);
     // The model's nose points down its own +z; things that are driven point down -z.
     // So it rides, turned about, in a carrier, and it is the carrier that is moved.
@@ -1774,16 +1769,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.afield.tick(dt, pl, v);
     if (v && !driving) return;                              // (in the plane: none of what follows is theirs)
     if (driving) {
-      if (!this.afoot.told) {
-        // first time at the wheel: what the job is, and where the way down starts
-        this.afoot.told = true;
-        this.lights.truck = true;
-        e.hud.toast('Three parcels for the town below', 7);
-        // (it is parked nose-in to the rail: the way out is backwards)
-        e.hud.toast(e.touch ? 'Back out first, then past the shelter and down' : 'Back out (S), then past the shelter and down', 7);
-        e.hud.toast(e.touch ? 'Brake twice: the horn' : 'Space twice: the horn', 7);
-        this.afield.showManifest(10);
-      }
+      this.lights.truck = true;
       return;
     }
     // (The truck is in the way like anything else, and so is the plane's body: each has a deck, which
