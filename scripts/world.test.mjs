@@ -862,3 +862,39 @@ test('The cattle fence stops before the next road and the signs leave the passin
     assert.equal(groundKind(x, z, y), 'gravel');
   }
 });
+
+test('The buggy shows the spring travel at each hub, the speed of its driven wheels and the stop lamps', async () => {
+  const { Group, Texture, ShaderMaterial } = await import('three');
+  const { Vehicle } = await world('engine/vehicle');
+  const { createShared } = await world('engine/shaders');
+  const { makeBuilders } = await world('levels/relay/station');
+  const { Runabout } = await world('levels/relay/runabout');
+  const engine = { shared: createShared(), camera: new Group(), audio: { inCar: true, enabled: true, station: 1 }, explore: {}, controls: {} };
+  const body = new Group(), frame = makeBuilders();
+  const gear = new Runabout(engine, body, frame, new ShaderMaterial(), new Texture());
+  const v = new Vehicle(engine, { object: body, kind: 'car', make: 'buggy', half: [0.72, 1.2], wheels: gear.wheels });
+  v.occupied = true;
+  v.speed = 7;
+  v.spin = 30 / 3.6 - 7;
+  v.steerAngle = -0.4;
+  for (let i = 0; i < 4; i++) v.wheels[i].travel = -0.16 + 0.1 * i;
+  v.sync();
+  gear.update(v, 0.1);
+  assert.ok(Math.abs(gear.needle.rotation.z) < 1e-5, '30 km/h is straight up');
+  assert.deepEqual(gear.channels.map(m => m.visible), [true, false]);
+  for (const [i, hub] of gear.wheels.entries()) {
+    assert.ok(Math.abs(hub.position.y - 0.3 - v.wheels[i].travel) < 1e-5);
+    assert.ok(Math.abs(hub.rotation.y - (i < 2 ? 0.4 : 0)) < 1e-5);
+    const arm = gear.arms[i];
+    const rise = Math.sin(arm.rotation.z) * arm.scale.x * (i % 2 ? 0.361 : -0.361);
+    assert.ok(Math.abs(v.wheels[i].travel - rise) < 1e-5);
+  }
+  const dim = gear.rear.material.uniforms.uTint.value.x;
+  v.pedal = 0.4;
+  gear.update(v, 0.1);
+  assert.ok(gear.rear.material.uniforms.uTint.value.x > 2 * dim);
+  v.occupied = false;
+  gear.update(v, 0.1);
+  assert.ok(!gear.lamps.visible && !gear.rear.visible && !gear.channels.some(m => m.visible));
+  gear.dispose();
+});
