@@ -88,6 +88,13 @@ export interface Interactable {
   onClick: () => void;
 }
 
+export type Passage = 'sleeper' | 'lift';
+export interface Landing {
+  pos: [number, number, number];
+  yaw: number;
+  pitch?: number;
+}
+
 /** What a level gives so that it can be walked around in. */
 export interface Walk {
   /** the ground and the walls (see solid.ts): hand it the level's meshes */
@@ -99,7 +106,9 @@ export interface Walk {
   surface?: SurfaceAt;
   /** where you step in (your feet) and which way you face. Default: right
    *  under the framed camera, facing what it faces. */
-  spawn?: { pos: [number, number, number]; yaw: number };
+  spawn?: Landing;
+  /** Where the far ends of the railway and the cable are. */
+  arrivals?: Partial<Record<Passage, Landing>>;
   /** things that can be driven */
   vehicles?: Vehicle[];
   /** Whatever else moves and can be stood on (deck.ts), that is the level's own to move and nobody's
@@ -313,7 +322,7 @@ export class Engine {
   /** the name of the view the current page wants ("home", "games", ...) */
   shotName = 'home';
   /** a gate was used: go to another world */
-  onTravel: ((world: string) => void) | null = null;
+  onTravel: ((world: string, via?: Passage) => void) | null = null;
   onCursor: ((pointing: boolean) => void) | null = null;
   /** looking through a telescope began or ended */
   onScope: ((on: boolean) => void) | null = null;
@@ -1116,7 +1125,7 @@ export class Engine {
   }
 
   /** Step into the world. Returns false if this world cannot be walked in. */
-  enterExplore(): boolean {
+  enterExplore(via?: Passage): boolean {
     const level = this.level;
     const w = level?.walk;
     const ex = this.explore;
@@ -1127,7 +1136,10 @@ export class Engine {
     const pl = this.player;
     pl.eye = w.eye ?? 1.62;
     pl.flying = false;
-    if (w.spawn) pl.place(w.spawn.pos[0], w.spawn.pos[1], w.spawn.pos[2], w.spawn.yaw);
+    const stop = via && w.arrivals?.[via];
+    const start = stop || w.spawn;
+    if (stop) this.asleep = false;
+    if (start) pl.place(...start.pos, start.yaw);
     else {
       // (Where the page's own view of this world is from, not wherever the camera happens to be: somebody
       // who has just come through a gate still has the camera where it was in the world they left, and
@@ -1136,13 +1148,21 @@ export class Engine {
       const g = w.solid.floor(c.x, c.z, c.y + 0.5);
       pl.place(c.x, g > -1e8 ? g : c.y - pl.eye, c.z, this.pose.yaw);
     }
-    pl.pitch = clamp(this.pose.pitch, -25, 25);
+    pl.pitch = start?.pitch ?? clamp(this.pose.pitch, -25, 25);
     Object.assign(ex, { on: true, vehicle: null, orbit: 0, seat: false, hint: 10, idle: 0 });
     Object.assign(this.controls, { f: 0, r: 0, run: false, jump: false, up: 0 });
     this.hovered = null;
+    if (stop) {
+      ex.t = 1;
+      ex.hint = 0;
+    }
     level.explore?.(true);
     this.asleep = false;
     this.audio.setInside(true);
+    if (stop) {
+      this.setFade(1);
+      void this.fadeTo(0, via === 'sleeper' ? 2.15 : 1.15);
+    }
     this.onExplore?.(true);
     return true;
   }
@@ -1237,6 +1257,7 @@ export class Engine {
   rest(at: [number, number, number], yaw: number, use?: () => void, already = false) {
     const ex = this.explore;
     if (!ex.on || ex.vehicle || this.lying.on || this.carry) return;
+    this.dropLine();
     Object.assign(this.lying, { on: true, x: at[0], y: at[1], z: at[2], yaw, sit: false, use: use ?? null });
     Object.assign(this.controls, { f: 0, r: 0, run: false, jump: false, up: 0 });
     Object.assign(this.player, { vx: 0, vy: 0, vz: 0 });
@@ -1254,6 +1275,7 @@ export class Engine {
   sit(at: [number, number, number], yaw: number, pitch = -6) {
     const ex = this.explore;
     if (!ex.on || ex.vehicle || this.lying.on || this.carry) return;
+    this.dropLine();
     Object.assign(this.lying, { on: true, x: at[0], y: at[1], z: at[2], yaw, sit: true, pitch, use: null });
     Object.assign(this.controls, { f: 0, r: 0, run: false, jump: false, up: 0 });
     Object.assign(this.player, { vx: 0, vy: 0, vz: 0 });
@@ -1272,6 +1294,7 @@ export class Engine {
   hold(carry: (dt: number, pl: Player) => boolean): boolean {
     const ex = this.explore;
     if (!ex.on || ex.vehicle || this.lying.on || this.carry) return false;
+    this.dropLine();
     this.carry = carry;
     Object.assign(this.controls, { f: 0, r: 0, run: false, jump: false, up: 0 });
     Object.assign(this.player, { vx: 0, vy: 0, vz: 0 });

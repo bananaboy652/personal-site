@@ -268,15 +268,15 @@ export function buildBelow(
     b.paint.reset().translate(px, o.y + 0.62, pz).box(0.1, 0.12, 0.1, [1.6, 0.25, 0.2]);
   }
 
-  /* ---- the bottom: another road, going both ways into nothing ---- */
+  /* ---- the bottom: the junction at the old halt ---- */
   const end = ROAD[ROAD.length - 1];
   const ey = Math.atan2(end.dx, end.dz);
   const far = b.gravel.reset().translate(end.x + end.dx * 3, end.y + 0.03, end.z + end.dz * 3).rotateY(ey);
-  far.quad([-70, 0, 3.2], [70, 0, 3.2], [70, 0, -3.2], [-70, 0, -3.2], [0, 0, 50, 2.5], [0.34, 0.35, 0.38]);
-  far.quad([-70, 0, -3.2], [70, 0, -3.2], [70, -1.4, -5.6], [-70, -1.4, -5.6], [0, 0, 50, 1], [0.3, 0.33, 0.26]);
-  far.quad([-70, -1.4, 5.6], [70, -1.4, 5.6], [70, 0, 3.2], [-70, 0, 3.2], [0, 0, 50, 1], [0.3, 0.33, 0.26]);
+  far.quad([-24, 0, 3.2], [70, 0, 3.2], [70, 0, -3.2], [-24, 0, -3.2], [0, 0, 50, 2.5], [0.34, 0.35, 0.38]);
+  far.quad([-24, 0, -3.2], [70, 0, -3.2], [70, -1.4, -5.6], [-24, -1.4, -5.6], [0, 0, 50, 1], [0.3, 0.33, 0.26]);
+  far.quad([-24, -1.4, 5.6], [70, -1.4, 5.6], [70, 0, 3.2], [-24, 0, 3.2], [0, 0, 50, 1], [0.3, 0.33, 0.26]);
   // a broken white line along it, and one across the mouth of the hill road
-  for (let lx = -68; lx < 70; lx += 6) far.quad([lx, 0.02, 0.08], [lx + 2.6, 0.02, 0.08], [lx + 2.6, 0.02, -0.08], [lx, 0.02, -0.08], [0, 0, 0.2, 0.05], [2.2, 2.2, 2.1]);
+  for (let lx = -20; lx < 70; lx += 6) far.quad([lx, 0.02, 0.08], [lx + 2.6, 0.02, 0.08], [lx + 2.6, 0.02, -0.08], [lx, 0.02, -0.08], [0, 0, 0.2, 0.05], [2.2, 2.2, 2.1]);
   for (let lx = -2; lx < 2; lx += 0.9) far.quad([lx, 0.02, 3.1], [lx + 0.5, 0.02, 3.1], [lx + 0.5, 0.02, 2.9], [lx, 0.02, 2.9], [0, 0, 0.1, 0.05], [2.2, 2.2, 2.1]);
   const jx = end.x + end.dx * 9 - end.dz * 4;
   const jz = end.z + end.dz * 9 + end.dx * 4;

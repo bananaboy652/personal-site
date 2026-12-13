@@ -82,6 +82,8 @@
 // lit; something metal settling a long way off; each place's own small noise;
 // and every few minutes the station's horn from above, long and far, coming
 // back off the hills. Nothing in it is sudden.
+import { HALT } from './land';
+import { buildHalt } from './halt';
 import { BufferGeometry, Float32BufferAttribute, Mesh, type ShaderMaterial, type Vector2, Vector3 } from 'three';
 import { Builder, type V3 } from '../../engine/builder';
 import type { Hud } from '../../engine/hud';
@@ -472,7 +474,11 @@ export class Low implements Api {
   private clear = (x: number, z: number) => {
     let free = true;
     this.sites.forEach((s) => {
-      if (s.kind !== 'row' && Math.hypot(x - s.x, z - s.z) < s.r + 4) free = false;
+      if (s.kind === 'halt') {
+        const u = (x - s.x) * Math.cos(s.yaw) - (z - s.z) * Math.sin(s.yaw);
+        const v = (x - s.x) * Math.sin(s.yaw) + (z - s.z) * Math.cos(s.yaw);
+        if (u > -68 && u < 52 && v > -3 && v < 12) free = false;
+      } else if (s.kind !== 'row' && Math.hypot(x - s.x, z - s.z) < s.r + 4) free = false;
     });
     return free && !this.island(x, z, 0) && this.kit.ground(x, z) < CLOUD - 12;
   };
@@ -526,6 +532,10 @@ export class Low implements Api {
     // (nothing new is made for somebody above the cloud, unless they are on their way down through it at a
     // great speed; and one a frame is plenty)
     if (this.under < 0.3 && !this.flung) return;
+    if (!this.sites.has('halt') && Math.hypot(cam.x - HALT.x, cam.z - HALT.z) < MAKE + 90) {
+      this.sites.set('halt', buildHalt(this.kit));
+      return;
+    }
     for (const sp of this.heart) {
       if (this.sites.has(sp.key) || Math.hypot(cam.x - sp.x, cam.z - sp.z) > MAKE + (sp.kind === 'row' ? 80 : 0)) continue;
       this.sites.set(sp.key, buildPlace(this.kit, sp, this));
@@ -820,8 +830,6 @@ export class Low implements Api {
   }
 
   hud(hud: Hud) {
-    const f = this.fetch;
-    if (f && f.landed && f.t < DOWN1 + 3) hud.shout('LIGHT ANSWERS LIGHT');
     if (this.white > 0.003) hud.rect(0, 0, hud.w, hud.h, [0.86, 0.94, 1, this.white]);
   }
 

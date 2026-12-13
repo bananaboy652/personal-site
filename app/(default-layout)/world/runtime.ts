@@ -4,7 +4,7 @@
 // stepping into the world to walk about (pointer lock, full screen, thumbs).
 // It knows nothing about React; World.tsx is a thin shell round it (and so is
 // the little test page the levels are built with).
-import { DEFAULTS, Engine, type IntroKind, type Level, type Settings, stageShare } from './engine/engine';
+import { DEFAULTS, Engine, type IntroKind, type Level, type Passage, type Settings, stageShare } from './engine/engine';
 import { clamp } from './engine/math';
 import { store } from './engine/store';
 import { Notes } from './notes';
@@ -67,6 +67,7 @@ export class Runtime {
   live = false;
   /** between worlds */
   travelling = false;
+  private passage?: { id: string; via: Passage };
   /** the page is out of the way: looking through a telescope */
   scope = false;
   /** somebody is walking about in the world */
@@ -122,7 +123,7 @@ export class Runtime {
       this.exploring = on;
       this.onChange?.();
     };
-    e.onTravel = (id) => this.go(id);
+    e.onTravel = (id, via) => this.go(id, via);
     e.audio.onChange = () => this.onChange?.();
     // sound is on unless it was switched off on an earlier visit (it starts at the first click, tap or key)
     e.audio.wanted = store.sound;
@@ -192,9 +193,10 @@ export class Runtime {
 
   /** The gate was used. Worlds belong to pages, so going to a world means
    *  going to its page; the page change then brings the world up. */
-  go(id: string) {
+  go(id: string, via?: Passage) {
     const def = WORLDS.find((w) => w.id === id);
     if (!def) return;
+    this.passage = via ? { id, via } : undefined;
     if (this.onNavigate && def.path !== window.location.pathname) this.onNavigate(def.path);
     else void this.travel(def.id);
   }
@@ -209,6 +211,8 @@ export class Runtime {
       return;
     }
     if (def.id === this.world) return;
+    const via = this.passage?.id === id ? this.passage.via : undefined;
+    this.passage = undefined;
     this.travelling = true;
     this.onChange?.();
     const walking = e.exploring;
@@ -225,7 +229,7 @@ export class Runtime {
       const kind: IntroKind = !e.settings.motion ? 'none' : walking ? 'quick' : 'full';
       await this.load(def.id, kind);
       e.audio.ui('arrive');
-      if (walking) e.enterExplore();
+      if (walking) e.enterExplore(via);
     } finally {
       this.travelling = false;
       this.onChange?.();

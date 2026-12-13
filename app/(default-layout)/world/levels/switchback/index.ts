@@ -59,7 +59,7 @@ import { Emitters, lampBuzz, machineHum, sockFlap, wireSong } from './sound';
 import { FLOOR, HEAD_SHORTER, type RoadPoint, TRACK_N, at, backwoods, buildTerrain, descent, heightAt, plantPines, springGlade, polar, railLine, riverN } from './terrain';
 import { type LocalTextures, createLocalTextures } from './textures';
 import { addCut, buildTunnel, inSummit, summitAbout, summitCut, summitTurn } from './tunnel';
-import { MAIN_T, RUN_IN, RUN_OUT, type Spark, inCorridor, runTrain } from './town';
+import { MAIN_T, PLATFORM_Y, RUN_IN, RUN_OUT, STOP_T, type Spark, inCorridor, runTrain } from './town';
 
 /** The sky and the light, plus what this world adds to them. */
 interface Hour extends Atmos {
@@ -449,8 +449,10 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.placeTruck();
     this.drive = new Drive(e, this.root, this.carrier, this.truck, this.local.snow, this.ground, () => this.honk(), this.puffs);
     this.drive.vehicle.interactable.hidden = () => !this.parked || !this.present;
+    const [railX, railZ] = at(STOP_T - 56, TRACK_N - 3.6);
     this.walk = {
       solid: this.ground,
+      arrivals: { sleeper: { pos: [railX, PLATFORM_Y + 0.03, railZ], yaw: 92, pitch: -4 } },
       eye: 1.86,
       vehicles: [this.drive.vehicle],
       // (the plough is somewhere to stand, and takes whoever stands on it along: it is moved before they are)

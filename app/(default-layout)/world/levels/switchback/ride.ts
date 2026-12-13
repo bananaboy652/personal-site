@@ -703,9 +703,9 @@ export class Rail {
           e.audio.chime(0, { gain: 0.05, decay: 5, octave: -1 });
         }
         if (nap.out && nap.t > 103.2) {
-          // asleep: and awake where the gate would have brought them
+          // The noise lets up, and the next platform is already there.
           this.nap = null;
-          if (e.onTravel) e.onTravel('relay');
+          if (e.onTravel) e.onTravel('relay', 'sleeper');
           else void e.fadeTo(0, 1.5);
         }
       }

@@ -216,6 +216,16 @@ export function nearPath(x: number, z: number) {
   return best;
 }
 
+// Along the junction at the foot of the hill. The tracks are on the
+// downhill side of the road. Their own +z looks back towards the road.
+const END = ROAD[ROAD.length - 1];
+export const HALT = {
+  x: END.x + END.dx * 20 + END.dz * 26,
+  z: END.z + END.dz * 20 - END.dx * 26,
+  y: END.y - 0.84,
+  yaw: Math.atan2(-END.dx, -END.dz),
+};
+
 /** The ground once the road is in: the hill, cut and filled to it, and dug
  *  out a little under the road and the yard so that what is laid there lies
  *  proud of it. */
@@ -223,6 +233,19 @@ export function heightAt(x: number, z: number) {
   let h = natural(x, z);
   const r = nearRoad(x, z);
   if (r.d < 16) h = lerp(r.p.y - 0.45, h, smooth(5.2, 16, r.d));
+  // Cut through the uphill end of the junction and use the spoil to
+  // make a causeway. The other end goes on as a short viaduct.
+  const dx = x - HALT.x, dz = z - HALT.z;
+  const along = -dx * END.dz + dz * END.dx;
+  const across = -dx * END.dx - dz * END.dz;
+  if (along > -85 && along < 90 && across > -38 && across < 45) {
+    const away = Math.max(-47 - along, along - 51, -6 - across, across - 21);
+    const bed = HALT.y - 0.56 + smooth(5, 14, across) * 0.97;
+    const blend = smooth(-2, 22, away);
+    // The hill road keeps its grade up to the mouth of the junction.
+    const join = smooth(17, 23, across) * (1 - smooth(2, 10, Math.abs(along - 26)));
+    h = lerp(bed, h, Math.max(blend, join));
+  }
   // under the yard's gravel
   const [x0, z0, x1, z1] = FENCE;
   const inYard = Math.min(x - x0, x1 - x, z - z0, z1 - z);

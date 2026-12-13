@@ -64,6 +64,7 @@ import { Timeline, easeOut } from '../../engine/timeline';
 import { type Below, buildBelow } from './below';
 import { Cat } from './cat';
 import { Low } from './low';
+import { railLanding } from './halt';
 import { Night } from './night';
 import {
   CLOUD, CRAG, FENCE, GATEWAY, HUT, ISLANDS, type Island, LAYBY, Land, MAST, MAST_H, PATH, ROAD, ROAD_HALF, TOWER, TOWER_BASE, YARD,
@@ -233,11 +234,11 @@ const UNDER: Hour = {
   fogDensity: 0.03,
   fogMax: 0.985,
   mist: 0,
-  ambient: k('#18212f'),
-  hemi: k('#222e44', 0.85),
+  ambient: k('#1f2b37'),
+  hemi: k('#30435b'),
   sunCol: k('#000000'),
-  fillCol: k('#0a0f1a'),
-  rim: k('#000000'),
+  fillCol: k('#121923'),
+  rim: k('#151e29'),
   stars: 0,
   town: 0,
   streaks: 0,
@@ -670,6 +671,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       solid: this.solid,
       eye: 1.7,
       spawn: { pos: [0, 0.05, 0], yaw: 0 },
+      arrivals: { sleeper: railLanding },
       vehicles: [this.buggy, this.plane],
       surface: (x, z, y) => this.low.kind(x, z, y) ?? groundKind(x, z, y),
       tick: (dt, pl, v) => this.walkTick(dt, pl, v),
