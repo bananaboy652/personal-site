@@ -36,6 +36,8 @@ import type { Engine, Interactable, IntroKind, Level, Shot, Walk } from '../../e
 import { FlameBatch, GlowBatch, Particles } from '../../engine/fx';
 import { hearing } from '../../engine/hearing';
 import { Watch } from './signal';
+import { tender } from './tender';
+import { Wash } from './wash';
 import { G } from '../../engine/font';
 import type { Hud } from '../../engine/hud';
 import { EMBER as HUD_EMBER, MUTED } from '../../engine/hud';
@@ -188,6 +190,7 @@ export default class Overlook implements Level {
   private smoke: Particles;
   private motes: Particles;
   private streaks: Particles;
+  private spindrift: Particles;
   private radio!: Radio;
   private gate!: Gate;
   private r = rng(77);
@@ -274,6 +277,8 @@ export default class Overlook implements Level {
   walk!: Walk;
   private solid = new Solid();
   private boatV!: Vehicle;
+  private washes: Wash[];
+  private tender: ReturnType<typeof tender>;
   private boatBoards!: Mesh;
   /** the boat's lantern: its glow, where it hangs in the boat's own space, and its place in the order the lamps come on */
   private boatLamp = 0;
@@ -329,6 +334,8 @@ export default class Overlook implements Level {
     this.smoke = new Particles(shared, 40, 'alpha', 44, 1);
     this.motes = new Particles(shared, 40, 'add', 3, 0.5);
     this.streaks = new Particles(shared, 260, 'add', 2, 0);
+    this.spindrift = new Particles(shared, 168, 'alpha', 19);
+    this.root.add(this.spindrift.points);
     this.firePos.set(FIRE[0], heightAt(FIRE[0], FIRE[1]), FIRE[1]);
 
     this.sky = new Sky(shared, this.tex, {
@@ -431,6 +438,18 @@ export default class Overlook implements Level {
     // what the far places look like from close to: built when somebody comes near, and not before
     const shed = this.extra.dock.shed;
     this.boatV.cradle = shed.deck;
+    this.tender = tender(engine, this.tex, this.extra.quay, (x, z) => this.seaAt(x, z));
+    const { launch } = this.tender;
+    this.root.add(launch.o.object);
+    this.interactables.push(launch.interactable);
+    this.reflection.follow(launch.o.object);
+    launch.cradle = shed.deck;
+    this.washes = [
+      new Wash(engine.shared, this.tex.waterNoise, launch, 0.957, 2.2),
+      new Wash(engine.shared, this.tex.waterNoise, this.boatV, 1.08, 2.84),
+      new Wash(engine.shared, this.tex.waterNoise, this.extra.dock.plane, 1.193, 2.6),
+    ];
+    for (const wash of this.washes) this.root.add(wash.mesh);
     this.reflection.follow(shed.root);
     this.reflection.reflect(this.extra.dock.piles);
     this.reflection.follow(this.extra.dock.plane.o.object);
@@ -438,6 +457,7 @@ export default class Overlook implements Level {
     this.walk = {
       solid: this.solid,
       water: SEA,
+      swell: (x, z) => this.seaAt(x, z),
       services: innerBays(this.extra.keep.levels).map(b => new ServiceLift(engine, this.root, this.tex.white, b)),
       arrivals: { lift: stationStart(BAY_LINE, false) },
       decks: [shed.deck],
@@ -446,7 +466,7 @@ export default class Overlook implements Level {
         shed.update(dt);
       },
       surface: (x, z, y) => this.surfaceAt(x, z, y),
-      vehicles: [this.boatV, this.pickup.vehicle, this.extra.dock.plane],
+      vehicles: [this.boatV, launch, this.pickup.vehicle, this.extra.dock.plane],
       tick: (dt, player, vehicle) => {
         this.extra.tick(dt, player, vehicle);
         this.pickup.tick(dt, vehicle === this.pickup.vehicle);
@@ -478,6 +498,7 @@ export default class Overlook implements Level {
     this.extra.explore(on);
     if (!on) {
       this.extra.dock.shed.reset();
+      for (const wash of this.washes) wash.reset();
       this.pickup.reset();
       this.afield.reset();
     }
@@ -2012,6 +2033,12 @@ export default class Overlook implements Level {
     const round = (((hv.turn + ahead) % 360) + 360) % 360;
     this.underPoints.visible = round > 0.8 && round < 359.2;
     // (tied up, the boat lies to the swell where she is; taken out, the engine sails her)
+    this.tender.update(dt);
+    if (this.engine.exploring) {
+      for (const wash of this.washes) wash.update(dt, this.engine.camera.position, (x, z) => this.seaAt(x, z), this.spindrift);
+      this.spindrift.update(dt, time);
+    }
+    this.spindrift.points.visible = this.engine.exploring && this.spindrift.alive > 0;
     if (!this.boatV.occupied && !this.boatV.moved) this.boatV.moor(dt, SEA);
     const hung = this.tmp.copy(this.boatLampAt).applyMatrix4(this.boat.matrixWorld);
     this.glows.setPos(this.boatLamp, hung.x, hung.y, hung.z);
@@ -2184,6 +2211,7 @@ export default class Overlook implements Level {
     this.extra.dispose();
     this.boughTex.dispose();
     this.tide.dispose();
+    this.tender.face.dispose();
     this.reflection.dispose();
     this.fern.dispose();
     this.slate.dispose();

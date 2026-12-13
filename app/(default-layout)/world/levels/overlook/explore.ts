@@ -28,6 +28,7 @@ import { Warp } from '../../engine/warp';
 import { WORLDS, nextWorld } from '../../engine/worlds';
 import { Dock, LANTERN_MID, lanternHead } from './dock';
 import { Edge } from './edge';
+import { breaking } from './wash';
 import { Keep } from './keep';
 import { MOODS, MOOD_ORDER, type Mood } from './moods';
 import { ROAD, SEA, TOP_WAY, brinkZ, heightAt } from './terrain';
@@ -406,7 +407,7 @@ export class Explore {
     this.buildSwing(wood, ground);
     this.buildShore(wood, walk, rails, stone, metal, runes, ground, trodden, over, tuft, loose);
     this.buildHeadland(wood, stone, metal, ground);
-    this.buildTowerFoot(wood, walk, metal, cloth, runes, glass);
+    this.buildTowerFoot(wood, walk, metal, runes, glass);
     this.buildFlies();
     this.dock = new Dock({
       spray: c.spray,
@@ -1303,7 +1304,7 @@ export class Explore {
 
   /** At the tower's foot: a jetty with somebody else's boat tied to it, and the
    *  door (which is keep.ts's business). */
-  private buildTowerFoot(wood: Builder, walk: Builder, metal: Builder, cloth: Builder, runes: Builder, glass: Builder) {
+  private buildTowerFoot(wood: Builder, walk: Builder, metal: Builder, runes: Builder, glass: Builder) {
     const c = this.c;
     const [tx, tz] = [c.tower.x, c.tower.z];
     // the face of the shaft that looks most nearly toward the camp
@@ -1341,21 +1342,13 @@ export class Explore {
     // (and the tower itself, its door, its fins and its collars, are plate)
     this.plates.push([tx, tz, 0, 40, 40, SEA + 12, SEA + 900]);
     for (const along of [-7, -2, 3, 7.5]) for (const side of [-1.05, 1.05]) wood.reset().translate(jx, SEA - 2.5, jz).rotateY(yaw).translate(side, 0, along).box(0.3, 3.7, 0.3, DARK, WOOD_A, 0.5);
-    // a post with a lamp at its end, and a skiff that is not yours
+    // a light at the head of the jetty
     const ex = jx + nx * 7.6;
     const ez = jz + nz * 7.6;
     wood.reset().translate(ex - nz * 0.9, SEA + 1.1, ez + nx * 0.9).box(0.16, 2.6, 0.16, DARK, WOOD_A, 0.5);
     // (the lamp itself, on the head of the post: there was a glow here and nothing for it to be the glow of)
     lanternHead((b) => b.reset().translate(ex - nz * 0.9, SEA + 3.7, ez + nx * 0.9).rotateY(yaw), metal, glass, 1.4);
     this.lamp(new Vector3(ex - nz * 0.9, SEA + 3.7 + LANTERN_MID * 1.4, ez + nx * 0.9), [1.2, 0.72, 0.34], 1.2, 420, 12);
-    const kx = jx + nx * 3 + nz * 2.6;
-    const kz = jz + nz * 3 - nx * 2.6;
-    wood.reset().translate(kx, SEA - 0.2, kz).rotateY(yaw + 0.15).scale(1, 1, 2.5).prism(0.6, 0.95, 0.65, 6, { color: [0.5, 0.42, 0.4], colorTop: [0.8, 0.7, 0.62], uRepeat: 3, capTop: true, capBottom: true });
-    cloth.reset().translate(kx, SEA + 0.45, kz).rotateY(yaw + 0.15).box(1.36, 0.04, 3.7, [0.46, 0.5, 0.5], [0.6, 0.64, 0.62], 1.2);
-    wood.reset().translate(kx, SEA + 0.49, kz).rotateY(yaw + 0.22).translate(0.3, 0, 0).box(0.07, 0.05, 3.1, [0.72, 0.62, 0.5]);
-    this.thing('skiff', "Somebody's boat", new Vector3(kx, SEA + 0.6, kz), 1.5, () =>
-      this.read('skiff', [['NOT YOUR BOAT.', 'THE ROPE IS STILL WET.']], new Vector3(kx, SEA, kz)),
-    );
   }
 
   /** What somebody at (x, z) with their feet at y is standing on, if it is something built: boards or
@@ -1776,10 +1769,7 @@ export class Explore {
         const hr = rad(vehicle.heading);
         this.spray(vehicle.x - Math.sin(hr) * 2.6, vehicle.z + Math.cos(hr) * 2.6, 0.6 + sp * 0.12);
       }
-      if (sp > 1 && (this.lap -= dt) < 0) {
-        this.lap = 0.55 + r() * 0.5;
-        a.noise({ dur: 0.3, gain: 0.05 + sp * 0.007, f: [500 + r() * 300, 1500], q: 0.8, attack: 0.08, pan: r() - 0.5 });
-      }
+      if (sp > 1 && (this.lap -= dt) < 0) this.lap = breaking(a, sp, vehicle.roll, r);
       // out on deep water, the thing in the bay comes to see who it is
       if (c.solid.floor(p.x, p.z, SEA) < SEA - 5 && !c.surfaced() && (this.deep -= dt) < 0) {
         this.deep = 55 + r() * 45;

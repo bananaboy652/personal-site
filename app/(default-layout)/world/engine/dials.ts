@@ -1,4 +1,4 @@
-// Instrument faces shared by the road vehicles.
+// Instrument faces shared by the road vehicles and the keeper’s launch.
 import type { Builder } from './builder';
 import { type RGB, hash2 } from './math';
 import { makeTexture } from './textures';
@@ -39,7 +39,7 @@ export function lettering(counts: number[], step: number) {
     const k = (theta / SPAN + 1) / 2;
     const u = k * counts[i];
     const ink = i && k >= 0.8 ? RED : [0.87, 0.783, 0.58] as RGB;
-    if (paint[y * 256 + x]) return ink;
+    if (paint[y * width + x]) return ink;
     if (k >= -0.007 && k <= 1.007 && (r > 56.4 || (r > 46 && Math.abs(u - Math.round(u)) < 0.049)
       || (r > 51 && Math.abs(u * 4 - Math.round(u * 4)) < 0.094))) return ink;
     if (r < 7) return [0.166, 0.16, 0.15];

@@ -105,6 +105,8 @@ export interface Walk {
   solid: Solid;
   /** the height of open water, if there is any: below it you swim */
   water?: number;
+  /** A swimmer rides the surface drawn under their head. */
+  swell?(x: number, z: number): number;
   /** what the ground is made of at a spot (see surface.ts): footsteps, grip and the noise of tyres
    *  follow from it. Without it everything is 'dirt'. */
   surface?: SurfaceAt;
@@ -1560,7 +1562,8 @@ export class Engine {
     this.people.will?.intercept(this.grapple, dt);
     const ice = !was && pl.onGround && pl.vx * pl.vx + pl.vz * pl.vz > 51
       && this.level?.walk?.surface?.(pl.x, pl.z, pl.y) === 'ice';
-    pl.update(dt, c, ground, water, ice);
+    const level = water !== null && pl.y < water + 2 ? this.level?.walk?.swell?.(pl.x, pl.z) ?? water : water;
+    pl.update(dt, c, ground, level, ice);
     this.grapple.after(pl, dt, this.audio);
     // which deck they are on now, if any: the floor under their feet (or under their jump) is its floor
     const gap = pl.y - ground.floor(pl.x, pl.z, pl.y + 0.3);

@@ -993,3 +993,37 @@ test('Both ends of a goods lift agree on where you are standing and looking', as
     }
   }
 });
+
+test('A swimmer only breaks the surface once, and can grapple or dash out through the crest', () => {
+  const deep = { floor: () => -48, push: () => false };
+  for (const hz of [15, 60, 144]) for (const reel of [true, false]) {
+    const p = new Player(), c = keys();
+    p.place(0, 8, 0, 0);
+    let entries = 0, hits = 0, level;
+    for (let i = 0; i < hz * 14; i++) {
+      const t = i / hz;
+      level = 0.3 * (Math.sin(t * 0.8) + Math.cos(t * 1.67));
+      const swimming = p.swimming;
+      p.update(1 / hz, c, deep, level);
+      if (p.swimming && !swimming) entries++;
+      if (p.splashed) hits++;
+      if (t >= 1.5) assert.ok(p.swimming && Math.abs(p.y + 1.3 - level) < 0.16);
+    }
+    assert.equal(entries, 1);
+    assert.equal(hits, 1);
+    p.pitch = 68;
+    if (reel) p.motion.catch(p, 0, 22, -7);
+    else c.dash = true;
+    for (let i = 0; i < hz * 0.2; i++) p.update(1 / hz, c, deep, level);
+    assert.ok(!p.swimming && p.y > level && p.vy > 0, 'cleared the water at ' + hz + ' Hz');
+  }
+});
+
+test('The speed dial has the same markings on its own as it has beside a second gauge', async () => {
+  const { lettering } = await world('engine/dials');
+  const one = lettering([6], 10), pair = lettering([6, 7], 10);
+  const W = one.image.width * 4;
+  for (let i = 0; i < one.image.height; i++) {
+    assert.deepEqual(one.image.data.subarray(i * W, i * W + W), pair.image.data.subarray(i * W * 2, i * W * 2 + W));
+  }
+});

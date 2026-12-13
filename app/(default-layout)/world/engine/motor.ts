@@ -89,7 +89,7 @@ const VOICES: Record<MakeName, Voice | null> = {
   // A small outboard on the transom, heard by whoever has the tiller: a soft, round putter with most
   // of it under water. (It was a rattle of square waves driven hard, with the rasp turned up: the
   // loudest and harshest thing in any of the worlds. Round waves, barely driven, behind a low filter.)
-  outboard: { idle: 700, red: 5200, order: 2, wave: 'triangle', sub: [0.5, 'sine', 0.6], over: [2.01, 0.08], lp: [360, 560, 340], body: [165, 4, 0.9], rasp: [640, 1.5, 0.8], hp: 55, drive: [0.7, 0.7], hiss: [0.5, 380, 520], lope: [0.03, 0.18, 2.3], level: 0.44, horn: [233, 277, 0.6, 'triangle'] },
+  outboard: { idle: 700, red: 5200, order: 2, wave: 'triangle', sub: [0.5, 'sine', 1.42], over: [2.024, 0.078], lp: [341, 501, 416], body: [209, 3.2, 1.54], rasp: [687, 1.9, 0.96], hp: 52, drive: [1.044, 1.27], hiss: [1.38, 368, 784], lope: [0.054, 0.199, 2.3], level: 0.334, horn: [233, 277, 0.6, 'triangle'] },
   // oars
   skiff: null,
   // (an aeroplane's engine and propeller are another voice altogether: here it is only wheels on the ground)
@@ -141,14 +141,14 @@ type Ctx = BaseAudioContext;
 // down each runner. Stronger variations on the pickup's near bank.
 // Sum partials once. Web Audio band-limits them as the engine revs.
 function exhaust(ctx: Ctx, make: MakeName) {
-  const single = make === 'buggy', small = make === 'kei';
-  const pulse = single ? [1] : small ? [1, 0.79, 0.89] : [1, 0.64, 0.96, 0.49, 0.57, 0.91, 0.61, 0.99];
-  const delay = single ? [0] : small ? [0, 0.027, -0.046] : [0, -0.069, 0.06, 0.03, -0.024, -0.055, 0.064, -0.015];
+  const single = make === 'buggy', small = make === 'kei', twin = make === 'outboard';
+  const pulse = single ? [1] : twin ? [1, 0.776] : small ? [1, 0.79, 0.89] : [1, 0.64, 0.96, 0.49, 0.57, 0.91, 0.61, 0.99];
+  const delay = single ? [0] : twin ? [0, -0.04] : small ? [0, 0.027, -0.046] : [0, -0.069, 0.06, 0.03, -0.024, -0.055, 0.064, -0.015];
   const r = new Float32Array(129), q = new Float32Array(129);
   for (let i = 1; i < r.length; i++) {
     const order = i / pulse.length;
     // A single short pipe with a much wider gap between firings.
-    const k = 1 / (1 + (single ? 0.016 : 0.076) * order * order);
+    const k = 1 / (1 + (single ? 0.016 : twin ? 0.163 : 0.076) * order * order);
     const a = order * 2 * Math.PI;
     for (let j = 0; j < pulse.length; j++) {
       const p = (j + delay[j]) * a;
@@ -263,8 +263,21 @@ export class Motor {
       }
       if (s.on && v && boat) {
         this.crank = 0.5;
-        // the cord pulled twice: a soft whirr each time, and nothing with a note in it
-        for (let i = 0; i < 2; i++) this.burst(n, t + 0.05 + i * 0.21, 'bandpass', 420, 760, 0.8, 0.17, 0.13, 0.035);
+        // The pawl, two pulls on the cord and the first two wet
+        // exhaust beats as the flywheel comes up to speed.
+        play(this.audio, 'transom', 0.813, m => {
+          m.ring(0.006, 632, 0.022, 0.233);
+          m.noise(0, 1983, 2.14, 0.036, 0.221);
+          for (let i = 0; i < 2; i++) {
+            const at = 0.06 + i * 0.204;
+            m.noise(at, 499 + i * 236, 1.57, 0.14, 0.177, 0.414);
+            m.grit(at, 0.108, 18, 1286, 0.116);
+            m.ring(at + 0.096, 121, 0.065, 0.496, 0.683);
+            m.ring(at + 0.13, 87, 0.035, 0.314, 0.313);
+            m.noise(at + 0.146, 306, 0.749, 0.101, 0.215);
+          }
+          m.noise(0.47, 689, 1.34, 0.294, 0.082);
+        }, 0.168, -0.074, 0.226);
       } else if (s.on && v) {
         this.crank = 0.5;
         // the starter: a few quick heaves
@@ -532,12 +545,12 @@ export class Motor {
     let pre: GainNode | null = null, lp: BiquadFilterNode | null = null, hissBand: BiquadFilterNode | null = null, hissGain: GainNode | null = null, eng: GainNode | null = null;
     if (v) {
       a = osc(v.wave ?? 'sawtooth', 30);
-      const truck = this.make === 'kei' || this.make === 'pickup' || this.make === 'buggy';
-      b = osc(v.sub[1], 30 * v.sub[0], truck ? 0 : -6);
-      if (truck) b.setPeriodicWave(exhaust(ctx, this.make));
+      const pipe = this.make === 'kei' || this.make === 'pickup' || this.make === 'buggy' || this.make === 'outboard';
+      b = osc(v.sub[1], 30 * v.sub[0], pipe ? 0 : -6);
+      if (pipe) b.setPeriodicWave(exhaust(ctx, this.make));
       c = osc(v.wave ?? 'sawtooth', 30 * v.over[0], 9);
       pre = gain(1.5);
-      const ga = gain(truck ? 0.157 : 0.5), gb = gain(0.5 * v.sub[2]), gc = gain(0.5 * v.over[1]);
+      const ga = gain(pipe ? 0.157 : 0.5), gb = gain(0.5 * v.sub[2]), gc = gain(0.5 * v.over[1]);
       a.connect(ga).connect(pre);
       b.connect(gb).connect(pre);
       c.connect(gc).connect(pre);
@@ -557,16 +570,16 @@ export class Motor {
       pre.connect(shaper).connect(filter('highpass', v.hp, 0.7)).connect(filter('highpass', v.hp, 0.7)).connect(lp).connect(body).connect(rasp).connect(eng);
       const hiss = loop(g.pink, this.r() * 2);
       hissBand = filter('bandpass', v.hiss[1], 0.9);
-      if (truck) {
+      if (pipe) {
         // A little unevenness in combustion. Keep the whole cycle
         // together, including the mechanical sound on top.
         const wobble = gain(125);
         hiss.connect(filter('lowpass', 36)).connect(wobble);
         for (const x of [a, b, c]) wobble.connect(x.detune);
       }
-      const chop = gain(truck ? 0.59 : 0.35);
+      const chop = gain(pipe ? 0.59 : 0.35);
       const depth = gain(0.65);
-      (truck ? b : a).connect(depth).connect(chop.gain);
+      (pipe ? b : a).connect(depth).connect(chop.gain);
       hissGain = gain(v.hiss[0] * 0.3);
       hiss.connect(hissBand).connect(chop).connect(hissGain).connect(eng);
       eng.connect(bus);

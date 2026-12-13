@@ -117,6 +117,7 @@ export class Player {
   /** time owed to the sum that is done in ticks */
   private tick = 0;
   private stride = 0;
+  private tread = 0;
   private coyote = 0;
   private fell = 0;
   private dip = 0;
@@ -298,12 +299,15 @@ export class Player {
         }
       }
       const g = solid.floor(this.x, this.z, this.y + (this.onGround ? STEP : 0.3));
-      if (afloat > g && this.y <= afloat + 0.04) {
+      // A swimmer stays on the surface through the trough of a
+      // wave. A taut line or an upward dash can lift them clear.
+      if (afloat > g && this.vy <= 0 && this.y <= afloat + (this.swimming ? 0.31 : 0.04)) {
         if (!this.swimming && this.vy < -3) this.splashed = true;
         this.swimming = true;
         this.onGround = false;
         this.vy = 0;
-        this.y += (afloat + Math.sin(performance.now() * 0.002) * 0.05 - this.y) * Math.min(1, h * 5);
+        this.tread += h * 2;
+        this.y += (afloat + Math.sin(this.tread) * 0.05 - this.y) * (1 - Math.exp(-h * 9));
         continue;
       }
       this.swimming = false;

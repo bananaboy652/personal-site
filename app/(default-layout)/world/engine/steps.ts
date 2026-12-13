@@ -45,12 +45,22 @@ export class Steps {
     if (!pl.onGround && !pl.swimming) this.fall = Math.min(this.fall, pl.vy);
 
     if (pl.swimming) {
-      if (!this.wasSwim) splash(audio, Math.min(1, 0.3 + Math.abs(this.fall) * 0.06));
-      this.stroke -= dt * (0.5 + speed * 0.35);
+      if (!this.wasSwim) {
+        splash(audio, Math.min(1, 0.3 + Math.abs(this.fall) * 0.06));
+        this.stroke = 0.49;
+      }
+      this.stroke -= dt * (0.5 + Math.min(speed, 4.4) * 0.35);
       if (speed > 0.6 && this.stroke <= 0) {
-        this.stroke = 0.62;
+        this.stroke = jitter(0.873, 0.094);
         this.left = !this.left;
-        audio.noise({ dur: 0.28, gain: 0.1, type: 'bandpass', f: [900, 420], q: 0.8, attack: 0.06, pan: this.left ? -0.25 : 0.25, send: 0.2 });
+        play(audio, 'paddle', 0.623, m => {
+          m.noise(0, 160, 0.961, 0.419, 0.448, 0.198);
+          m.noise(0.032, 708, 0.744, 0.393, 0.136, 0.224);
+          m.grit(0.09, 0.427, 74, 1627, 0.14, 0.023);
+          for (let i = 0; i < 35; i++) {
+            m.ring(0.032 + m.r() * 0.303, 324 + m.r() ** 2 * 1400, 0.014, 0.128, -0.601);
+          }
+        }, 0.084, this.left ? -0.367 : 0.367, 0.114, jitter(1, 0.107));
       }
       this.fall = 0;
     } else {
@@ -211,7 +221,16 @@ export function crash(a: AudioEngine, s: Surface, k: number) {
 
 /** Going into water. `k` is how hard, 0..1. */
 export function splash(a: AudioEngine, k: number) {
-  a.noise({ dur: 0.5 + k * 0.4, gain: 0.1 + k * 0.14, type: 'bandpass', f: [2600, 500], q: 0.6, attack: 0.015, send: 0.35 });
-  a.noise({ dur: 0.9, gain: 0.05 + k * 0.05, type: 'highpass', f: 3200, attack: 0.12, at: 0.08, send: 0.35 });
-  a.tone({ f: [150, 55], dur: 0.25, gain: 0.07 + k * 0.08, lp: 380 });
+  play(a, 'plunge', 1.445, m => {
+    m.noise(0, 251, 0.817, 0.241, 0.752);
+    m.ring(0.007, 52, 0.124, 0.83, 2.376);
+    m.noise(0.037, 1221, 0.664, 0.521, 0.353, 0.136);
+    m.noise(0.146, 217, 0.582, 0.713, 0.406, 0.243);
+    m.grit(0.016, 0.492, 169, 2537, 0.384, 0.036);
+    for (let i = 0; i < 118; i++) {
+      const t = m.r() ** 2;
+      m.ring(0.049 + t, 132 + m.r() ** 3 * 961, 0.017 + m.r() * 0.018, 0.179 * (1 - t * 0.82), -0.497);
+    }
+    m.grit(0.398, 0.88, 207, 5911, 0.128, 0.029);
+  }, 0.127 + k * 0.191, 0, 0.283, jitter(1.127 - 0.238 * k, 0.055));
 }
