@@ -440,7 +440,7 @@ export function plantPines(): Tree[] {
     add(x, z, h);
   }
   // beyond the lay-by on the right
-  for (const [az, d, h] of [[58, 24, 17], [66, 22, 20], [74, 26, 15], [52, 29, 13], [84, 24, 18]] as const) {
+  for (const [az, d, h] of [[58, 26.8, 13], [66, 26.5, 16], [74, 26, 15], [52, 29, 13], [84, 24, 18]] as const) {
     const [x, z] = polar(az, d);
     add(x, z, h);
   }

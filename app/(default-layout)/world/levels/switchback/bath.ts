@@ -488,7 +488,7 @@ export class Bath {
   /** the stone lantern's flame, and the paper lantern under the hut's eave */
   private lamp = new Vector3();
   private paper = new Vector3();
-  private level = { t: 0, w: 0 };
+  readonly level = { t: 0, w: 0 };
   /** where the water comes in, and the trough the spout runs into: steam, rings, the sound of it */
   private inlet = new Vector3();
   /** the middle of the pool, just over the water */

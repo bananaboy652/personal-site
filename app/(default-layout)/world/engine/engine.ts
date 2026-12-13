@@ -321,7 +321,7 @@ export class Engine {
   /** the frame has changed size (whoever lays the page's panels over it should measure again) */
   onResize: (() => void) | null = null;
   /** mirrors that work (see mirror.ts): each adds itself, and is drawn into before the frame is */
-  readonly mirrors = new Set<Mirror>();
+  readonly mirrors = new Set<Pick<Mirror, 'render'>>();
   /** whoever is walking about */
   readonly player = new Player();
   private steps = new Steps();

@@ -53,6 +53,7 @@ import { SOCK, SOCK_H } from './airfield';
 import { Drive } from './drive';
 import { buildShrine, shrineCedars } from './gate';
 import { EMBER, type Fox, TRUCK, type Truck, buildFox, buildPole, buildShelter, buildTruck, buildVending } from './props';
+import { stairGap } from './springWalk';
 import { Ground, Hull, type P3, inGap } from './road';
 import { Emitters, lampBuzz, machineHum, sockFlap, wireSong } from './sound';
 import { FLOOR, HEAD_SHORTER, type RoadPoint, TRACK_N, at, backwoods, buildTerrain, descent, heightAt, plantPines, springGlade, polar, railLine, riverN } from './terrain';
@@ -1111,6 +1112,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       }
       const nx = line[i + 1];
       if (!nx || open || inGap(nx[0], nx[1])) return;
+      if (stairGap((x + nx[0]) / 2, (z + nx[1]) / 2)) return;
       const y2 = ground(nx[0], nx[1]) - 0.25;
       const len = Math.hypot(nx[0] - x, nx[1] - z);
       railB.quad([x, y + 0.5, z], [nx[0], y2 + 0.5, nx[1]], [nx[0], y2 + 0.79, nx[1]], [x, y + 0.79, z], [0, 0, 1, 1]);
@@ -1940,5 +1942,6 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     super.dispose();
     this.radio.dispose();
     this.mirror.dispose();
+    this.afield?.garden.pond.dispose();
   }
 }

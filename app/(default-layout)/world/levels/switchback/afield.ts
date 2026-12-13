@@ -25,6 +25,7 @@ import type { Textures } from '../../engine/textures';
 import { type Airfield, STRIP, buildAirfield, buildSock } from './airfield';
 import type { Drive } from './drive';
 import { Bath, bathNook } from './bath';
+import { Garden } from './garden';
 import { type Wreck, buildWreck } from './finds';
 import { type Ground, Hull, LOOP_GATE_AZ, type P3, ROAD, ROAD_W, across, banks, benchPath, descentPath, inGap, loopEnds, loopPath, loopWorks, nearest, poles, ribbon } from './road';
 import { Rail } from './ride';
@@ -93,6 +94,7 @@ const PLOUGHMAN = person(
 export class Afield {
   readonly interactables: Interactable[] = [];
   readonly shrine: Shrine;
+  readonly garden: Garden;
   /** the road down, as it is driven: from where the bench road runs into it to the foot of the bridge in the town */
   readonly road: P3[];
   /** how far down it the plough turns off into the yard in front of the lower shrine, at the top of its beat */
@@ -310,6 +312,8 @@ export class Afield {
     /* ---- off the road ---- */
 
     this.bath = new Bath({ engine, root, tex, glows, drive: c.drive, bench }, kit);
+    this.garden = new Garden(c, this.bath.level.t);
+    this.interactables.push(...this.garden.interactables);
     lights.push(...this.bath.lights);
     this.wreck = buildWreck(kit);
     this.blinker = glows.add(this.wreck.blinker.x, this.wreck.blinker.y, this.wreck.blinker.z, 0.75, [0, 0, 0]);
@@ -508,7 +512,7 @@ export class Afield {
 
   private groundAt(x: number, z: number, y: number): Surface {
     // (the station's boards and stone, and the floor of the train wherever it is)
-    const own = this.rail.surfaceAt(x, z, y);
+    const own = this.garden.surface(x, z, y) ?? this.rail.surfaceAt(x, z, y);
     if (own) return own;
     if (y < FLOOR + 12) {
       const t = tOf(x, z);
@@ -748,6 +752,7 @@ export class Afield {
     const bl = on * (Math.floor(time / 0.61) % 2 ? 0.55 : 0.03);
     g.setColor(this.blinker, 1.5 * bl, 0.7 * bl, 0.14 * bl);
     this.bath.update(dt, time, shown);
+    this.garden.update(dt, time);
 
     // the windsock streams downwind and never hangs still; smoke goes the same way from the hut's stove
     const af = this.airfield;
