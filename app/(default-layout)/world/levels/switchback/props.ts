@@ -508,10 +508,9 @@ export function buildVending(body: Builder, front: Builder, snow: Builder, x: nu
   front.quad([-0.45, 0.05, 0.4], [0.45, 0.05, 0.4], [0.45, 1.82, 0.4], [-0.45, 1.82, 0.4], [0, 0, 1, 1]);
 }
 
-/** A wooden pole carrying the wires, with a street lamp bracketed off it and a
- *  sign below. `lampYaw` is the way the bracket points. Returns where the lamp
- *  and the sign are. */
-export function buildPole(wood: Builder, body: Builder, x: number, y: number, z: number, lampYaw: number, signYaw: number) {
+/** The lighting column and the crossarm for its three wires.
+ *  The switchgear below it is in cutout.ts. */
+export function buildPole(wood: Builder, body: Builder, x: number, y: number, z: number, lampYaw: number) {
   wood.reset().translate(x, y - 0.3, z).prism(0.14, 0.1, 8.6, 6, { color: [0.55, 0.5, 0.5], colorTop: [0.8, 0.75, 0.75], uRepeat: 1, vRepeat: 6 });
   wood.reset().translate(x, y + 7.7, z).rotateY(lampYaw + Math.PI / 2).translate(0, 0, 0).box(1.7, 0.1, 0.1, [0.6, 0.55, 0.55]);
   for (const sx of [-0.7, 0, 0.7]) body.reset().translate(x, y + 7.8, z).rotateY(lampYaw + Math.PI / 2).translate(sx, 0, 0).box(0.07, 0.14, 0.07, [0.9, 0.9, 0.95]);
@@ -519,10 +518,5 @@ export function buildPole(wood: Builder, body: Builder, x: number, y: number, z:
   body.reset().translate(x, y + 5.45, z).rotateY(lampYaw).translate(0, 0, 0.75).box(0.05, 0.05, 1.5, [0.3, 0.32, 0.38]);
   body.reset().translate(x, y + 5.3, z).rotateY(lampYaw).translate(0, 0, 1.5).box(0.26, 0.14, 0.5, [0.35, 0.37, 0.44]);
   const lamp = new Vector3(Math.sin(lampYaw) * 1.5, 5.24, Math.cos(lampYaw) * 1.5).add(new Vector3(x, y, z));
-  // the sign: blue, with a white edge
-  body.reset().translate(x, y + 2.5, z).rotateY(signYaw).translate(0, 0, 0.16).box(0.96, 0.66, 0.03, [1.1, 1.1, 1.15]);
-  body.reset().translate(x, y + 2.55, z).rotateY(signYaw).translate(0, 0, 0.18).box(0.86, 0.56, 0.03, [0.2, 0.36, 0.85]);
-  for (const [sy, w] of [[0.36, 0.6], [0.24, 0.66], [0.12, 0.46]] as const) body.reset().translate(x, y + 2.55 + sy, z).rotateY(signYaw).translate(0, 0, 0.2).box(w, 0.045, 0.02, [1.1, 1.1, 1.15]);
-  const sign = new Vector3(x + Math.sin(signYaw) * 0.2, y + 2.84, z + Math.cos(signYaw) * 0.2);
-  return { lamp, sign, top: new Vector3(x, y + 7.85, z) };
+  return { lamp, top: new Vector3(x, y + 7.85, z) };
 }

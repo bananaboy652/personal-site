@@ -13,11 +13,9 @@ import { PASS_LINE } from '../../engine/cable';
 // lamps come on from the valley upward, the town lights its windows, the snow
 // begins and night settles.
 //
-// The tower keeps its own counsel: it burns all night, and now and then, when
-// a train's lit windows cross the valley under it, it answers them. It can be
-// had to answer the bend too: "dip your lights for the mountain". Put out every
-// light here (the truck's, the street lamps, and the machine's, which goes
-// dark when it sells out) and it answers the dark.
+// The tower keeps its own counsel. It flashes at the sleeper on
+// occasion, and when the lighting fails up at the bend the dark
+// works its way down to the river. Watch what comes back up.
 //
 // Step into the scene and it goes on past the frame: the truck can be driven,
 // a loop bridge leads down from the far end of the lay-by to the road below,
@@ -53,6 +51,7 @@ import { Sky } from '../../engine/sky';
 import { Timeline, easeOut } from '../../engine/timeline';
 import { Afield } from './afield';
 import { Bus } from './bus';
+import { Cutout } from './cutout';
 import { SOCK, SOCK_H } from './airfield';
 import { Dash } from './dash';
 import { Drive } from './drive';
@@ -349,6 +348,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   private lampK = 1;
   private machineK = 1;
   private flicker = 0;
+  private starter = 0;
   private beams = 0;
   private hazT = 0;
   private hazOn = false;
@@ -391,7 +391,9 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   private far = { dog: 38, slump: 21 };
   private airR = rng(5150);
   private clock = 0;
-  private signPos = new Vector3();
+  private service!: Cutout;
+  private canopy!: ShaderMaterial;
+  private feed = true;
   private machinePos = new Vector3();
   private machineFront = new Vector3();
   private mirrorPos = new Vector3();
@@ -432,11 +434,15 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       { id: 'lights', label: () => (this.lights.truck ? 'Switch the lights off' : 'Switch the lights on'), center: this.lightsPos, radius: 0.6, hidden: () => !this.parked || atWheel(), onClick: () => this.toggleTruck() },
       { id: 'horn', label: 'Sound the horn', center: this.hornPos, radius: 0.75, hidden: () => !this.parked || atWheel(), onClick: () => this.honk() },
       { id: 'cooler', label: 'Refill from the cooler', center: this.coolerPos, radius: 0.5, hidden: () => !this.parked || this.stock > 0 || atWheel(), onClick: () => this.restock() },
-      { id: 'machine', label: () => (this.stock > 0 ? 'Buy a hot drink' : 'Sold out'), center: this.machinePos, radius: 0.95, onClick: () => this.vend() },
+      { id: 'machine', label: () => (this.stock > 0 ? 'Buy a hot drink' : 'Sold out'), hidden: () => !this.feed, center: this.machinePos, radius: 0.95, onClick: () => this.vend() },
       // (a can that has rolled out and come to rest: looked at and used, it is drunk)
       ...this.cans.map((can, i) => ({ id: `can-${i}`, label: 'Drink', center: can.position, radius: 0.22, reach: 3.2, walkOnly: true, marker: false, hidden: () => !can.visible || this.canState[i] !== 1 || this.canT[i] < 0.7, onClick: () => this.drink(i) })),
-      { id: 'lamp', label: () => (this.lights.lamp ? 'Put out the lamp' : 'Light the lamp'), center: this.lampPos, radius: 0.8, reach: 9, onClick: () => this.toggleLamp() },
-      { id: 'sign', label: '"Dip your lights for the mountain"', center: this.signPos, radius: 0.55, marker: false, onClick: () => this.readSign() },
+      { id: 'lamp', label: () => (this.lights.lamp ? 'Put out the lamp' : 'Light the lamp'), frameOnly: true, center: this.lampPos, radius: 0.8, onClick: () => this.toggleLamp() },
+      this.service.control(0, 'Street lights', () => this.toggleLamp()),
+      this.service.control(1, 'Vending', () => {
+        this.feed = !this.feed;
+        if (this.feed) this.flicker = 0.78;
+      }),
       { id: 'mirror', label: 'Look in the mirror', center: this.mirrorPos, radius: 0.5, reach: 60, onClick: () => this.look() },
       { id: 'fox', label: 'Say hello', center: this.fox.pos, radius: 0.42, marker: false, hidden: () => this.fox.state !== 'sit', onClick: () => this.shooFox() },
       { id: 'train', label: 'Wave at the train', center: this.train.pos, radius: 40, reach: 4000, hidden: () => this.train.t > RUN_OUT || (this.engine.exploring && this.train.pos.distanceTo(this.engine.camera.position) < 320), onClick: () => this.whistle() },
@@ -626,7 +632,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   /** Everything as it is once the opening has run. */
   private rest() {
     this.setAtmos(NIGHT);
-    this.lights.truck = this.lights.lamp = this.lights.machine = true;
+    this.feed = this.lights.truck = this.lights.lamp = this.lights.machine = true;
     this.stock = 3;
     this.headK = this.lampK = this.machineK = 1;
     this.present = this.parked = true;
@@ -636,6 +642,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.townOn = 1;
     this.snowAmt = 1;
     this.trackCount = Infinity;
+    this.flicker = this.starter = 0;
     this.dark = this.darkK = 0;
     this.relight = -1;
     this.towerK = 1;
@@ -690,7 +697,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.click(900, 0.18);
     a.noise({ dur: 0.04, gain: 0.1, type: 'lowpass', f: 360, at: 0.01, pan: 0.25 });
     if (on) {
-      this.flicker = 1;
+      this.starter = 1;
       for (const at of [0.08, 0.19, 0.27]) a.noise({ dur: 0.012, gain: 0.07, f: 3400, q: 5, at, pan: 0.25, send: 0.2 });
       a.tone({ f: [110, 120], dur: 0.7, type: 'sawtooth', gain: 0.045, lp: 600, attack: 0.1, at: 0.25, send: 0.3 });
     }
@@ -709,6 +716,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
 
   vend() {
     const a = this.engine.audio;
+    if (!this.feed) return;
     if (this.stock <= 0 || !this.lights.machine) {
       a.ui('deny');
       this.engine.hud.toast('Sold out', 1.8);
@@ -756,11 +764,6 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     Object.assign(this.empties[i], { wait: 0.7, still: false });
     sip(a);
     this.plusOne = 1.8;
-  }
-
-  readSign() {
-    this.click(2000, 0.05);
-    this.engine.hud.toast('"Dip your lights for the mountain"', 4);
   }
 
   /** Look closely into the traffic mirror from wherever you are standing. It is a real glass (see
@@ -817,7 +820,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   }
 
   private allLights(on: boolean) {
-    this.lights.truck = this.lights.lamp = on;
+    this.feed = this.lights.truck = this.lights.lamp = on;
     if (on) this.restock();
     else {
       this.stock = 0;
@@ -832,7 +835,6 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.relight = 9;
     a.tone({ f: [a.hz(-24), a.hz(-12)], dur: 2.4, type: 'sine', gain: 0.13, attack: 0.9, send: 0.9 });
     [0, 7, 14, 19].forEach((s, i) => a.chime(s, { at: 0.6 + i * 0.24, gain: 0.1, decay: 4 }));
-    this.engine.hud.toast('The tower answers', 3.5);
     this.engine.people.towerAnswers();
   }
 
@@ -1028,8 +1030,8 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     });
     const g = place.gate;
     this.gate = new Gate(this.engine, this.root, this.glows, { x: g.x, y: g.y, z: g.z, width: g.width, height: g.height, yaw: g.yaw, noise: this.tex.fogNoise });
-    // on foot it can be hailed from the bend like the tower, or walked (or driven) into
-    this.gate.interactable.reach = 260;
+    // You can still take the gate from the page. On foot it belongs
+    // to the shrine, out of reach when looking past it across the garden.
     Object.assign(this.mouth, { x: g.x, y: g.y, z: g.z, fx: g.fx, fz: g.fz });
     this.shrine.halo = this.glows.add(g.x, g.y + g.height * 0.5, g.z, 4.6, [0.07, 0.3, 0.36]);
     for (const [x, y, z] of place.flames) this.shrine.lamps.push({ id: this.glows.add(x, y, z, 0.8, [0, 0, 0]), seed: x * 7 + z });
@@ -1152,12 +1154,12 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       });
     });
 
-    // the pole behind the truck: wires, a street lamp, and a sign
+    // the lighting column behind the truck
     const [px, pz] = POLE;
     const toYou = Math.atan2(-px, -pz);
-    const pole = buildPole(wood, body, px, ground(px, pz), pz, toYou + 0.5, toYou);
+    const pole = buildPole(wood, body, px, ground(px, pz), pz, toYou + 0.5);
     this.lampPos.copy(pole.lamp);
-    this.signPos.copy(pole.sign);
+    this.service = new Cutout(this.engine, this.root, body, this.local.enamel, px, ground(px, pz), pz, toYou);
     this.ids.lamp = this.glows.add(pole.lamp.x, pole.lamp.y - 0.05, pole.lamp.z, 1.1, [0, 0, 0]);
     // and the lamp of the bend itself, behind your shoulder
     const [bx, by, bz] = BEND_LAMP;
@@ -1185,7 +1187,10 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.ids.machine = this.glows.add(mx + fwd.x * 0.5, my + 1.15, mz + fwd.z * 0.5, 1.5, [0, 0, 0]);
     this.ids.sold = this.glows.add(mx + fwd.x * 0.4 + fwd.z * 0.28, my + 0.62, mz + fwd.z * 0.4 - fwd.x * 0.28, 0.1, [0, 0, 0]);
     const glass = new Builder(), names = new Builder();
-    shelter(layBy(), body, wood, snow, glass, names, true);
+    const tube = new Builder();
+    shelter(layBy(), body, wood, snow, glass, names, true, tube);
+    this.canopy = psxMaterial(shared, { map: this.tex.white, lit: false, vertexColors: true });
+    this.add(tube, this.canopy);
     this.add(glass, psxMaterial(shared, { map: this.tex.white, lit: false, vertexColors: true, blend: 'alpha', alpha: 0.18, twoSided: true }));
     this.add(names, psxMaterial(shared, { map: this.local.font, vertexColors: true, cut: true }));
     // Survey and build the bus only when someone sits at one of the two stops.
@@ -1387,11 +1392,15 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
 
     // levels of the three lights, easing toward what their switches say
     this.flicker = Math.max(0, this.flicker - dt * 1.6);
-    const fl = this.flicker > 0 ? (noise2(time * 34, 3.3, 5) > 0.42 ? 1 : 0.25) : 1;
+    this.starter = Math.max(0, this.starter - dt * 1.6);
+    const fl = this.starter > 0 ? (noise2(time * 34, 3.3, 5) > 0.42 ? 1 : 0.25) : 1;
     const truckOn = this.present && this.lights.truck;
     this.headK = ease(this.headK, truckOn ? 1 : 0, 9);
     this.lampK = ease(this.lampK, this.lights.lamp ? 1 : 0, 6);
-    this.machineK = ease(this.machineK, this.lights.machine ? 1 : 0, 7);
+    this.machineK = ease(this.machineK, this.lights.machine && this.feed ? 1 : 0, 7);
+    this.service.set(0, this.lights.lamp);
+    this.service.set(1, this.feed);
+    (this.canopy.uniforms.uTint.value as Vector3).setScalar(0.085 + 0.68 * fl * this.lampK);
     this.beams = Math.max(0, this.beams - dt * 1.6);
     const high = this.beams > 0 ? (Math.sin(this.beams * 21) > -0.2 ? 1.5 : 0) : 0;
 
@@ -1470,41 +1479,39 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.glows.setColor(this.ids.bend, 0.91 * lamp, 0.81 * lamp, 0.66 * lamp);
 
     // the drinks machine
-    const mk = this.machineK * (this.flicker > 0 && this.lights.machine ? fl : 1);
+    const mk = this.machineK * (this.flicker > 0 && this.lights.machine && noise2(time * 27, 4.7, 8) < 0.41 ? 0.32 : 1);
     (this.frontMat.uniforms.uTint.value as Vector3).setScalar(0.06 + 0.89 * mk);
     pointLight(u, 1, this.machineFront.x, this.machineFront.y, this.machineFront.z, 7.5, COOL[0] * mk, COOL[1] * mk, COOL[2] * mk);
     this.glows.setColor(this.ids.machine, 0.3 * mk, 0.52 * mk, 0.6 * mk);
-    const sold = this.stock <= 0 ? 0.6 + 0.4 * Math.sin(time * 5) : 0;
+    const sold = this.feed && this.stock <= 0 ? 0.6 + 0.4 * Math.sin(time * 5) : 0;
     this.glows.setColor(this.ids.sold, 1.6 * sold, 0.12 * sold, 0.08 * sold);
     this.updateCans(dt);
 
     // every light at the bend out: the dark the tower is waiting for
     // (a truck that has been driven off down the road is not a light at the bend, whatever its lamps are doing)
     const gone = this.truckPos.distanceToSquared(this.tmp.set(PARK[0], 0, PARK[1])) > 60 * 60;
-    const allOut = this.parked && (!this.lights.truck || gone) && !this.lights.lamp && !this.lights.machine;
+    const allOut = this.parked && (!this.lights.truck || gone) && !this.lights.lamp && (!this.lights.machine || !this.feed);
     this.dark = allOut ? this.dark + dt : 0;
     this.darkK = ease(this.darkK, allOut ? 1 : 0, 0.7);
-    if (this.dark > 4 && this.relight < 0 && allOut) {
-      this.dark = -1e9;                                    // once per darkness
-      this.answer();
-    }
-    if (this.relight >= 0) {
-      this.relight -= dt;
-      if (this.relight < 0) {
-        // the power comes back, and a delivery with it
-        if (!this.lights.lamp) this.toggleLamp(true);
-        if (!this.lights.truck) this.toggleTruck();
-        if (this.stock <= 0) this.restock();
-      }
-    }
+    if (allOut && this.dark >= 4 && this.dark - dt < 4 && this.relight < 0) this.answer();
+    if (this.relight >= 0) this.relight -= dt;
     this.sky.setStars(Math.min(1.5, this.now.stars * (1 + 0.6 * this.darkK)));
     this.tower.awake = ease(this.tower.awake, this.towerK, 0.7);
     this.tower.update(dt, time);
 
     // the valley: lamps down the road, the town, the train
+    // One by one the road lights go out down the valley. After
+    // the flash at the far end they light from the bottom up. The
+    // switches at the lay-by stay exactly as you left them.
     for (const l of this.lamps) {
-      const on = clamp(this.lampsOn - l.order);
-      this.glows.setColor(l.id, 0.65 * on, 0.66 * on, 0.71 * on);
+      const k = l.order / this.lamps.length;
+      const black = smooth(0, 0.21, this.dark - (1 - k) * 3.57);
+      const age = 9 - this.relight - k * 3.1;
+      const returned = this.relight >= 0 ? smooth(0.35, 0.54, age) : Number(this.dark >= 4);
+      const on = clamp(this.lampsOn - l.order) * (1 - black * (1 - returned));
+      const pulse = returned * (1 - smooth(0.58, 1.26, age));
+      this.glows.setColor(l.id, (0.65 + 0.28 * pulse) * on, (0.66 + 0.91 * pulse) * on, (0.71 + 1.28 * pulse) * on);
+      this.glows.setSize(l.id, 2.6 + 3.1 * pulse);
     }
     for (const w of this.town) {
       const on = w.hide && beyond ? 0 : clamp((this.townOn - w.order * 0.8) * 5) * (0.9 + 0.1 * noise2(time * 0.7, w.order * 91, 3));

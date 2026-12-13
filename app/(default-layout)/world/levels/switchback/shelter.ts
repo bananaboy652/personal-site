@@ -42,7 +42,7 @@ export function waitAt(f: Frame, roofs: Roofs, e: Engine, id: string, sit: () =>
   };
 }
 
-export function shelter(f: Frame, panel: Builder, wood: Builder, snow: Builder, glass: Builder, text: Builder, high: boolean) {
+export function shelter(f: Frame, panel: Builder, wood: Builder, snow: Builder, glass: Builder, text: Builder, high: boolean, tube = panel) {
   const at = (x: number, y: number, z: number, b = panel) => f.at(b).translate(x, y, z);
   // A slightly raised slab, the bottom of the panelling kept out of meltwater.
   at(0, -0.26, -0.16).box(2.83, 0.336, 1.48, STAIN, [0.49, 0.51, 0.54]);
@@ -110,7 +110,7 @@ export function shelter(f: Frame, panel: Builder, wood: Builder, snow: Builder, 
   // A single tube under the eave. The incoming wire terminates in
   // a service head above it, with a run of conduit down to the box.
   at(0, 2.047, 0.113).box(1.042, 0.045, 0.162, STEEL, BONE);
-  at(0, 2.013, 0.113).box(0.944, 0.043, 0.091, [1.47, 1.54, 1.57]);
+  at(0, 2.013, 0.113, tube).box(0.944, 0.043, 0.091, [1.47, 1.54, 1.57]);
   if (high) {
     at(0, 2.103, 0).prism(0.038, 0.027, 0.473, 6, { color: RIM, colorTop: STEEL });
     at(0, 2.52, 0).box(0.121, 0.072, 0.132, RIM, STEEL);
