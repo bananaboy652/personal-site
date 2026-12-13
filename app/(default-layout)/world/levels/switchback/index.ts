@@ -55,9 +55,11 @@ import { Afield } from './afield';
 import { SOCK, SOCK_H } from './airfield';
 import { Dash } from './dash';
 import { Drive } from './drive';
+import { PASS_STOP as SHELTER, forecourt, layBy, shelter, waitAt } from './shelter';
+import { lineFrame } from './station';
 import { Passenger } from './passenger';
 import { buildShrine, shrineCedars } from './gate';
-import { EMBER, type Fox, TRUCK, type Truck, buildFox, buildPole, buildShelter, buildTruck, buildVending } from './props';
+import { EMBER, type Fox, TRUCK, type Truck, buildFox, buildPole, buildTruck, buildVending } from './props';
 import { stairGap } from './springWalk';
 import { Ground, Hull, type P3, benchNear, inGap } from './road';
 import { Emitters, lampBuzz, machineHum, sockFlap, wireSong } from './sound';
@@ -168,7 +170,6 @@ const POLE = polar(39, 20.8);
 const MACHINE = polar(44.9, 15.44);
 /** (Back toward the rim of the lay-by: where it first stood, three paces nearer the bend, the truck drove
  *  straight through it on its way in.) */
-const SHELTER = polar(55.45, 20.67);
 /** the bearing of the board of arrows on the rim: the shelter's roof begins at about 52.4 and the machine ends at about 46.6 */
 const CHEVRON_AZ = 49.5;
 const CRATE = polar(37.5, 4.7);
@@ -1179,11 +1180,15 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     const fwd = new Vector3(Math.sin(mYaw), 0, Math.cos(mYaw));
     this.ids.machine = this.glows.add(mx + fwd.x * 0.5, my + 1.15, mz + fwd.z * 0.5, 1.5, [0, 0, 0]);
     this.ids.sold = this.glows.add(mx + fwd.x * 0.4 + fwd.z * 0.28, my + 0.62, mz + fwd.z * 0.4 - fwd.x * 0.28, 0.1, [0, 0, 0]);
-    const [sx, sz] = SHELTER;
-    const yaw = Math.atan2(-sx, -sz) - 0.25;
-    const sy = ground(sx, sz) - 0.05;
-    buildShelter(body, wood, snow, sx, sy, sz, yaw);
-    this.roofs.add([sx - 0.12 * Math.sin(yaw), sy + 1.12, sz - 0.12 * Math.cos(yaw)], [2.87, 2.44, 1.54], yaw);
+    const glass = new Builder(), names = new Builder();
+    shelter(layBy(), body, wood, snow, glass, names, true);
+    this.add(glass, psxMaterial(shared, { map: this.tex.white, lit: false, vertexColors: true, blend: 'alpha', alpha: 0.18, twoSided: true }));
+    this.add(names, psxMaterial(shared, { map: this.local.font, vertexColors: true, cut: true }));
+    // A bench at either end of the road.
+    this.interactables.push(
+      waitAt(layBy(), this.roofs, this.engine, 'pass-bench', () => {}),
+      waitAt(forecourt(lineFrame()), this.roofs, this.engine, 'station-bench', () => {}),
+    );
     // cans, for when somebody buys one
     const cols: RGB[] = [[0.85, 0.3, 0.25], EMBER, [0.3, 0.7, 0.68]];
     cols.forEach((col, i) => {

@@ -25,7 +25,8 @@ import type { BakedLight, Builder } from '../../engine/builder';
 import { BAY, type Canopy, platformLight, platformTruss } from '../../engine/platform';
 import { type RGB, lerp } from '../../engine/math';
 import { type Batch, BRASS, Frame, IRON, lantern, pendant, wall, wallSolid, write } from './make';
-import { buildShelter, buildVending } from './props';
+import { buildVending } from './props';
+import { forecourt, shelter } from './shelter';
 import { type P3, ROAD, banks, ribbon } from './road';
 import { D, FLOOR, TRACK_N, at, riverN } from './terrain';
 import { type Address, type Kit, PACKED, RAIL_Y, RUN_IN, RUN_OUT, SNOW, STONE_A, STONE_B, STOP_T, type TownLamp, type Way, YARD } from './town';
@@ -702,9 +703,12 @@ export function furnishStation(k: Batch): TownLamp[] {
   bench(-30, PLAT.z1 - 0.6, Math.PI);
   // the forecourt: the bus stop and its shelter by the river wall
   {
-    const p = F.pt(-46, 0, 33.8);
-    buildShelter(k.on('panel'), k.on('wood'), k.on('snow'), p.x, p.y, p.z, LINE_YAW + Math.PI);
-    F.at(k.fence).translate(-46, 0, 34.5).box(2.8, 2.2, 0.2);
+    const stop = forecourt(F);
+    shelter(stop, k.on('panel'), k.on('wood'), k.on('snow'), k.on('glass'), k.on('text'), false);
+    stop.at(k.fence).translate(0, 0, -0.78).box(2.7, 2.21, 0.1);
+    for (const s of [-1, 1]) stop.at(k.fence).translate(1.33 * s, 0, -0.17).box(0.1, 2.21, 1.25);
+    stop.at(k.col).translate(0, 0.1, -0.46).box(2.35, 0.382, 0.42);
+    stop.at(k.col).translate(0, 2.18, -0.12).box(2.92, 0.226, 1.56);
     F.at(k.on('panel')).translate(-43.2, 0, 32.9).box(0.07, 2.5, 0.07, [0.9, 0.9, 0.95]);
     F.at(k.on('panel')).translate(-43.2, 2.3, 32.9).rotateX(Math.PI / 2).translate(0, -0.03, 0).prism(0.3, 0.3, 0.06, 10, { color: [0.2, 0.36, 0.85], capTop: true, capBottom: true });
     write(F.at(k.on('text')).translate(-43.2, 2.22, 32.9).rotateY(Math.PI).translate(0, 0, 0.035), 'BUS', 0.14, WHITE);

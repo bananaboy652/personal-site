@@ -508,21 +508,6 @@ export function buildVending(body: Builder, front: Builder, snow: Builder, x: nu
   front.quad([-0.45, 0.05, 0.4], [0.45, 0.05, 0.4], [0.45, 1.82, 0.4], [-0.45, 1.82, 0.4], [0, 0, 1, 1]);
 }
 
-/** A bus shelter: three walls, a flat roof under snow, a bench. Open toward +z. */
-export function buildShelter(body: Builder, wood: Builder, snow: Builder, x: number, y: number, z: number, yaw: number) {
-  const wall: RGB = [0.4, 0.46, 0.58];
-  const at = (b: Builder) => b.reset().translate(x, y, z).rotateY(yaw);
-  at(body).translate(0, 0, -0.8).box(2.7, 2.2, 0.06, wall, [0.55, 0.6, 0.72], 0.8);
-  at(body).translate(-1.35, 0, -0.2).box(0.06, 2.2, 1.26, wall, [0.55, 0.6, 0.72], 0.8);
-  at(body).translate(1.35, 0, -0.2).box(0.06, 2.2, 1.26, wall, [0.55, 0.6, 0.72], 0.8);
-  at(body).translate(0, 2.2, -0.12).box(2.96, 0.1, 1.6, [0.32, 0.36, 0.46]);
-  at(snow).translate(0, 2.3, -0.12).box(2.84, 0.16, 1.48, SNOW);
-  at(wood).translate(0, 0.42, -0.5).box(2.2, 0.07, 0.42, [0.8, 0.72, 0.62], [1, 0.92, 0.8], 1);
-  for (const sx of [-0.95, 0.95]) at(wood).translate(sx, 0, -0.5).box(0.07, 0.42, 0.36, [0.6, 0.55, 0.5]);
-  // the timetable
-  at(body).translate(1.0, 1.1, -0.76).box(0.5, 0.7, 0.03, [1.05, 1.05, 1.0]);
-}
-
 /** A wooden pole carrying the wires, with a street lamp bracketed off it and a
  *  sign below. `lampYaw` is the way the bracket points. Returns where the lamp
  *  and the sign are. */
