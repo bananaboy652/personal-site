@@ -374,6 +374,7 @@ export default class Overlook implements Level {
       glows: this.glows,
       flames: this.flames,
       solid: this.solid,
+      shade: this.shade,
       spray: this.streaks,
       gate: this.gate,
       boat: this.boatV,
@@ -463,6 +464,7 @@ export default class Overlook implements Level {
     if (y < SEA - 0.25) return 'water';
     // (the path along the shore is cobbled)
     if (this.extra.dock.cobbled(x, z)) return 'rock';
+    if (this.extra.trestle.track(x, z)) return 'dirt';
     return groundAt(x, z, FIRE);
   }
 

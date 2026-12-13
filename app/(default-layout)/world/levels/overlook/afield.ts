@@ -14,7 +14,8 @@ import { psxMaterial } from '../../engine/shaders';
 import type { Solid } from '../../engine/solid';
 import type { Textures } from '../../engine/textures';
 import { lanternHead } from './dock';
-import { CABIN, TRACK_TOP, TRACK_VALLEY, TRESTLE, cabinPoint } from './explore';
+import { CABIN, cabinPoint } from './explore';
+import { TRACK_TOP, TRACK_VALLEY, TRESTLE } from './trestle';
 import { MOTOR_PATH, UPPER_PATH, PATH, ROAD, ROPE_WAY, ROPE_WAY0, SEA, TOP_WAY, groundAt, heightAt } from './terrain';
 import { laid, layWay, rounded, setStone } from './ways';
 

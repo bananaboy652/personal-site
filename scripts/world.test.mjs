@@ -756,3 +756,47 @@ test('a held button cannot accumulate a queue of flashes', () => {
   assert.equal(replies, 1);
   assert.equal(watch.signal(), false);
 });
+
+test('The pickup climbs the logging incline from a standstill and comes down with the road in view', async () => {
+  const { Group, Mesh, Texture } = await import('three');
+  const { Solid } = await world('engine/solid');
+  const { Vehicle } = await world('engine/vehicle');
+  const { Shade } = await world('engine/shade');
+  const { createShared } = await world('engine/shaders');
+  const { buildTerrain, SEA } = await world('levels/overlook/terrain');
+  const { TRESTLE, Trestle, deckY } = await world('levels/overlook/trestle');
+  const solid = new Solid();
+  const engine = { shared: createShared(), camera: new Group(), audio: { graph: () => null }, explore: {}, controls: {} };
+  const fire = { x: 4.25, z: -8.95 };
+  solid.add(new Mesh(buildTerrain([fire.x, fire.z])));
+  const tex = Object.fromEntries(['stone', 'wood', 'metal', 'white', 'ground'].map(k => [k, new Texture()]));
+  const shade = new Shade(-60, -155, 122, 173);
+  const bridge = new Trestle({ engine, root: new Group(), solid, tex, fire }, shade, [], []);
+  const v = new Vehicle(engine, {
+    object: new Group(), kind: 'car', make: 'pickup', half: [0.88, 2.2], axles: [1.3, 1.28],
+    track: 0.74, wheel: 0.33, chase: [7, 2.9],
+  });
+  const [x, z] = TRESTLE.top, [fx, fz] = TRESTLE.foot;
+  const len = Math.hypot(fx - x, fz - z);
+  const dx = (fx - x) / len, dz = (fz - z) / len;
+  for (const direction of [-1, 1]) {
+    const start = direction === 1 ? -8 : len + 6;
+    const xx = x + dx * start, zz = z + dz * start;
+    v.place(xx, solid.floor(xx, zz, 8), zz, Math.atan2(direction * dx, -direction * dz) * 180 / Math.PI);
+    v.occupied = true;
+    let s = start, end = false;
+    for (let i = 0; i < 30 * 40; i++) {
+      v.update(1 / 30, 0, Math.max(-1, Math.min(1, (8.5 - v.speed) * 1.2 + 0.15)), false, solid, SEA,
+        (x, z, y) => bridge.spans(x, z, y) ? 'wood' : 'dirt');
+      s = (v.x - x) * dx + (v.z - z) * dz;
+      assert.ok(!v.over && !v.bumped && v.knocked < 0.5, 'step or obstruction at ' + s);
+      if (s > 38 && s < len - 26) {
+        assert.ok(Math.abs(v.y - deckY(s)) < 0.22);
+        assert.ok(-direction * v.camPitch > 9);
+      }
+      if (direction === 1 ? s > len + 5 : s < -7) { end = true; break; }
+    }
+    assert.ok(end, 'stuck at ' + s);
+  }
+  shade.dispose();
+});

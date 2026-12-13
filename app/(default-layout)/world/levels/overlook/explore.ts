@@ -8,12 +8,9 @@
 // boards to jump from by the telescope and a rope back up the cliff (edge.ts),
 // and a blanket by the fire to sit on.
 //
-// The camp's own framed view is not to change. So: nothing here stands on the
-// cliff top where that view could see it (the stair hangs below the lip of
-// the shoulder, under a pine; what is in the tent is only there on foot); the
-// rest is down in the valley or far out, a few dark pixels at most; and every
-// light and glow here is driven only while somebody is walking, and put out
-// again when they step back (see explore()).
+// The trestle runs through the bottom of the camp's view. The same
+// timbers are there on the page as when somebody steps in. The stair
+// still hangs below the lip of the shoulder, under a pine.
 import { type BufferAttribute, type Group, Mesh, type ShaderMaterial, type Texture, Vector3 } from 'three';
 import { dirFrom, pointLight } from '../../engine/atmos';
 import { type BakedLight, Builder, type V3 } from '../../engine/builder';
@@ -35,6 +32,8 @@ import { Keep } from './keep';
 import { MOODS, MOOD_ORDER, type Mood } from './moods';
 import { ROAD, SEA, TOP_WAY, brinkZ, heightAt } from './terrain';
 import { laid, layPatch, layWay } from './ways';
+import { Trestle } from './trestle';
+import type { Shade } from '../../engine/shade';
 
 /** The cabin by the shore. Its shell is built with the valley's other
  *  woodwork (from the camp it is the dark hut with a light on that it always
@@ -155,17 +154,6 @@ export function cabinShell(wood: Builder) {
   at().translate(px, through + 1.1, pz).prism(0.22, 0.03, 0.16, 6, { color: iron, colorTop: iron, capBottom: true });
 }
 
-/** The timber ramp that carries the pickup's track from the cliff top down to the valley floor: where it
- *  leaves the top, where it lands, and how wide its deck is. It is only there while somebody is in the world. */
-export const TRESTLE = { top: [43.9, -3.3] as [number, number], foot: [-45.9, -133.3] as [number, number], width: 5, level: 8, ease: 0.16 };
-/** How far below its head the ramp's deck is, as a share of its whole fall, a given share of the way
- *  along its slope: it leaves the cliff level, tips over gently, and then runs straight down. */
-const rampFall = (u: number) => (u <= TRESTLE.ease ? (u * u) / (TRESTLE.ease * (2 - TRESTLE.ease)) : (2 * u - TRESTLE.ease) / (2 - TRESTLE.ease));
-/** The pickup's track across the cliff top, from where it is parked round to the head of the ramp. */
-export const TRACK_TOP: [number, number][] = [[17.6, -3.6], [22, 2.6], [29.5, 10.2], [36.5, 15.6], [43, 17.5], [47, 16.4], [49.9, 13.5], [51, 9.5], [49.6, 4.9], [46.6, 0.6]];
-/** ...and along the valley floor, from the foot of the ramp to the trail and down it to the pier. */
-export const TRACK_VALLEY: [number, number][] = [[-45.9, -133.3], [-47.2, -139.2], [-43.8, -144.4], [-39.3, -145.8], [-30, -146], [-20, -145], [-10, -143.2], [-2, -142.6], [3.5, -144.5], [7, -152], [8.8, -162], [10.5, -176], [10.4, -190], [12.2, -199]];
-
 /** A brass-bound telescope on a wooden tripod, standing at (x, y, z) with y the
  *  ground there. `aim` is the compass bearing it points along, in radians;
  *  `tilt` how far above level. Legs go into `wood`, the instrument into `metal`. */
@@ -212,6 +200,7 @@ export interface Ctx {
   glows: GlowBatch;
   flames: FlameBatch;
   solid: Solid;
+  shade: Shade;
   /** a pool of small bright points, for spray */
   spray: Particles;
   gate: Gate;
@@ -387,10 +376,7 @@ export class Explore {
   quay = { x: 0, z: 0 };
   /** the same, for things made of metal */
   private plates: number[][] = [];
-  /** the ramp and the pickup's tracks: built the first time somebody steps in, and shown only while they are in */
-  private drive: Mesh[] | null = null;
-  private ramp = { x: 0, z: 0, dx: 0, dz: 1, len: 1, y0: 0, y1: 0 };
-  private rampSign = new Vector3();
+  readonly trestle: Trestle;
 
   constructor(private c: Ctx) {
     const wood = new Builder();
@@ -438,20 +424,6 @@ export class Explore {
     });
     this.edge = new Edge({ engine: c.engine, root: c.root, tex: c.tex, solid: c.solid, boards: this.boards });
     this.interactables.push(...this.edge.interactables);
-    // (the sign at the head of the pickup's ramp: the ramp itself is built the first time somebody steps in)
-    {
-      const [tx, tz] = TRESTLE.top;
-      const [fx, fz] = TRESTLE.foot;
-      const len = Math.hypot(fx - tx, fz - tz);
-      const head = Math.atan2((fx - tx) / len, (fz - tz) / len);
-      const sx = tx - ((fx - tx) / len) * 5 + Math.cos(head) * 3.3;
-      const sz = tz - ((fz - tz) / len) * 5 - Math.sin(head) * 3.3;
-      this.rampSign.set(sx, heightAt(sx, sz), sz);
-      this.thing('ramp-sign', 'Read the sign', new Vector3(sx, this.rampSign.y + 1.3, sz), 0.6, () =>
-        this.read('ramp-sign', [['THE OLD LOG RAMP.', 'ONE TRUCK AT A TIME.', 'LOW GEAR. MIND THE EDGE.']], this.rampSign),
-      );
-    }
-
     const shared = c.engine.shared;
     const add = (b: Builder, mat: ShaderMaterial, solid = false) => {
       if (!b.triangles) return null;
@@ -500,6 +472,7 @@ export class Explore {
     const fence = new Mesh(rails.build());
     c.solid.add(fence, { floor: false });
     fence.geometry.dispose();
+    this.trestle = new Trestle(c, c.shade, this.meshes, this.boards);
     this.paintRunes();
   }
 
@@ -1385,164 +1358,10 @@ export class Explore {
     );
   }
 
-  /** The pickup's way down: a level track across the top, a long timber ramp on trestles from the lip of
-   *  the cliff to the valley floor, and a track on from its foot to the trail and the pier. */
-  private buildDrive() {
-    const c = this.c;
-    const wood = new Builder();
-    const walk = new Builder();
-    const ruts = new Builder();
-    // (the land itself where nothing can be stood on: a cliff face is not a floor)
-    const ground = (x: number, z: number) => {
-      const g = c.solid.floor(x, z, 1e9);
-      return g > -1e8 ? g : heightAt(x, z);
-    };
-    const [tx, tz] = TRESTLE.top;
-    const [fx, fz] = TRESTLE.foot;
-    const len = Math.hypot(fx - tx, fz - tz);
-    const dx = (fx - tx) / len;
-    const dz = (fz - tz) / len;
-    // (its head stands just proud of the turf all the way back along the boards that lead onto it)
-    const y0 = Math.max(heightAt(tx, tz), heightAt(tx - dx * 2.7, tz - dz * 2.7), heightAt(tx - dx * 5.4, tz - dz * 5.4)) + 0.12;
-    const y1 = heightAt(fx, fz) + 0.06;
-    const yaw = Math.atan2(dx, dz);
-    const W = TRESTLE.width;
-    this.ramp = { x: tx, z: tz, dx, dz, len, y0, y1 };
-    const SPANS = 22;
-    const span = len / SPANS;
-    const deckY = (s: number) => this.deckY(s);
-    const at = (b: Builder, s: number, lift = 0) => b.reset().translate(tx + dx * s, deckY(s) + lift, tz + dz * s).rotateY(yaw);
-    const plank: RGB = [0.66, 0.6, 0.54];
-    const plankHi: RGB = [0.95, 0.88, 0.8];
-    for (let i = 0; i < SPANS; i++) {
-      const [s0, s1] = [i * span, (i + 1) * span];
-      const [ya, yb] = [deckY(s0), deckY(s1)];
-      const tilt = Math.atan2(ya - yb, span);            // how steeply this length of it falls
-      const slope = Math.hypot(span, ya - yb);           // and how long it is, measured along the deck
-      // (each length is laid from the middle of its own chord)
-      const mid = (b: Builder, lift: number) => b.reset().translate(tx + dx * (s0 + s1) / 2, (ya + yb) / 2 + lift, tz + dz * (s0 + s1) / 2).rotateY(yaw).rotateX(tilt);
-      // the deck, and two heavy beams under it
-      mid(wood, -0.3).box(W, 0.3, slope + 0.06, plank, plankHi, 0.3);
-      // What is driven on is its top and nothing else, one length joined to the next along the very edge
-      // they share. (As a box to each length, the end of every box was a wall across the deck at each
-      // trestle, standing just proud of the length below it: a truck's nose met it going up, and its
-      // tail was knocked by it going down.)
-      const corner = (at: number, side: number, lift = 0): V3 => [tx + dx * at + dz * side, deckY(at) + lift, tz + dz * at - dx * side];
-      walk.reset().quad(corner(s0, -W / 2), corner(s0, W / 2), corner(s1, W / 2), corner(s1, -W / 2));
-      for (const side of [-1.5, 1.5]) mid(wood, -0.62).translate(side, 0, 0).box(0.28, 0.34, slope + 0.06, DARK, WOOD_A, 0.5);
-      // a rail either side: two bars on posts (and something solid, as tall as the rail, to keep a truck on)
-      for (const side of [-1, 1]) {
-        const rx = side * (W / 2 - 0.12);
-        for (const h of [0.5, 0.98]) mid(wood, h).translate(rx, 0, 0).box(0.09, 0.1, slope + 0.06, WOOD_A, WOOD_B, 0.6);
-        at(wood, s0, -0.05).translate(rx, 0, 0).box(0.14, 1.17, 0.14, DARK, WOOD_A, 0.6);
-        // (the same goes for what keeps a truck on: one upright sheet along each side, with no ends to it)
-        walk.reset().quad(corner(s0, rx, 0.05), corner(s1, rx, 0.05), corner(s1, rx, 1.12), corner(s0, rx, 1.12));
-      }
-    }
-    // the trestles that carry it: a pair of legs under each joint, a beam across their heads, and braces
-    for (let i = 1; i < SPANS; i++) {
-      const s = i * span;
-      const px = tx + dx * s;
-      const pz = tz + dz * s;
-      const top = deckY(s) - 0.62;
-      const feet = [-1, 1].map((side) => heightAt(px + Math.cos(yaw) * side * 2.15, pz - Math.sin(yaw) * side * 2.15) - 0.8);
-      const low = Math.min(feet[0], feet[1]);
-      const tall = top - low;
-      if (tall < 0.7) continue;
-      [-1, 1].forEach((side, k) => {
-        at(wood, s, 0).translate(side * 2.15, feet[k] - deckY(s), 0).box(0.3, top - feet[k], 0.3, DARK, WOOD_A, 0.5);
-        // (a leg gets in the way of whatever is down among them, and of nothing that is up on the deck:
-        // the deck above the next trestle uphill is higher than a truck's own wheels)
-        c.solid.circle(px + Math.cos(yaw) * side * 2.15, pz - Math.sin(yaw) * side * 2.15, 0.24, feet[k], top - 1.6);
-      });
-      at(wood, s, -0.92).box(W + 0.3, 0.3, 0.34, DARK, WOOD_A, 0.5);
-      if (tall > 3.4) {
-        // cross braces, in pairs up the height of it
-        const tiers = Math.min(6, Math.max(1, Math.round(tall / 6.5)));
-        const each = (tall - 0.9) / tiers;
-        for (let t = 0; t < tiers; t++) {
-          const mid = top - 0.6 - (t + 0.5) * each - deckY(s);
-          const run = Math.hypot(4.3, each);
-          for (const side of [-1, 1]) at(wood, s, mid).translate(0, 0, side * 0.2).rotateZ(side * Math.atan2(4.3, each)).translate(0, -run / 2, 0).box(0.13, run, 0.1, WOOD_A, WOOD_B, 0.5);
-          if (t > 0) at(wood, s, mid + each / 2).translate(0, -0.1, 0).box(4.6, 0.2, 0.16, DARK, WOOD_A, 0.5);
-        }
-      }
-    }
-    // boards laid on the turf at its head, and a sign
-    const head = Math.atan2(dx, dz);
-    wood.reset().translate(tx - dx * 2.6, y0 - 0.07, tz - dz * 2.6).rotateY(head).box(W, 0.1, 5.4, plank, plankHi, 0.3);
-    walk.reset().translate(tx - dx * 2.6, y0 - 0.07, tz - dz * 2.6).rotateY(head).box(W, 0.1, 5.4);
-    this.boards.push([tx - dx * 2.6, tz - dz * 2.6, head, W / 2, 2.8, y0 - 0.6, y0 + 0.8]);
-    const sign = this.rampSign;
-    wood.reset().translate(sign.x, sign.y - 0.2, sign.z).box(0.12, 1.9, 0.12, DARK, WOOD_A, 0.7);
-    wood.reset().translate(sign.x, sign.y + 1.1, sign.z).rotateY(head + 0.2).box(1.3, 0.5, 0.05, WOOD_A, WOOD_B, 1.2);
-
-    // Wheel tracks, worn into the grass: two ruts along a line, laid on whatever the ground is there. (For
-    // much of their length that is the road, itself laid a hand's breadth over the land: so they lie a
-    // hand's breadth over that, and are drawn nearer than anything else that is laid. They were a
-    // finger's breadth above the road, and flickered through it.)
-    const rut: RGB = [0.5, 0.42, 0.34];
-    const lay = (line: [number, number][]) => {
-      // (walk the line in short steps, so the ruts follow the ground)
-      const pts: [number, number][] = [];
-      for (let i = 0; i < line.length - 1; i++) {
-        const [ax, az] = line[i];
-        const [bx, bz] = line[i + 1];
-        const n = Math.max(1, Math.round(Math.hypot(bx - ax, bz - az) / 0.9));
-        for (let k = i ? 1 : 0; k <= n; k++) pts.push([ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n]);
-      }
-      for (const off of [-0.8, 0.8]) {
-        let prev: [V3, V3] | null = null;
-        pts.forEach(([x, z], i) => {
-          const [nx, nz] = pts[Math.min(i + 1, pts.length - 1)];
-          const [qx, qz] = pts[Math.max(i - 1, 0)];
-          const l = Math.hypot(nx - qx, nz - qz) || 1;
-          const rx = (nz - qz) / l;
-          const rz = -(nx - qx) / l;
-          const edge = (o: number): V3 => {
-            const ex = x + rx * o;
-            const ez = z + rz * o;
-            return [ex, ground(ex, ez) + 0.085, ez];
-          };
-          const cur: [V3, V3] = [edge(off - 0.24), edge(off + 0.24)];
-          if (prev) ruts.quad(prev[1], prev[0], cur[0], cur[1], [0, i * 0.4, 0.3, i * 0.4 + 0.4], rut);
-          prev = cur;
-        });
-      }
-    };
-    lay(TRACK_TOP);
-    lay(TRACK_VALLEY);
-
-    const shared = c.engine.shared;
-    const meshes = [new Mesh(wood.build(), psxMaterial(shared, { map: c.tex.wood, vertexColors: true, texFade: [140, 420] })), new Mesh(ruts.build(), laid(psxMaterial(shared, { map: c.tex.ground, vertexColors: true, twoSided: true, texFade: [60, 200] }), 3.5))];
-    for (const m of meshes) {
-      m.frustumCulled = false;
-      c.root.add(m);
-      this.meshes.push(m);
-    }
-    const ghost = new Mesh(walk.build());
-    c.solid.add(ghost);
-    ghost.geometry.dispose();
-    this.drive = meshes;
-  }
-
-  /** How high the ramp's deck is, `s` metres along it from its head. */
-  private deckY(s: number) {
-    const r = this.ramp;
-    if (s <= TRESTLE.level) return r.y0;
-    return r.y0 - (r.y0 - r.y1) * rampFall((s - TRESTLE.level) / (r.len - TRESTLE.level));
-  }
-
   /** What somebody at (x, z) with their feet at y is standing on, if it is something built: boards or
    *  plating. Null on the land itself (the level answers for that). */
   built(x: number, z: number, y: number): 'wood' | 'metal' | null {
-    // (the ramp: under it is the valley, so it is only boards for whoever is at the height of its deck)
-    const r = this.ramp;
-    if (this.drive) {
-      const s = (x - r.x) * r.dx + (z - r.z) * r.dz;
-      const off = Math.abs((x - r.x) * r.dz - (z - r.z) * r.dx);
-      if (s > -0.5 && s < r.len + 0.5 && off < TRESTLE.width / 2 + 0.2 && Math.abs(y - this.deckY(clamp(s, 0, r.len))) < 1.3) return 'wood';
-    }
+    if (this.trestle.spans(x, z, y)) return 'wood';
     const inside = (b: number[]) => {
       if (y < b[5] || y > b[6]) return false;
       const dx = x - b[0];
@@ -1851,6 +1670,7 @@ export class Explore {
     const u = e.shared;
     const eye = this.tmp.set(p.x, p.y + 1.5, p.z);
 
+    this.trestle.tick(vehicle);
     this.dock.tick(dt, p);
     this.keep.tick(dt, p);
     this.edge.tick(dt, p);
@@ -1949,7 +1769,7 @@ export class Explore {
     // footsteps, strokes, the boat's wash
     const moved = Math.hypot(p.x - this.last.x, p.z - this.last.z);
     this.last.set(p.x, p.y, p.z);
-    if (vehicle) {
+    if (vehicle && vehicle.surface === 'water' && !vehicle.airborne && vehicle.y <= SEA + 1.35) {
       const sp = Math.abs(vehicle.speed);
       if (sp > 1.5 && (this.wake -= dt) < 0) {
         this.wake = 0.07;
@@ -1969,7 +1789,7 @@ export class Explore {
         const ahead = 66 + sp * 3.6;
         c.surface(vehicle.x + Math.sin(hr) * ahead + Math.cos(hr) * side * 40, vehicle.z - Math.cos(hr) * ahead + Math.sin(hr) * side * 40, Math.PI - hr);
       }
-    } else if (p.swimming) {
+    } else if (!vehicle && p.swimming) {
       // (what swimming and walking sound like is the engine's business: see steps.ts. What they do to the water is ours.)
       if (p.splashed) {
         for (let i = 0; i < 18; i++) this.spray(p.x, p.z, 3.5);
@@ -2112,8 +1932,6 @@ export class Explore {
     this.warp.explore(on);
     this.dock.explore(on);
     this.keep.explore(on);
-    if (on && !this.drive) this.buildDrive();
-    for (const m of this.drive ?? []) m.visible = on;
     if (on) return;
     this.lantern = 1;
     this.swingA = this.swingV = 0;
