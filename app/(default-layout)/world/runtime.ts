@@ -415,11 +415,16 @@ export class Runtime {
         break;
       case 'e': case 'enter': if (down) e.use(); break;
       case 'f': if (down) this.fullscreen(); break;
+      case 'm': if (down) this.toggleSound(); break;
       case 'v': if (down) e.explore.seat = !e.explore.seat; break;
-      case 'h':
-        // the horn of whatever is being driven; on foot, the reminder of which keys do what
-        if (down && e.explore.vehicle) c.horn = true;
-        else if (down) e.explore.hint = 10;
+      case 'h': case '/': case '?':
+        if (!down) break;
+        if (key.toLowerCase() === 'h' && e.explore.vehicle) c.horn = true;
+        else {
+          const open = e.explore.hint > 0 && e.explore.help;
+          e.explore.help = !open;
+          e.explore.hint = open ? 0 : 12;
+        }
         break;
       case 'escape': if (down) this.exitExplore(); break;
       default: return false;

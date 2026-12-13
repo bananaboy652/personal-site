@@ -403,19 +403,24 @@ export class Hud {
       const sailing = ex.vehicle?.o.kind === 'boat';
       const hints = e.touch
         ? flying
-          ? ['Lever for throttle', 'Below notch to brake', 'Stick to roll', 'Pull back to climb', 'Drag to look']
+          ? ['Lever for throttle', 'Pull back to climb']
           : sailing
-            ? ['Stick to sail and steer', 'Drag to look', 'Get out any time']
+            ? ['Stick to sail and steer']
           : ex.vehicle
-            ? ['Stick to drive', 'Pull back to brake', 'Drag to look']
-            : ['Push far to run', 'Drag to look', 'Tap to use', 'Hold Hook to swing']
+            ? ['Stick to drive', 'Pull back to brake']
+            : ['Push far to run', 'Drag to look', 'Tap to use']
         : flying
-          ? ['W S throttle    A D roll    Space pull up    Shift push down', 'To turn: roll, then pull    Held, either goes right round', 'Hold S: brakes    H horn    V view    E get out (any time)', 'Arrow keys: a stick, for those who want one    Esc back']
+          ? ['W S throttle    A D roll', 'Space pull up    Shift push down', 'V view    E get out    / keys']
           : sailing
-            ? ['W ahead    S astern    A D the tiller', 'E get out (any time)    V view    F full screen    Esc back']
+            ? ['W S sail    A D steer', 'V view    E get out    / keys']
           : ex.vehicle
-            ? ['W drive    S brake, then back up    A D steer    Space handbrake', 'H horn    E get out    V view    F full screen    Esc back']
-            : ['W A S D move    Shift run    Space jump    E use', 'Q dash    Hold R or right click to grapple    W reel', `F full screen    ${this.canNote ? 'N note    ' : ''}H these keys    Esc back`];
+            ? ['W S drive    A D steer    Space brake', 'H horn    V view    E get out    / keys']
+            : ['WASD move    Shift run    Space jump    E use', 'Q dash    Hold R to grapple    / keys'];
+      if (ex.help && !e.touch) {
+        if (flying) hints.push('Roll then pull to turn', 'Hold S to brake    H horn');
+        else if (!ex.vehicle) hints.push('Right click also grapples', 'W reel in    S pay out');
+        hints.push(`M sound    F screen    ${this.canNote ? 'N note    ' : ''}Esc back`);
+      }
       const lines: string[] = [];
       const available = this.w * (this.safe.x1 - this.safe.x0) - 24 * u;
       for (const row of hints) {
@@ -440,7 +445,9 @@ export class Hud {
       const bh = (lines.length * 10 + 7) * u;
       const x = Math.round(cx - bw / 2);
       // (thumbs have the foot of the screen: there the lines go up under the buttons at the top)
-      const y = e.touch ? Math.round(this.safe.y0 * this.h + this.css(64) + (this.thumbRows - 1) * this.css(40)) : Math.round(this.safe.y1 * this.h - bh - 12 * u);
+      const dash = flying ? 77 : ex.vehicle && !sailing ? 56 : 0;
+      const lift = dash && x < this.safe.x0 * this.w + (dash + 12) * u ? 20 : 0;
+      const y = e.touch ? Math.round(this.safe.y0 * this.h + this.css(64) + (this.thumbRows - 1) * this.css(40)) : Math.round(this.safe.y1 * this.h - bh - (12 + lift) * u);
       this.panel(x, y, bw, bh, a);
       lines.forEach((l, i) => this.text(l, Math.round(cx - this.measure(l) / 2), y + (4 + i * 10) * u, [INK[0], INK[1], INK[2], a], 1, false));
     }
@@ -464,15 +471,15 @@ export class Hud {
     const gear = v.gear < 0 ? 'R' : `${v.gear}`;
     const speed = `${kmh}`;
     const LAMPS = 8;
-    const bw = 44 * u;
+    const bw = 56 * u;
     const bh = 19 * u;
     // bottom left of the clear part; with thumbs on the screen, between the stick and the button
     const x = this.engine.touch ? Math.round(this.w / 2 - bw / 2) : Math.round(s.x0 * this.w + 8 * u);
     const y = Math.round(s.y1 * this.h - bh - (this.engine.touch ? this.css(18) : 8 * u));
     this.panel(x, y, bw, bh, 0.8);
     this.text(gear, x + 5 * u, y + 4 * u, EMBER, 1, false);
-    this.text(speed, x + bw - 19 * u - this.measure(speed), y + 4 * u, INK, 1, false);
-    this.text('KM', x + bw - 16 * u, y + 4 * u, [MUTED[0], MUTED[1], MUTED[2], 0.9], 1, false);
+    this.text(speed, x + bw - 31 * u - this.measure(speed), y + 4 * u, INK, 1, false);
+    this.text('KM/H', x + bw - 28 * u, y + 4 * u, [MUTED[0], MUTED[1], MUTED[2], 0.9], 1, false);
     const lit = Math.round(Math.max(0, Math.min(1, v.rpm)) * LAMPS);
     for (let i = 0; i < LAMPS; i++) {
       const on = i < lit;
@@ -489,7 +496,7 @@ export class Hud {
     const speed = `${Math.round(v.airspeed * 3.6)}`;
     const high = `${Math.max(0, Math.round(v.height))}`;
     const LAMPS = 8;
-    const bw = 66 * u;
+    const bw = 77 * u;
     const bh = 19 * u;
     // bottom left of the clear part; with thumbs on the screen, between the stick and the lever
     const x = this.engine.touch ? Math.round(this.w / 2 - bw / 2) : Math.round(s.x0 * this.w + 8 * u);
@@ -497,7 +504,7 @@ export class Hud {
     const dim: RGBA = [MUTED[0], MUTED[1], MUTED[2], 0.9];
     this.panel(x, y, bw, bh, 0.8);
     this.text(speed, x + 19 * u - this.measure(speed), y + 4 * u, INK, 1, false);
-    this.text('KM', x + 22 * u, y + 4 * u, dim, 1, false);
+    this.text('KM/H', x + 22 * u, y + 4 * u, dim, 1, false);
     this.text(high, x + bw - 11 * u - this.measure(high), y + 4 * u, INK, 1, false);
     this.text('M', x + bw - 8 * u, y + 4 * u, dim, 1, false);
     const lit = Math.round(Math.max(0, Math.min(1, v.power)) * LAMPS);

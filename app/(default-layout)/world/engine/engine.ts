@@ -347,7 +347,8 @@ export class Engine {
   /** what their keys or thumbs are asking for */
   readonly controls: Controls = { f: 0, r: 0, run: false, jump: false, up: 0 };
   /** walking-about state: `t` runs 0..1 as the camera goes from the framed view to the eye */
-  readonly explore = { on: false, t: 0, vehicle: null as Vehicle | null, orbit: 0, seat: false, hint: 0, idle: 0 };
+  private knownControls = new Set<string>();
+  readonly explore = { on: false, t: 0, vehicle: null as Vehicle | null, orbit: 0, seat: false, hint: 0, help: false, idle: 0 };
   /** something has hold of the walker and moves them itself (see hold) */
   private carry: ((dt: number, pl: Player) => boolean) | null = null;
   /** what is under a walker's feet: the level's ground, and whatever of its vehicles can be stood on (deck.ts) */
@@ -1151,13 +1152,14 @@ export class Engine {
       pl.place(c.x, g > -1e8 ? g : c.y - pl.eye, c.z, this.pose.yaw);
     }
     pl.pitch = start?.pitch ?? clamp(this.pose.pitch, -25, 25);
-    Object.assign(ex, { on: true, vehicle: null, orbit: 0, seat: false, hint: 10, idle: 0 });
+    Object.assign(ex, { on: true, vehicle: null, orbit: 0, seat: false, hint: this.knownControls.has('foot') ? 0 : 6.5, help: false, idle: 0 });
     Object.assign(this.controls, { f: 0, r: 0, run: false, jump: false, up: 0 });
     this.hovered = null;
     if (stop) {
       ex.t = 1;
       ex.hint = 0;
     }
+    if (!stop) this.knownControls.add('foot');
     level.explore?.(true);
     this.asleep = false;
     this.audio.setInside(true);
@@ -1233,13 +1235,16 @@ export class Engine {
     }
     if (v) this.riding = null;
     ex.vehicle = v;
+    ex.help = false;
+    ex.hint = 0;
     // (nothing an aeroplane's stick or lever was last asked for is carried into the next thing)
     this.controls.stick = 0;
     this.controls.power = undefined;
     if (v) {
       v.occupied = true;
       ex.orbit = 0;
-      ex.hint = 8;
+      ex.hint = this.knownControls.has(v.o.kind) ? 0 : v.o.kind === 'plane' ? 5 : 4.2;
+      this.knownControls.add(v.o.kind);
       pl.pitch = 0;
     }
   }
