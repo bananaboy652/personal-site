@@ -75,6 +75,27 @@ export class Momentum {
     Object.assign(a, { x, y, z, vx: dx * g, vy: dy * g, vz: dz * g });
   }
 
+  /** A friend on the other end gives the line a flick. Only the
+   * part along it changes direction. A running start across it still
+   * counts, and so does the height of the drop that led into it. */
+  flick(p: Player, back: boolean) {
+    if (!this.attached) return;
+    const x = this.pin.x - p.x, z = this.pin.z - p.z;
+    const d = Math.hypot(x, z);
+    const a = d < 0.08 ? Math.sin(rad(p.yaw)) : x / d;
+    const b = d < 0.08 ? -Math.cos(rad(p.yaw)) : z / d;
+    const along = p.vx * a + p.vz * b;
+    const speed = Math.max(0, back ? -along : along, Math.abs(along) * 0.82);
+    const give = Math.min(12, Math.max(0, -p.vy * 0.34));
+    const out = Math.max(speed, Math.min(36, 15 + 0.66 * speed));
+    const push = (back ? -out : out) - along;
+    p.vx += push * a;
+    p.vz += push * b;
+    p.vy = Math.max(p.vy, 14.7 + Math.min(6, speed * 0.22) + give);
+    p.onGround = p.swimming = false;
+    this.release();
+  }
+
   /** True while the feet should be free of braking. A very early
    *  second tap is kept for the last tenth of a second of recovery. */
   start(p: Player, c: Controls, dt: number) {

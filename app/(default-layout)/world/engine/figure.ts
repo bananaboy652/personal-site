@@ -64,7 +64,7 @@ export type Part = 'body' | 'head' | 'top' | 'bare';
 export type Face = 'neutral' | 'happy' | 'focus' | 'surprised' | 'sleepy' | 'wink';
 
 /** Something it does once, over whatever pose it is in, and then stops. */
-export type Emote = 'wave' | 'nod' | 'shake' | 'shrug' | 'laugh' | 'think' | 'reach';
+export type Emote = 'wave' | 'nod' | 'shake' | 'shrug' | 'laugh' | 'think' | 'reach' | 'catch';
 
 export type V3 = [number, number, number];
 /** A patch of a texture as texture coordinates: u0, v0, u1, v1 (v runs up). */
@@ -701,7 +701,7 @@ const SELF_BACK = 0.25;
 const SELF_DOWN = 0.22;
 const HIDDEN = new MeshBasicMaterial({ visible: false });
 const FACES: Face[] = ['neutral', 'happy', 'focus', 'surprised', 'sleepy', 'wink'];
-const EMOTE_TIME: Record<Emote, number> = { wave: 1.9, nod: 1.0, shake: 1.1, shrug: 1.3, laugh: 1.6, think: 2.6, reach: 2.9 };
+const EMOTE_TIME: Record<Emote, number> = { wave: 1.9, nod: 1.0, shake: 1.1, shrug: 1.3, laugh: 1.6, think: 2.6, reach: 2.9, catch: 0.72 };
 
 const E = new Euler(0, 0, 0, 'YXZ');
 const M4 = new Matrix4();
@@ -2027,6 +2027,16 @@ export class Figure {
       o.hr -= 0.16 * w;
       o.hy += 0.12 * w;
       o.hp += 0.08 * w;
+    } else if (em === 'catch') {
+      this.reachOut(o, smooth(0, 0.14, u) * (1 - smooth(0.55, 1, u)));
+      // Close on the line, then throw the empty hand up after it.
+      const throwUp = smooth(0.28, 0.48, u) * (1 - smooth(0.54, 1, u));
+      const grip = smooth(0.07, 0.16, u) * (1 - smooth(0.34, 0.45, u));
+      this.toward(o, J.fing[1], grip, 0, 0, -1.1);
+      this.toward(o, J.thumb[1], grip, 0, 0, 0.73);
+      this.toward(o, J.arm[1], throwUp, lying ? 1.88 : 2.41, 0, 0.49);
+      this.toward(o, J.fore[1], throwUp, 0.41, 0, 0.12);
+      o.hp += throwUp * 0.18;
     } else if (em === 'reach') this.reachOut(o, w);
   }
 

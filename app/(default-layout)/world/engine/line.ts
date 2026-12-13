@@ -119,6 +119,18 @@ export class Line {
     return false;
   }
 
+  /** What caught it, including the moving pieces of a whole model. */
+  heldBy(root: Object3D) {
+    if (!this.pulling) return false;
+    for (let part = this.which; part; part = part.parent) if (part === root) return true;
+    return false;
+  }
+
+  /** Move the pin itself, for the hand that takes it. */
+  shift(point: Vector3) {
+    this.which?.worldToLocal(this.local.copy(point));
+  }
+
   private letGo(p: Player, a: AudioEngine) {
     if (this.pulling) {
       const v = Math.hypot(p.vx, p.vy, p.vz);

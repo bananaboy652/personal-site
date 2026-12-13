@@ -1494,6 +1494,7 @@ export class Engine {
     }
     if (pl.flying || c !== this.controls || this.free.on) this.dropLine();
     else this.grapple.before(pl, c, dt, this.scene, this.audio);
+    this.people.will?.intercept(this.grapple, dt);
     pl.update(dt, c, ground, water);
     this.grapple.after(pl, dt, this.audio);
     // which deck they are on now, if any: the floor under their feet (or under their jump) is its floor

@@ -400,3 +400,18 @@ test('The boat can ride out of the swell, stay still on the hoist and back out a
   start();
   assert.ok(boat.z < SLIP.z - 6, 'the raised lip catches the bow');
 });
+
+test('A catch keeps the swing across the line and the dash ready in either direction', () => {
+  for (const back of [true, false]) {
+    const p = new Player();
+    p.place(0, 21, 0, 0);
+    p.motion.catch(p, 0, 0.5, -12);
+    Object.assign(p, { vx: 17.3, vy: -23, vz: -43 });
+    p.motion.flick(p, back);
+    assert.equal(p.vx, 17.3);
+    assert.ok(p.vy > 24);
+    assert.ok(back ? p.vz > 33 : p.vz <= -43);
+    assert.ok(!p.motion.attached && !p.onGround);
+    assert.equal(p.motion.ready, 1);
+  }
+});
