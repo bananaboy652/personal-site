@@ -1166,3 +1166,25 @@ test('The lift leaves a clear walk to a plane on the right gear and a straight d
     v.dispose();
   }
 });
+
+test('There is footing all the way from the last winding stone onto the upper shrine', async () => {
+  const { Mesh } = await import('three');
+  const { Builder } = await world('engine/builder');
+  const { Ground, Hull } = await world('levels/switchback/road');
+  const { at, buildTerrain, tOf, nOf } = await world('levels/switchback/terrain');
+  const { buildShrine } = await world('levels/switchback/shrine');
+  const floor = new Ground().add(new Mesh(buildTerrain()));
+  const hull = new Hull(), ghost = new Builder(), fence = new Builder();
+  const wood = new Builder(), stone = new Builder(), snow = new Builder(), bits = new Builder();
+  const shrine = buildShrine({ wood, stone, snow, bits, hull, fence, ghost, ground: (x, z) => floor.surface(x, z) });
+  for (const b of [wood, stone, snow, bits]) hull.commit(floor, b, b.build());
+  floor.add(new Mesh(ghost.build()), { wall: false });
+  const start = shrine.way.at(-4), end = shrine.way.at(-3);
+  const n = nOf(end.x, end.z);
+  for (let t = tOf(start.x, start.z); t > tOf(end.x, end.z); t -= 0.003) {
+    for (const offset of [-0.2, 0, 0.2]) {
+      const [x, z] = at(t, n + offset);
+      assert.ok(Math.abs(floor.floor(x, z, end.y + 0.16) - end.y) < 0.09, 'gap at ' + t + ', ' + (n + offset));
+    }
+  }
+});

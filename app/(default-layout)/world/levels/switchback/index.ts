@@ -62,7 +62,8 @@ import { PASS_STOP as SHELTER, forecourt, layBy, shelter, waitAt } from './shelt
 import { lineFrame } from './station';
 import { Passenger } from './passenger';
 import { buildShrine, shrineCedars } from './gate';
-import { EMBER, type Fox, TRUCK, type Truck, buildFox, buildPole, buildTruck, buildVending } from './props';
+import { buildFox, type Fox } from './fox';
+import { EMBER, TRUCK, type Truck, buildPole, buildTruck, buildVending } from './props';
 import { stairGap } from './springWalk';
 import { Ground, Hull, type P3, benchNear, inGap } from './road';
 import { Emitters, lampBuzz, machineHum, sockFlap, wireSong } from './sound';
@@ -155,11 +156,16 @@ const CLOUD: Hour = {
   clouds: 1.15,
 };
 
-/** Pines that stood where the loop bridge now leaves the lay-by and comes
- *  down, and two at the shrine up the mountain: one whose boughs hung across
- *  the way up to it, and one that stood in the side of its stage. (None of
- *  them could be seen from the bend.) Which, of plantPines(). */
-const FELLED = [10, 12, 355, 406, 763, 771];
+/** Leave the outside of the loop, the shrine's stage and the turn at
+ * the head of its stair clear. Tree numbers shift whenever somebody
+ * plants a new wood further down the valley. */
+function clearPines(t: number, n: number) {
+  if (t > 19 && t < 26 && n > 6 && n < 16) return true;
+  if (t > 28 && t < 41 && n < -22 && n > -33) return true;
+  if (t > 35.8 && t < 41.4 && n > -22 && n < -13) return true;
+  const w = -7.6 - n;
+  return w > 1 && Math.abs(t - 1.85 + 0.308 * w) < 3.85 + w * 0.118;
+}
 
 const MOON: [number, number, number] = [25.5, 19, 2.4];
 const TOWER_AZ = 22;
@@ -448,7 +454,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
         if (this.feed) this.flicker = 0.78;
       }),
       { id: 'mirror', label: 'Look in the mirror', center: this.mirrorPos, radius: 0.5, reach: 60, onClick: () => this.look() },
-      { id: 'fox', label: 'Say hello', center: this.fox.pos, radius: 0.42, marker: false, hidden: () => this.fox.state !== 'sit', onClick: () => this.shooFox() },
+      { id: 'fox', label: 'Say hello', center: this.fox.pos, radius: 0.42, marker: false, hidden: () => this.fox.state !== 'sit' || this.tag.mode === 'lead', onClick: () => this.shooFox() },
       { id: 'train', label: 'Wave at the train', center: this.train.pos, radius: 40, reach: 4000, hidden: () => this.train.t > RUN_OUT || (this.engine.exploring && this.train.pos.distanceTo(this.engine.camera.position) < 320), onClick: () => this.whistle() },
       this.radio.interactable,
       this.gate.interactable,
@@ -805,7 +811,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     for (const at of [0, 0.12]) a.noise({ dur: 0.06, gain: 0.04, f: [1900, 2800], q: 1.5, at, pan: 0.1, send: 0.4 });
     if (this.engine.exploring) {
       // on foot it does not run off: it has somewhere to show you
-      if (this.tag.mode === 'shrine') return;
+      if (this.tag.mode === 'shrine' || this.tag.mode === 'lead') return;
       this.tag.mode = 'lead';
       this.tag.leg = 0;
       this.tag.wait = 0;
@@ -946,10 +952,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     const snowline = drawnLand(land, ...at(105, 862), 400);
     const shoulder = drawnLand(land, ...at(145, 117), 133);
     const uphill = drawnLand(land, ...at(23, -38), 102);
-    const pines = plantPines().filter((tree, i) => {
-      const t = tOf(tree.x, tree.z), w = -7.6 - nOf(tree.x, tree.z);
-      return !FELLED.includes(i) && !(w > 1 && Math.abs(t - 1.85 + 0.308 * w) < 3.85 + w * 0.118);
-    });
+    const pines = plantPines().filter(({ x, z }) => !clearPines(tOf(x, z), nOf(x, z)));
     for (const t of pines) {
       const n = nOf(t.x, t.z), u = tOf(t.x, t.z);
       // Trees stand on the triangles the traveller sees. The difference
@@ -1556,6 +1559,10 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     if (walking && this.tag.mode === 'home' && this.fox.state === 'sit') this.tag.mode = 'tag';
     if (walking && this.tag.mode !== 'home') this.updateFoxAfoot(dt, time);
     else this.updateFox(dt, time);
+    this.foxModel.animate(e, dt, time, () => {
+      const g = this.foxModel.group.position;
+      return this.afield?.surface(g.x, g.z, g.y) === 'wood';
+    });
     this.afield?.update(dt, time, beyond);
 
     // the page scrolled down: the snow sets in with the cloud
@@ -1837,19 +1844,13 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
         const kk = clamp(s / len);
         const x = lerp(ax, bx, kk);
         const z = lerp(az, bz, kk);
-        const bob = Math.abs(Math.sin(time * 14)) * 0.05;
-        m.group.position.set(x, heightAt(x, z) + bob, z);
+        m.group.position.set(x, heightAt(x, z), z);
         m.group.rotation.set(0, Math.atan2((bx - ax) * dir, (bz - az) * dir), 0);
         f.pos.set(x, heightAt(x, z) + 0.3, z);
         break;
       }
       s -= len;
     }
-    const swing = Math.sin(time * 14) * 0.75;
-    m.legsA.children.forEach((c) => (c.rotation.x = swing));
-    m.legsB.children.forEach((c) => (c.rotation.x = -swing));
-    m.tail.rotation.x = Math.sin(time * 7) * 0.15;
-    if (dt > 0 && this.r() < dt * 7) this.engine.audio.noise({ dur: 0.02, gain: 0.02, type: 'lowpass', f: 700, pan: 0.2 });
   }
 
   /* ---- out in the scene ---- */
@@ -1954,12 +1955,18 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     } else if (tg.mode === 'lead') {
       const way = this.afield.shrine.way;
       const p = way[tg.leg];
-      [tx, tz, speed] = [p.x, p.z, 6.4];
-      if (Math.hypot(p.x - g.x, p.z - g.z) < 0.5) {
+      // The outer kerb of the winding stair is the long way round, but
+      // it keeps the path someone following the fox takes clear of the post.
+      const turning = tg.leg >= way.length - 6 && tg.leg < way.length - 2;
+      const close = turning || (tg.leg > 0 && tg.leg < 8);
+      stop = turning ? 0.115 : 0.3;
+      [tx, tz, speed] = [p.x, p.z, tg.leg === 0 ? 6.4 : close ? 3.47 : 4.84];
+      if (Math.hypot(p.x - g.x, p.z - g.z) < stop + 0.075) {
         if (tg.leg === way.length - 1) {
           tg.mode = 'shrine';
           m.group.rotation.set(0, this.afield.shrine.seatYaw, 0);
-        } else if (toYou < 9) {
+        } else if (toYou < (tg.leg === 0 ? 4.53 : turning ? 1.57 : close ? 1.88 : 3.54)
+          && Math.abs(pl.y - g.y) < (turning ? 1.63 : close ? 1.2 : 2.8)) {
           tg.leg++;
           tg.wait = 0;
         } else if ((tg.wait += dt) > 45) tg.mode = 'tag';               // nobody is coming
@@ -1989,13 +1996,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       m.head.position.set(0, moving ? 0.38 : 0.49, moving ? 0.27 : 0.1);
       m.head.rotation.set(0, 0, 0);
     }
-    if (moving) {
-      const swing = Math.sin(time * 14) * 0.75;
-      m.legsA.children.forEach((c) => (c.rotation.x = swing));
-      m.legsB.children.forEach((c) => (c.rotation.x = -swing));
-      m.tail.rotation.x = Math.sin(time * 7) * 0.15;
-      if (dt > 0 && toYou < 25 && Math.random() < dt * 7) e.audio.noise({ dur: 0.02, gain: 0.02, type: 'lowpass', f: 700 });
-    } else this.watch(dt, time);
+    if (!moving) this.watch(dt, time);
     f.pos.set(g.x, g.y + 0.3, g.z);
   }
 

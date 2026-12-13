@@ -1,7 +1,7 @@
 // The things at the bend, modelled the way the rest of the world is: boxes,
 // prisms and lumps pushed through a transform stack. Each maker either writes
 // into builders it is handed (things that never move) or returns its own
-// meshes (the truck and the fox, which do).
+// meshes (the truck, which does).
 import { Group, Mesh, type ShaderMaterial, type Texture, Vector3 } from 'three';
 import { Builder, type V3 } from '../../engine/builder';
 import type { Uniforms } from '../../engine/shaders';
@@ -371,87 +371,6 @@ export function buildTruck(shared: Uniforms, tex: { panel: Texture; white: Textu
     group.add(m);
   }
   return { group, head, tail, blink, cab, cabin, windows, inside: insideMesh, cones, wheels, lampsFront, lampsRear, blinkers, exhaust: new Vector3(-0.45, 0.26, -1.74), textures: [win] };
-}
-
-/* ---- the fox ---------------------------------------------------------------- */
-
-export interface Fox {
-  /** everything; moved about the lay-by */
-  group: Group;
-  /** sitting and running bodies: one is shown at a time */
-  sit: Mesh;
-  run: Group;
-  /** turned to follow the pointer */
-  head: Group;
-  legsA: Group;
-  legsB: Group;
-  tail: Mesh;
-}
-
-export function buildFox(shared: Uniforms, map: Texture): Fox {
-  const mat = psxMaterial(shared, { map, vertexColors: true, tint: [1.5, 1.45, 1.4] });
-  const coat: RGB = [0.95, 0.5, 0.26];
-  const coatDark: RGB = [0.62, 0.3, 0.16];
-  const cream: RGB = [1.0, 0.95, 0.88];
-  const sock: RGB = [0.13, 0.1, 0.1];
-  const mesh = (b: Builder) => {
-    const m = new Mesh(b.build(), mat);
-    m.frustumCulled = false;
-    return m;
-  };
-  // sitting: haunches down, chest up, tail curled round the feet (+z is the way it faces)
-  const s = new Builder();
-  s.reset().translate(0, 0.17, -0.06).blob(0.19, { seed: 4, jitter: 0.08, detail: 0, squash: [0.95, 0.9, 1.1], color: coatDark, colorTop: coat, uvScale: 3 });
-  s.reset().translate(0, 0.12, 0.06).rotateX(-0.22).prism(0.12, 0.085, 0.34, 6, { color: coat, colorTop: coat, capTop: true });
-  s.reset().translate(0, 0.2, 0.135).blob(0.075, { seed: 5, jitter: 0.05, detail: 0, squash: [0.9, 1.3, 0.6], color: cream, uvScale: 3 });
-  for (const sx of [-0.055, 0.055]) s.reset().translate(sx, 0, 0.13).prism(0.03, 0.035, 0.26, 4, { color: sock, colorTop: coatDark });
-  s.reset().translate(0.1, 0.05, -0.16).rotateY(1.9).rotateX(Math.PI / 2).prism(0.05, 0.085, 0.24, 5, { color: coat, colorTop: coat });
-  s.reset().translate(0.31, 0.05, -0.085).rotateY(2.5).rotateX(Math.PI / 2).prism(0.085, 0.02, 0.17, 5, { color: cream, colorTop: cream });
-  const sit = mesh(s);
-  // running: a long body, legs that swing in two pairs, the tail straight out behind
-  const r = new Builder();
-  r.reset().translate(0, 0.27, -0.2).rotateX(Math.PI / 2).prism(0.085, 0.1, 0.42, 6, { color: coat, colorTop: coat, capTop: true, capBottom: true });
-  r.reset().translate(0, 0.22, 0.12).blob(0.06, { seed: 6, jitter: 0.05, detail: 0, squash: [0.9, 1, 1.2], color: cream, uvScale: 3 });
-  const body = mesh(r);
-  const leg = (x: number) => {
-    const b = new Builder();
-    b.translate(x, -0.24, 0).prism(0.022, 0.03, 0.24, 4, { color: sock, colorTop: coatDark });
-    return b;
-  };
-  const pair = (zA: number, xA: number, zB: number, xB: number) => {
-    const g = new Group();
-    const a = mesh(leg(xA));
-    a.position.set(0, 0.26, zA);
-    const b = mesh(leg(xB));
-    b.position.set(0, 0.26, zB);
-    g.add(a, b);
-    return g;
-  };
-  const legsA = pair(0.16, -0.05, -0.16, 0.05);
-  const legsB = pair(0.16, 0.05, -0.16, -0.05);
-  const tb = new Builder();
-  tb.rotateX(-Math.PI / 2 - 0.2).prism(0.045, 0.085, 0.22, 5, { color: coat, colorTop: coat });
-  tb.reset().rotateX(-Math.PI / 2 - 0.2).translate(0, 0.22, 0).prism(0.085, 0.015, 0.16, 5, { color: cream, colorTop: cream });
-  const tail = mesh(tb);
-  tail.position.set(0, 0.29, -0.2);
-  const run = new Group();
-  run.add(body, legsA, legsB, tail);
-  run.visible = false;
-  // the head: a wedge of a muzzle, white cheeks, two big ears
-  const hb = new Builder();
-  hb.blob(0.1, { seed: 7, jitter: 0.05, detail: 0, squash: [1.05, 0.88, 1], color: coat, colorTop: coat, uvScale: 4 });
-  hb.reset().translate(0, -0.025, 0.06).rotateX(Math.PI / 2).prism(0.052, 0.014, 0.13, 5, { color: cream, colorTop: cream });
-  hb.reset().translate(0, -0.02, 0.19).box(0.022, 0.02, 0.02, sock);
-  for (const sx of [-1, 1]) {
-    hb.reset().translate(sx * 0.062, 0.06, -0.01).rotateZ(-sx * 0.2).prism(0.045, 0, 0.13, 3, { color: coatDark, colorTop: sock });
-    hb.reset().translate(sx * 0.07, -0.03, 0.03).blob(0.04, { seed: 9, jitter: 0, detail: 0, squash: [0.8, 0.8, 1], color: cream, uvScale: 4 });
-  }
-  const head = new Group();
-  head.add(mesh(hb));
-  head.position.set(0, 0.49, 0.1);
-  const group = new Group();
-  group.add(sit, run, head);
-  return { group, sit, run, head, legsA, legsB, tail };
 }
 
 /* ---- things that stay put ---------------------------------------------------- */

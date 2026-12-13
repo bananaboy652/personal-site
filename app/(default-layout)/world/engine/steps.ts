@@ -83,7 +83,7 @@ export class Steps {
         } else if (this.wasSwim) audio.noise({ dur: 0.3, gain: 0.1, type: 'bandpass', f: [1400, 500], q: 0.7, attack: 0.03 });
         else if (pl.footfall) {
           this.left = !this.left;
-          step(audio, at(), speed > 6 ? 1 : this.left ? 0.52 : 0.62, this.left ? -0.23 : 0.23);
+          step(audio, at(), speed > 6 ? 0.96 : this.left ? 0.395 : 0.47, this.left ? -0.23 : 0.23);
         }
         this.fall = 0;
       } else if ((this.wasGround || hop || skip) && pl.vy > 3) {
@@ -129,10 +129,10 @@ function boot(m: Foley, s: Surface) {
       break;
     case 'snow':
       // A crust that fractures, then a softer squeak as the powder packs.
-      m.grit(0, 0.111, 68, 2580, 0.22);
+      m.grit(0.008, 0.121, 61, 2220, 0.17);
       m.grit(toe, 0.171, 43, 1170, 0.19, 0.023);
       m.noise(toe + 0.012, 1365, 2.8, 0.177, 0.11, 0.58);
-      m.noise(0.025, 820 + m.r() * 357, 4.2, 0.163, 0.29, 0.34);
+      m.noise(0.025, 820 + m.r() * 357, 4.2, 0.179, 0.215, 0.39);
       m.noise(toe, 716, 2, 0.129, 0.15);
       break;
     case 'ice':
@@ -186,7 +186,7 @@ function boot(m: Foley, s: Surface) {
 
 export function step(a: AudioEngine, s: Surface, k: number, pan = 0, at = 0) {
   const wet = s === 'metal' || s === 'concrete' || s === 'wood' ? 0.24 : 0.14;
-  const level = s === 'grass' || s === 'sand' || s === 'metal' ? 0.88 : 1;
+  const level = s === 'snow' ? 0.83 : s === 'grass' || s === 'sand' || s === 'metal' ? 0.88 : 1;
   play(a, 'heel.' + s, 0.37, (m) => boot(m, s), (0.045 + 0.099 * k) * level * jitter(1, 0.13),
     pan, wet, jitter(0.82 + 0.21 * k, 0.1), at);
 }
