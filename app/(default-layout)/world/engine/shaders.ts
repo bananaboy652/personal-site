@@ -1043,6 +1043,8 @@ export function postMaterial() {
       uLevels: { value: 32 },
       uVignette: { value: 0.55 },
       uFade: { value: 0 },
+      uAlong: { value: new Vector4() },
+      uCloud: { value: 0 },
       uFlash: { value: v3() },
       uScope: { value: new Vector4(0.5, 0.5, 0.45, 0) },
       uAspect: { value: 1.6 },
@@ -1059,6 +1061,13 @@ export function postMaterial() {
       uniform float uLevels;
       uniform float uVignette;
       uniform float uFade;
+      uniform vec4 uAlong;
+      uniform float uCloud;
+      // Integral of (1 - x²)² over the part of a sightline in cloud.
+      float bank(float x) {
+        x = clamp(x, -1.0, 1.0);
+        return x * (1.0 + x*x * (0.2*x*x - 2.0/3.0));
+      }
       uniform vec3 uFlash;
       uniform vec4 uScope;
       uniform float uAspect;
@@ -1078,6 +1087,17 @@ export function postMaterial() {
           float dz = abs(texture2D(tDepth, centre).r - z);
           float edge = smoothstep(0.12, 0.4, dz * metres / uClip.x);
           c = mix(c, texture2D(tScene, centre).rgb, coarse * (1.0 - edge));
+        }
+        if (uCloud > 0.0 && metres > 2.6) {
+          vec2 uv = vUv - 0.5;
+          float along = dot(uv, uAlong.xy) + uAlong.z;
+          float a = uAlong.w + along * 2.6;
+          float b = uAlong.w + along * metres;
+          float depth = abs(along) < 0.00001
+            ? pow(max(0.0, 1.0 - a*a), 2.0) * (metres - 2.6)
+            : (bank(b) - bank(a)) / along;
+          vec3 vapour = vec3(0.36, 0.44, 0.55) + uv.y * vec3(0.17, 0.19, 0.21);
+          c = mix(c, vapour, uCloud * (1.0 - exp(-max(0.0, depth) * 0.36)));
         }
         c += uFlash;
         vec2 q = vUv - 0.5;

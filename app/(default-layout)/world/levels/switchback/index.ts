@@ -1,3 +1,5 @@
+import { Ropeway, stationStart } from '../../engine/ropeway';
+import { PASS_LINE } from '../../engine/cable';
 // THE SWITCHBACK
 // A mountain road at night, in snow, at the outside of a hairpin. A small
 // truck is pulled up in the lay-by with its hazard lamps going. Below, the
@@ -285,6 +287,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   private carrier = new Group();
   private drive!: Drive;
   private afield!: Afield;
+  private lift?: Ropeway;
   /** everything that is only there for somebody who has stepped in: hidden otherwise */
   private field = new Group();
   /** the traffic mirror on the pole: a real glass (see buildBend) */
@@ -452,12 +455,13 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     const [railX, railZ] = at(STOP_T - 56, TRACK_N - 3.6);
     this.walk = {
       solid: this.ground,
-      arrivals: { sleeper: { pos: [railX, PLATFORM_Y + 0.03, railZ], yaw: 92, pitch: -4 } },
+      arrivals: { lift: stationStart(PASS_LINE, true), sleeper: { pos: [railX, PLATFORM_Y + 0.03, railZ], yaw: 92, pitch: -4 } },
       eye: 1.86,
       vehicles: [this.drive.vehicle],
       // (the plough is somewhere to stand, and takes whoever stands on it along: it is moved before they are)
       decks: [],
       before: (dt) => {
+        this.lift?.update(dt);
         if (this.afield) this.updateCar(dt, e.time);
       },
       tick: (dt, pl, v) => this.walkTick(dt, pl, v),
@@ -480,6 +484,8 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       const y = this.ground.floor(x, z);
       return y > -1e8 ? y : heightAt(x, z);
     };
+    this.lift = new Ropeway(e, this.root, this.tex, this.walk, this.interactables, PASS_LINE, true, floor);
+    this.lift.show(e.exploring);
     this.afield = new Afield({
       engine: e,
       root: this.field,
@@ -516,6 +522,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   explore(on: boolean) {
     this.ground.ensure();
     this.afield.explore(on);
+    this.lift?.show(on);
     if (on) {
       const pl = this.engine.player;
       this.afoot.safe = { x: pl.x, y: pl.y, z: pl.z, t: 0 };
@@ -927,7 +934,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     // (and the cedars round the lower shrine, which are planted by hand: see gate.ts)
     // (...and the young ones in the glade where the old spring was, which come after all the rest: see springGlade)
     const snowline = drawnLand(land, ...at(105, 862), 400);
-    const trees = [...backwoods(snowline), ...plantPines().filter((_, i) => !FELLED.includes(i)), ...shrineCedars(this.drawn), ...springGlade(this.drawn).pines];
+    const trees = [...backwoods(snowline), ...plantPines().filter((_, i) => !FELLED.includes(i)), ...shrineCedars(this.drawn), ...springGlade(this.drawn).pines].filter(({ x, z }) => !PASS_LINE.clear(x, z));
     // (a trunk is something to walk into; the boughs are not)
     this.solids.push(() => {
       for (const t of trees) this.ground.circle(t.x, t.z, Math.max(0.3, t.h * t.w * 0.034), t.y - 1, t.y + t.h * 0.5);
@@ -1945,5 +1952,6 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.radio.dispose();
     this.mirror.dispose();
     this.afield?.garden.pond.dispose();
+    this.lift?.dispose();
   }
 }

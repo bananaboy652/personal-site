@@ -1,3 +1,4 @@
+import { PASS_LINE } from '../../engine/cable';
 // The lie of the land. heightAt() is the single source of truth: the mesh is
 // sampled from it and everything stands on it.
 //
@@ -161,6 +162,11 @@ function land(x: number, z: number, n: number, t: number) {
 }
 
 export function heightAt(x: number, z: number) {
+  const y = hill(x, z);
+  return PASS_LINE.grading(x, z, y);
+}
+
+function hill(x: number, z: number) {
   const n = nOf(x, z);
   const t = tOf(x, z);
   const sy = shelfY(clamp(t, ROAD_T[0], ROAD_T[1]));

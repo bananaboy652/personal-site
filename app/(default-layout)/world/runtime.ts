@@ -216,9 +216,16 @@ export class Runtime {
     this.travelling = true;
     this.onChange?.();
     const walking = e.exploring;
-    e.audio.ui('travel');
-    await e.fadeTo(1, 0.9);
+    // The view through the windows changes in cloud. Keep the old scene
+    // until the other hillside is in memory, with no fade or gate sound.
+    if (walking && via === 'lift') await def.load();
     if (this.disposed) return;
+    const crossing = walking && via === 'lift' ? this.level?.walk?.lift?.passage() : undefined;
+    if (!crossing) {
+      e.audio.ui('travel');
+      await e.fadeTo(1, 0.9);
+      if (this.disposed) return;
+    }
     const old = this.level;
     this.level = null;
     e.level = null;
@@ -227,9 +234,9 @@ export class Runtime {
     try {
       // a world plays its opening every time it is come to, unless you arrive on foot
       const kind: IntroKind = !e.settings.motion ? 'none' : walking ? 'quick' : 'full';
-      await this.load(def.id, kind);
-      e.audio.ui('arrive');
-      if (walking) e.enterExplore(via);
+      await this.load(def.id, crossing ? 'none' : kind);
+      if (!crossing) e.audio.ui('arrive');
+      if (walking) e.enterExplore(via, crossing);
     } finally {
       this.travelling = false;
       this.onChange?.();

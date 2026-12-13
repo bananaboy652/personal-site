@@ -29,6 +29,7 @@ import type { Mirror } from './mirror';
 import { People } from './people';
 import { type Controls, Player, type Vehicle } from './player';
 import { createShared, postMaterial } from './shaders';
+import type { Crossing, Ropeway } from './ropeway';
 import type { Solid } from './solid';
 import { Fall } from './fall';
 import { Line } from './line';
@@ -109,6 +110,7 @@ export interface Walk {
   spawn?: Landing;
   /** Where the far ends of the railway and the cable are. */
   arrivals?: Partial<Record<Passage, Landing>>;
+  lift?: Ropeway;
   /** things that can be driven */
   vehicles?: Vehicle[];
   /** Whatever else moves and can be stood on (deck.ts), that is the level's own to move and nobody's
@@ -1125,7 +1127,7 @@ export class Engine {
   }
 
   /** Step into the world. Returns false if this world cannot be walked in. */
-  enterExplore(via?: Passage): boolean {
+  enterExplore(via?: Passage, crossing?: Crossing): boolean {
     const level = this.level;
     const w = level?.walk;
     const ex = this.explore;
@@ -1159,7 +1161,10 @@ export class Engine {
     level.explore?.(true);
     this.asleep = false;
     this.audio.setInside(true);
-    if (stop) {
+    if (crossing && w.lift) {
+      this.riding = w.lift.join(crossing);
+      this.setFade(0);
+    } else if (stop) {
       this.setFade(1);
       void this.fadeTo(0, via === 'sleeper' ? 2.15 : 1.15);
     }
@@ -1627,6 +1632,7 @@ export class Engine {
       }
     }
     u.uFade.value = f.v;
+    u.uCloud.value = ex.on && w?.lift ? w.lift.mist(this.camera, u.uAlong.value) : 0;
     this.flashV.multiplyScalar(Math.exp(-real * 9));
     (u.uFlash.value as Vector3).copy(this.flashV);
     const sk = this.scope.t;

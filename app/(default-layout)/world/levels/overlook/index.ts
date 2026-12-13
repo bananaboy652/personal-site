@@ -29,6 +29,8 @@ import {
 import { applyAtmos, bearing, blend, dirFrom, pointLight } from '../../engine/atmos';
 import type { AudioSpec } from '../../engine/audio';
 import { Builder, type V3 } from '../../engine/builder';
+import { BAY_LINE } from '../../engine/cable';
+import { Ropeway, stationStart } from '../../engine/ropeway';
 import { Deck } from '../../engine/deck';
 import type { Engine, Interactable, IntroKind, Level, Shot, Walk } from '../../engine/engine';
 import { FlameBatch, GlowBatch, Particles, morse } from '../../engine/fx';
@@ -52,7 +54,7 @@ import { TOWER, TOWER_BASE, TOWER_H, buildCollar, buildShaft, keepLevels, shaftH
 import { MOODS, MOOD_ORDER, type Mood } from './moods';
 import { Pickup } from './pickup';
 import { TIERS, boughTexture, buildPine } from './pines';
-import { PATH, ROAD, ROPE_WAY, ROPE_WAY0, SEA, TOP_WAY, type Tree, brinkZ, brinkZ0, buildSea, buildTerrain, groundAt, heightAt, plantPines, seaCorners } from './terrain';
+import { MOTOR_PATH, UPPER_PATH, PATH, ROAD, ROPE_WAY, ROPE_WAY0, SEA, TOP_WAY, type Tree, brinkZ, brinkZ0, buildSea, buildTerrain, groundAt, heightAt, plantPines, seaCorners } from './terrain';
 import { clearWays, laid, layWay, offWay } from './ways';
 
 // The fire stands a good two metres back from the edge of the cliff (it used to sit right on the lip).
@@ -299,6 +301,7 @@ export default class Overlook implements Level {
   private windIn = 5;
   private pickup!: Pickup;
   private afield!: Afield;
+  private lift?: Ropeway;
   private pines!: {
     trees: Tree[];
     /** where each tree stands, as a matrix */
@@ -422,6 +425,8 @@ export default class Overlook implements Level {
     this.walk = {
       solid: this.solid,
       water: SEA,
+      arrivals: { lift: stationStart(BAY_LINE, false) },
+      before: (dt) => this.lift?.update(dt),
       surface: (x, z, y) => this.surfaceAt(x, z, y),
       vehicles: [this.boatV, this.pickup.vehicle, this.extra.dock.plane],
       tick: (dt, player, vehicle) => {
@@ -446,6 +451,9 @@ export default class Overlook implements Level {
 
   /** Somebody stepped into the scene, or back out of it. */
   explore(on: boolean) {
+    if (on && !this.lift) this.lift = new Ropeway(this.engine, this.root, this.tex, this.walk, this.interactables,
+      BAY_LINE, false, (x, z) => this.solid.floor(x, z, heightAt(x, z) + 19));
+    this.lift?.show(on);
     this.extra.explore(on);
     this.pines.t = 0;
     if (!on) {
@@ -859,7 +867,7 @@ export default class Overlook implements Level {
       // (nor up through a boulder)
       if (this.boulders.some(([bx, bz, size]) => Math.hypot(x - bx, z - bz) < size * 1.25 + s * 0.6)) continue;
       // (nor in the path at the head of the stair)
-      if (offWay(TOP_WAY, x, z) < 1) continue;
+      if (offWay(TOP_WAY, x, z) < 1 || offWay(UPPER_PATH, x, z) < 1.5 || offWay(MOTOR_PATH, x, z) < 1.9) continue;
       for (let j = 0; j < 2; j++) {
         tuft.rotateY(Math.PI / 2);
         tuft.quad([-s, 0, 0], [s, 0, 0], [s, s * 1.3, 0], [-s, s * 1.3, 0], [0, 0, 1, 1], [k, k, k * 0.9]);
@@ -2237,5 +2245,6 @@ export default class Overlook implements Level {
     this.boughTex.dispose();
     this.pickup.dispose();
     this.afield.dispose();
+    this.lift?.dispose();
   }
 }

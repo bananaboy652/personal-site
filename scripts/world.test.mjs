@@ -229,3 +229,57 @@ test('The staff only walk. They stop when watched and fade before a fast approac
   sf.dispose();
   assert.equal(root.children.length, 0);
 });
+
+const { BAY_LINE, PASS_LINE, SADDLES, RUN, floorAt, Winding } = await world('engine/cable');
+
+test('Both approaches clear the underside of the carrier and agree on saddle heights', async () => {
+  const { Solid } = await world('engine/solid');
+  const { Mesh } = await import('three');
+  for (const [id, line] of [['overlook', BAY_LINE], ['switchback', PASS_LINE]]) {
+    const { buildTerrain, plantPines } = await world('levels/' + id + '/terrain');
+    const ground = new Solid().add(new Mesh(buildTerrain([4.25, -8.95])));
+    for (let s = 0; s <= RUN; s += 0.5) {
+      for (const x of [-1, 0, 1]) {
+        const [px, y, pz] = line.point(x, floorAt(s), s);
+        assert.ok(Math.abs(line.across(px, pz) - x) < 1e-8);
+        assert.ok(Math.abs(line.along(px, pz) - s) < 1e-8);
+        const clearance = y - ground.floor(px, pz);
+        assert.ok(clearance > 0.57, id + ' clearance ' + clearance.toFixed(2) + ' m at ' + s);
+      }
+    }
+    for (const tree of plantPines().filter((p) => !line.clear(p.x, p.z))) {
+      const s = line.along(tree.x, tree.z);
+      if (s > 0 && s < RUN) assert.ok(Math.abs(line.across(tree.x, tree.z)) > 5);
+    }
+  }
+  for (const s of SADDLES.slice(1, -1)) {
+    assert.ok(floorAt(s) - floorAt(s - 0.1) > floorAt(s + 0.1) - floorAt(s));
+  }
+});
+
+test('The brake holds mid-span and the car stops level with both sills', () => {
+  for (const rate of [15, 60, 144]) {
+    const car = new Winding(0);
+    const advance = (t) => {
+      let arrivals = 0;
+      for (let i = 0; i < t * rate; i++) if (car.step(1 / rate)) arrivals++;
+      return arrivals;
+    };
+    car.ring();
+    advance(9);
+    car.ring();
+    advance(6);
+    const held = car.s;
+    assert.ok(held > 68 && held < 97);
+    assert.equal(car.v, 0);
+    advance(5);
+    assert.equal(car.s, held);
+    car.ring();
+    assert.equal(advance(38), 1);
+    assert.equal(car.s, RUN);
+    assert.equal(car.v, 0);
+    car.ring();
+    assert.equal(advance(38), 1);
+    assert.equal(car.s, 0);
+  }
+});
