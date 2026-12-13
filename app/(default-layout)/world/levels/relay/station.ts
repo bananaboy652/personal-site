@@ -816,10 +816,6 @@ export function hutInside(b: Builders) {
   const sx = x0 + 0.34;
   const sz = z0 + 0.75;
   w.reset().translate(sx, y, sz).box(0.55, 0.82, 0.9, [0.55, 0.5, 0.42], [0.7, 0.64, 0.54], 1);
-  b.paint.reset().translate(sx, y + 0.82, sz + 0.12).box(0.34, 0.09, 0.34, [0.3, 0.32, 0.36]);
-  b.paint.reset().translate(sx, y + 0.91, sz + 0.12).prism(0.12, 0.1, 0.16, 8, { color: [0.75, 0.78, 0.82], colorTop: [0.95, 0.97, 1], capTop: true });
-  strut(b.paint.reset(), [sx - 0.02, y + 0.99, sz + 0.2], [sx - 0.02, y + 1.04, sz + 0.34], 0.03, [0.8, 0.82, 0.86]);
-  b.paint.reset().translate(sx, y + 0.82, sz - 0.26).prism(0.05, 0.05, 0.1, 8, { color: [1.0, 0.98, 0.9], capTop: true });
   // a paraffin heater in the corner
   b.paint.reset().translate(x1 - 0.35, y, z1 - 0.38).prism(0.2, 0.17, 0.46, 8, { color: [0.36, 0.3, 0.26], colorTop: [0.5, 0.42, 0.36], capTop: true });
   // a coat on a hook by the door, boots under it

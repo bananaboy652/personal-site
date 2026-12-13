@@ -79,6 +79,7 @@ import { CAGE, CRATE_AT, DOOR_LAMP, MAST_DOOR, mastCage, mastWalls } from './sta
 import { DISHES, HUB, spread } from './links';
 import { powerLine } from './feeders';
 import { Stays, inspectionPath } from './stays';
+import { Kettle } from './kettle';
 import { Monitor } from './monitor';
 import { Breakers, circuits, lever } from './breakers';
 import { Receiver, STATIONS, detent, speaker, switchSound } from './receiver';
@@ -584,7 +585,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   private stationT = 0;
   private adjusted = -Infinity;
   private stationN = 0;
-  private kettle = -1;
+  private kettle = new Kettle();
   private logPage = 0;
   private below: Below | null = null;
   /** everything under the cloud past the lay-by (low.ts) */
@@ -1631,6 +1632,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.watchTower(dt);
     this.light(dt, time);
     if (this.beamT > 0) this.towerOnPlane(dt);
+    this.kettle.update(e, dt, time, this.inside);
     this.sounds(dt, time);
 
     this.hornFlash = Math.max(0, this.hornFlash - dt * 1.4);
@@ -1968,15 +1970,6 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       if (near > 0.01) a.tone({ f: 100, dur: 0.75, type: 'sawtooth', gain: 0.045 * near, attack: 0.2, lp: 420, send: 0.05 });
     }
     this.playSet(dt);
-    // the kettle comes to the boil
-    if (this.kettle >= 0) {
-      const before = this.kettle;
-      this.kettle += dt;
-      const near = this.inside ? 1 : smooth(18, 4, Math.hypot(cam.x - HUT.x, cam.z - HUT.z)) * 0.5;
-      if (before < 14 && this.kettle >= 14) a.tone({ f: [1700, 2500], dur: 4, type: 'sine', gain: 0.12 * near, attack: 1.6, vib: [7, 16], send: 0.3 });
-      if (this.kettle >= 14 && Math.floor(this.kettle / 2.6) !== Math.floor(before / 2.6)) a.tone({ f: 2500, dur: 2.8, type: 'sine', gain: 0.13 * near, attack: 0.3, vib: [7, 22], send: 0.3 });
-      if (this.kettle > 40) this.kettle = -1;
-    }
   }
 
   /** Whatever the set on the desk is tuned to, heard from the hut and a little way outside it. */
@@ -2068,6 +2061,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
         hutInside(b);
         this.monitor = new Monitor(b, this.relays);
         this.mesh(this.monitor.face, psxMaterial(e.shared, { map: this.monitor.texture, emissive: [2.25, 1.05, 0.32] }), g);
+        this.kettle.build(e, b, g, this.mats.paint, this.tex.white);
         this.receiver = new Receiver(e, b, g, this.mats.paint);
         this.board = new Breakers(e, b, g, this.mats.paint, this.tex.white);
         this.bakeAll(b, g, ['wood']);
@@ -2295,7 +2289,8 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       foot('chair', 'Sit down', v(INSIDE.chair, 0.16), 0.33, () => this.engine.sit(INSIDE.chair, -168, -20), { reach: 2.1, hidden: () => this.engine.seated }),
       foot('set', () => `Tune  ${STATIONS[this.station]}`, v(INSIDE.set), 0.36, () => this.tune(), { reach: 2.6, quiet: () => this.time - this.adjusted < 4 }),
       foot('log', 'The station log', v(INSIDE.log), 0.28, () => this.readLog(), { reach: 2.4 }),
-      foot('kettle', () => (this.kettle < 0 ? 'Put the kettle on' : this.kettle < 14 ? 'The kettle is on' : 'Make the tea'), v(INSIDE.kettle), 0.3, () => this.tea(), { reach: 2.4 }),
+      foot('kettle', () => this.kettle.label, v(INSIDE.kettle), 0.305, () => this.kettle.use(this.engine, this.time),
+        { reach: 2.4, quiet: () => this.kettle.quiet(this.time), hidden: () => !this.inside }),
       ...circuits.map(([key, name], i) => foot('cut-' + key, name, lever(i), 0.124, () => this.setBreaker(key, !this.power[key]), { reach: 2.6 })),
       foot('lines', 'Test line', v(INSIDE.chart), 0.83, () => this.testLine(), { reach: 2.8, quiet: () => this.time - this.lastTest < 10 }),
       foot('bunk', 'Lie down', v(INSIDE.bunk), 0.55, () => this.sleep(), { reach: 2.4 }),
@@ -2558,22 +2553,6 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.answer(next, true);
   }
 
-  private tea() {
-    const e = this.engine;
-    const a = e.audio;
-    if (this.kettle < 0) {
-      this.kettle = 0;
-      a.noise({ dur: 0.05, gain: 0.26, f: 2600, q: 3 });
-      a.noise({ dur: 5, gain: 0.08, type: 'bandpass', f: [400, 1400], q: 0.6, attack: 2.5, at: 4, send: 0.2 });
-      e.hud.toast('Kettle on.', 2.4);
-    } else if (this.kettle >= 14) {
-      this.kettle = -1;
-      a.noise({ dur: 0.9, gain: 0.18, type: 'bandpass', f: [900, 400], q: 1.2, attack: 0.1 });
-      a.tone({ f: 1400, dur: 0.06, gain: 0.13, at: 1 });
-      e.hud.toast('Tea. The milk is off, but still.', 4.5);
-    } else e.hud.toast('Not yet.', 2);
-  }
-
   private setBreaker(key: 'lamp' | 'hut' | 'mast' | 'signal', on: boolean) {
     const a = this.engine.audio;
     this.power[key] = on;
@@ -2720,7 +2699,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.darkFor = 0;
     this.channel = -1;
     this.lastTest = -Infinity;
-    this.kettle = -1;
+    this.kettle.reset();
     this.receiver?.stop();
     this.station = this.stationN = this.stationT = 0;
     this.sync = 0;
