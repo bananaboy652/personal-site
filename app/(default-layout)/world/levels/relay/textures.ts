@@ -291,24 +291,6 @@ function cargo() {
   }, false);
 }
 
-/** The face of the set on the desk: a dial with a needle window (alpha 0
- *  glows), a meter, a row of knobs. */
-function setFace() {
-  const casing = pal('#2c3033', '#373c3f', '#43484b', '#50565a');
-  return makeTexture(32, 16, (x, yy) => {
-    const y = 15 - yy;
-    if (x === 0 || x === 31 || y === 0 || y === 15) return [0.09, 0.1, 0.11, 1];
-    // the tuning scale: a lit slot with tick marks
-    if (y >= 3 && y <= 6 && x >= 3 && x <= 20) return x % 3 === 0 && y === 3 ? [0.1, 0.1, 0.1, 1] : [1, 1, 1, 0];
-    // the meter
-    if (y >= 3 && y <= 8 && x >= 23 && x <= 28) return Math.abs(x - 25.5 - (8 - y) * 0.4) < 0.6 ? [0.1, 0.1, 0.1, 1] : [1, 1, 1, 0];
-    const knob = (kx: number) => Math.hypot(x - kx, y - 11) < 1.6;
-    if (knob(5) || knob(11) || knob(17)) return [0.8, 0.78, 0.7, 1];
-    if (y === 11 && x > 21 && x < 29 && x % 2 === 0) return [0.75, 0.2, 0.15, 1];
-    return px(ramp(casing, 0.4 + hash2(x, y, 7) * 0.5, x, y));
-  }, false);
-}
-
 // Four small patches of moor. In the last two, pairs of heather bells
 // hang off the top of each stem. The base of a patch is in the shade
 // of the one in front. The pale ends catch the sky.
@@ -369,7 +351,6 @@ export function relayTextures() {
     signs: signs(),
     chart: chart(),
     cargo: cargo(),
-    setFace: setFace(),
   };
 }
 export type RelayTextures = Record<keyof ReturnType<typeof relayTextures>, DataTexture>;

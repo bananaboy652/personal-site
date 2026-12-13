@@ -3,7 +3,8 @@
 import type { Sound } from './sampler';
 
 export type Channel = 0 | 1 | 2;
-export const dial = ['Off', '88.6', '96.2'];
+export const FM = [88.6, 96.2] as const;
+export const dial = ['Off', ...FM.map(mhz => mhz.toFixed(1))];
 export const tempo = [0, 123, 151];
 export type Hit = (voice: Sound, level: number, pan?: number, key?: number, length?: number, slide?: number, late?: number) => void;
 

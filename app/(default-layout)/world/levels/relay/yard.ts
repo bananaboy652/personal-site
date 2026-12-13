@@ -21,8 +21,8 @@
 //   the fuel tank in its bund beyond, a pipe between them. STORES are the
 //   north-west corner, along the fence, where a load can be dropped off the
 //   way: a spare section of mast, cable drums, the gas bottles in their cage.
-//   The DISH is on the west side between the bay and the stores, with its
-//   back to the fence and the whole southern sky in front of it. The WEATHER
+//   The FM aerial stands between the bay and the stores on the west,
+//   clear of the main tower and its stays. The WEATHER
 //   instruments are in the south-east corner, as far from the hut's wall and
 //   the mast as the fence allows. The CREW'S CORNER is the hut's south-west
 //   corner, by its door: a bench against the wall, the table, somewhere to put
@@ -41,6 +41,7 @@ import { BACKGATE, FENCE, GATEWAY, HUT, MAST, ROAD, ROAD_HALF, YARD } from './la
 import { type Builders, CABLE, CAGE, CONC, CONDUIT, DARK, DOOR_LAMP, FEEDERS, GALV, PLINTH, RISER, RISER_FROM, STEEL, bandColour, bench, plate, run, strut } from './station';
 import { STRIP_PATH } from './strip';
 import { SIGN } from './textures';
+import { AERIAL } from './receiver';
 
 /** What is solid about the yard's furniture: `wall` is what gets in the way, `floor` what can be stood on.
  *  Neither is drawn. */
@@ -392,33 +393,50 @@ function stores(b: Builders, h: Hull) {
 
 /* ---- the dish, and the weather -------------------------------------------- */
 
-/** A dish on a ground mount, on the west side with its back to the fence: a post on a slab, a head, the
- *  bowl looking up into the south, a feed on three stays, a jack under it, and its cable down the post
- *  into a duct. */
-function groundDish(b: Builders, h: Hull) {
-  const x = MX - 10.7, z = MZ + 0.5;
+// The desk set's VHF aerial. Two vertical elements, without a
+// reflector, for reception all round the hill. The coax runs back
+// along the stand-off, down the post and across in a buried duct.
+function aerial(b: Builders, h: Hull) {
+  const { x, z, arm, height, offset } = AERIAL;
   const p = b.paint;
-  const el = 0.66, az = 0.25;
-  b.conc.reset().translate(x, YARD - 0.05, z).box(1.3, 0.17, 1.3, [0.72, 0.72, 0.72], CONC, 0.5);
-  block(h, x, YARD, z, 1.3, 0.12, 1.3);
-  p.reset().translate(x, YARD + 0.12, z).prism(0.1, 0.08, 1.6, 8, { color: [0.5, 0.52, 0.56], colorTop: [0.66, 0.68, 0.72] });
-  p.reset().translate(x, YARD + 1.66, z).rotateY(az).box(0.26, 0.3, 0.3, DARK, [0.34, 0.36, 0.4]);
-  // (the bowl's own frame: its middle a little out from the head, its axis up into the south)
-  const hub: V3 = [x + Math.sin(az) * 0.24, YARD + 1.9, z + Math.cos(az) * 0.24];
-  const bowl = () => p.reset().translate(hub[0], hub[1], hub[2]).rotateY(az).rotateX(Math.PI / 2 - el);
-  bowl().prism(0.2, 0.9, 0.27, 12, { color: [0.46, 0.48, 0.52], colorTop: [0.62, 0.64, 0.68], capBottom: true });
-  bowl().scale(-1, 1, 1).prism(0.2, 0.9, 0.27, 12, { color: [1.05, 1.07, 1.1], colorTop: [1.4, 1.42, 1.46] });
-  bowl().translate(0, 0.004, 0).prism(0.2, 0.2, 0.004, 12, { color: [1.0, 1.02, 1.05], capTop: true });
-  for (let k = 0; k < 3; k++) {
-    const a = (k / 3) * TAU + 0.5;
-    strut(bowl(), [Math.cos(a) * 0.86, 0.26, Math.sin(a) * 0.86], [0, 0.74, 0], 0.03, STEEL);
+  const at = (a: number, y: number, d: number) => p.reset().translate(x + a, YARD + y, z + d);
+  const arris: RGB = [0.902, 0.94, 0.952];
+  b.conc.reset().translate(x, YARD - 0.069, z).box(1.08, 0.246, 1.08, STEEL, CONC, 0.6);
+  block(h, x, YARD, z, 1.08, 0.177, 1.08);
+  block(h, x, YARD, z, 0.25, 5.8, 0.25, 0, false);
+  at(0, 0.176, 0).box(0.494, 0.042, 0.494, STEEL);
+  for (const a of [-1, 1]) {
+    for (const d of [-1, 1])
+      at(a * 0.189, 0.218, d * 0.189).prism(0.032, 0.032, 0.067, 6, { color: DARK, capTop: true });
+    strut(at(0, 0.218, 0), [a * 0.17, 0, 0], [a * 0.031, 0.41, 0], 0.029, STEEL);
   }
-  bowl().translate(0, 0.66, 0).prism(0.07, 0.05, 0.14, 8, { color: DARK, capBottom: true });
-  strut(p.reset(), [x, YARD + 1.1, z], [hub[0] + Math.sin(az) * 0.3, hub[1] - 0.42, hub[2] + Math.cos(az) * 0.3], 0.045, STEEL);
-  run(b.felt, [hub, [x - 0.11, YARD + 1.62, z - 0.05], [x - 0.11, YARD + 0.2, z - 0.05], [x - 0.5, YARD + 0.16, z - 0.05]], 0.04, CABLE);
-  b.conc.reset().translate(x - 0.5, YARD + 0.1, z - 0.05).box(0.26, 0.1, 0.26, [0.6, 0.6, 0.6]);
-  block(h, x, YARD + 0.12, z, 0.3, 1.8, 0.3, 0, false);
-  block(h, hub[0] + Math.sin(az) * 0.2, YARD + 1.0, hub[2] + Math.cos(az) * 0.2, 1.8, 1.8, 1.1, az, false);
+  at(0, 0.21, 0).prism(0.095, 0.075, 3.76, 8, { color: STEEL, colorTop: GALV });
+  at(0, 3.924, 0).prism(0.061, 0.048, height - 3.69, 8, { color: GALV, capTop: true });
+  at(0, height - 0.09, 0).box(0.183, 0.184, 0.149, DARK, STEEL);
+  at(-offset / 2, height - 0.021, 0).box(offset, 0.046, 0.049, GALV, arris);
+  at(-offset, height - 0.084, 0).box(0.124, 0.168, 0.114, DARK, GALV);
+  for (const sign of [-1, 1]) {
+    const y = height + sign * (arm + 0.018);
+    at(-offset, sign > 0 ? height + 0.018 : y, 0).prism(0.022, 0.022, arm, 7, { color: arris });
+    at(-offset, y - 0.016, 0).prism(0.025, 0.025, 0.038, 7, { color: DARK, capTop: true, capBottom: true });
+  }
+  const point = (a: number, y: number, d: number): V3 => [x + a, YARD + y, z + d];
+  run(b.felt, [point(-offset + 0.056, height, 0), point(-0.7, height - 0.062, 0),
+    point(-0.24, height - 0.054, 0), point(-0.116, height - 0.16, 0), point(-0.116, 0.691, 0),
+    point(-0.22, 0.358, 0), point(-0.33, 0.35, 0), point(-0.33, 0.176, 0)], 0.025, CABLE);
+  for (const y of [0.776, 1.825, 2.941, 3.916, 4.732]) {
+    at(-0.019, y, 0).box(0.231, 0.039, 0.166, STEEL);
+  }
+  at(-0.33, 0.176, 0).prism(0.051, 0.04, 0.132, 6, { color: GALV, capTop: true });
+
+  const face = HUT.z + HUT.hd;
+  const { entry: u, sill } = AERIAL;
+  b.conc.reset().translate(u, YARD - 0.14, face + 0.667).box(0.445, 0.16, 0.792, STEEL);
+  p.reset().translate(u, YARD, face + 0.685).box(0.375, 0.045, 0.686, DARK);
+  for (let i = -4; i <= 4; i++) p.reset().translate(u, YARD + 0.04, face + 0.685 + i * 0.063).box(0.355, 0.01, 0.026, STEEL);
+  p.reset().translate(u, YARD + 0.76, face + 0.096).box(0.214, 0.261, 0.204, STEEL, GALV);
+  run(b.felt, [[u, YARD - 0.03, face + 0.194], [u, YARD + 0.669, face + 0.194], [u, sill, face + 0.079],
+    [u, sill, face - 0.254]], 0.06, CONDUIT);
 }
 
 /** The weather instruments, out in the south-east corner: a louvred screen on four legs with its door to
@@ -553,7 +571,7 @@ export function yardWorks(b: Builders, h: Hull, ground: (x: number, z: number) =
   cabinets(b, h);
   power(b, h);
   stores(b, h);
-  groundDish(b, h);
+  aerial(b, h);
   weather(b, h);
   crew(b, h);
   bay(b, h);

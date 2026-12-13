@@ -667,7 +667,8 @@ export const LAMP_PIVOT: V3 = [HUT.x + HUT.hw - 0.85, ROOF_Y + 1.35, HUT.z + 0.3
 const DESK_X = (HUT_WIN.x0 + HUT_WIN.x1) / 2;
 export const INSIDE = {
   desk: [DESK_X, ROOM.y + 0.77, ROOM.z1 - 0.36] as V3,
-  set: [DESK_X - 0.3, ROOM.y + 0.94, ROOM.z1 - 0.3] as V3,
+  chair: [DESK_X - 0.1, ROOM.y + 0.48, ROOM.z1 - 1.31] as V3,
+  set: [DESK_X - 0.3, ROOM.y + 0.94, ROOM.z1 - 0.38] as V3,
   log: [DESK_X + 0.5, ROOM.y + 0.8, ROOM.z1 - 0.42] as V3,
   kettle: [ROOM.x0 + 0.34, ROOM.y + 1.0, ROOM.z0 + 0.87] as V3,
   bunk: [ROOM.x1 - 1.05, ROOM.y + 0.5, ROOM.z0 + 0.48] as V3,
@@ -796,9 +797,9 @@ export function hutInside(b: Builders) {
   w.reset().translate(dx, y + 0.72, deskZ).box(1.7, 0.05, 0.68, [0.7, 0.62, 0.5], [0.86, 0.78, 0.64], 1);
   for (const [lx, lz] of [[-0.78, -0.28], [0.78, -0.28], [-0.78, 0.28], [0.78, 0.28]] as const) w.reset().translate(dx + lx, y, deskZ + lz).box(0.06, 0.72, 0.06, [0.5, 0.44, 0.36]);
   // a chair, pushed back
-  w.reset().translate(dx - 0.1, y + 0.44, deskZ - 0.95).rotateY(0.3).box(0.44, 0.04, 0.44, [0.6, 0.52, 0.42], [0.74, 0.66, 0.54], 1);
-  for (const [lx, lz] of [[-0.19, -0.19], [0.19, -0.19], [-0.19, 0.19], [0.19, 0.19]] as const) w.reset().translate(dx - 0.1, y, deskZ - 0.95).rotateY(0.3).translate(lx, 0, lz).box(0.04, lz < 0 ? 0.9 : 0.44, 0.04, [0.5, 0.44, 0.36]);
-  w.reset().translate(dx - 0.1, y + 0.66, deskZ - 0.95).rotateY(0.3).translate(0, 0, -0.19).box(0.44, 0.22, 0.03, [0.6, 0.52, 0.42]);
+  w.reset().translate(dx - 0.1, y + 0.44, deskZ - 0.95).rotateY(-0.21).box(0.44, 0.04, 0.44, [0.6, 0.52, 0.42], [0.74, 0.66, 0.54], 1);
+  for (const [lx, lz] of [[-0.19, -0.19], [0.19, -0.19], [-0.19, 0.19], [0.19, 0.19]] as const) w.reset().translate(dx - 0.1, y, deskZ - 0.95).rotateY(-0.21).translate(lx, 0, lz).box(0.04, lz < 0 ? 0.9 : 0.44, 0.04, [0.5, 0.44, 0.36]);
+  w.reset().translate(dx - 0.1, y + 0.66, deskZ - 0.95).rotateY(-0.21).translate(0, 0, -0.19).box(0.44, 0.22, 0.03, [0.6, 0.52, 0.42]);
   // the bunk along the north wall, with a blanket
   const bx = x1 - 1.05;
   w.reset().translate(bx, y, z0 + 0.48).box(1.95, 0.3, 0.86, [0.5, 0.44, 0.36], [0.62, 0.55, 0.45], 1);
@@ -819,13 +820,6 @@ export function hutInside(b: Builders) {
   b.paint.reset().translate(sx, y + 0.91, sz + 0.12).prism(0.12, 0.1, 0.16, 8, { color: [0.75, 0.78, 0.82], colorTop: [0.95, 0.97, 1], capTop: true });
   strut(b.paint.reset(), [sx - 0.02, y + 0.99, sz + 0.2], [sx - 0.02, y + 1.04, sz + 0.34], 0.03, [0.8, 0.82, 0.86]);
   b.paint.reset().translate(sx, y + 0.82, sz - 0.26).prism(0.05, 0.05, 0.1, 8, { color: [1.0, 0.98, 0.9], capTop: true });
-  // the breakers, on the east wall: a grey box, four handles, the cable up to the ceiling
-  b.paint.reset().translate(x1 - 0.03, y + 1.05, z1 - 1.25).rotateY(-Math.PI / 2).box(0.78, 0.62, 0.1, [0.46, 0.5, 0.52], [0.58, 0.62, 0.64]);
-  for (let i = 0; i < 4; i++) {
-    b.paint.reset().translate(x1 - 0.1, y + 1.3, z1 - 1.25 - 0.27 + i * 0.18).box(0.05, 0.16, 0.07, [1.5, 1.5, 1.45]);
-    b.paint.reset().translate(x1 - 0.09, y + 1.14, z1 - 1.25 - 0.27 + i * 0.18).box(0.02, 0.07, 0.1, [0.2, 0.2, 0.22]);
-  }
-  b.felt.reset().translate(x1 - 0.06, y + 1.67, z1 - 1.25).box(0.06, ROOM.ceil - y - 1.67, 0.06, [0.4, 0.4, 0.4]);
   // a paraffin heater in the corner
   b.paint.reset().translate(x1 - 0.35, y, z1 - 0.38).prism(0.2, 0.17, 0.46, 8, { color: [0.36, 0.3, 0.26], colorTop: [0.5, 0.42, 0.36], capTop: true });
   // a coat on a hook by the door, boots under it
@@ -836,8 +830,20 @@ export function hutInside(b: Builders) {
   const lz = (z0 + z1) / 2;
   b.felt.reset().translate(lx, ROOM.ceil - 0.42, lz).box(0.02, 0.42, 0.02, [0.5, 0.5, 0.5]);
   b.paint.reset().translate(lx, ROOM.ceil - 0.5, lz).prism(0.2, 0.05, 0.1, 8, { color: [0.5, 0.52, 0.5] });
-  // the log book, open on the desk
-  b.paint.reset().translate(INSIDE.log[0], y + 0.745, INSIDE.log[2]).rotateY(0.2).box(0.34, 0.03, 0.24, [1.5, 1.45, 1.3]);
+  // A clothbound log. Carbon paper shows half a thumb out of the top.
+  const book = (x: number, h: number, z: number) => b.paint.reset().translate(INSIDE.log[0], y + 0.77, INSIDE.log[2]).rotateY(0.142).translate(x, h, z);
+  book(0, 0, 0).box(0.39, 0.013, 0.259, [0.21, 0.31, 0.34]);
+  book(0.071, 0.016, 0.026).box(0.163, 0.004, 0.269, [0.12, 0.14, 0.32]);
+  for (const side of [-1, 1]) {
+    book(side * 0.094, 0.012, 0).box(0.184, 0.016, 0.244, [0.83, 0.77, 0.63], [0.91, 0.87, 0.76]);
+    for (let i = 0; i < 11; i++) {
+      const z = (i - 5) * 0.0182;
+      book(side * 0.094 + 0.052, 0.028, z).box(0.028, 0.001, 0.004, DARK);
+      const w = i === 5 ? 0 : r() * 0.084 + 0.024;
+      if (w) book(side * 0.094 + 0.021 - w * 0.5, 0.028, z).box(w, 0.001, 0.004, [0.31, 0.34, 0.43]);
+    }
+  }
+  book(0.14, 0.033, 0.015).rotateX(Math.PI / 2).rotateZ(0.13).prism(0.005, 0.005, 0.134, 6, { color: [0.96, 0.5, 0.11], capTop: true });
 }
 
 /** where the hut's bulb hangs (the same place hutInside puts it) */

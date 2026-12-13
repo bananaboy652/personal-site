@@ -157,6 +157,8 @@ export class Low implements Api {
   readonly sites = new Map<string, Site>();
   /** how many times a receiver has been lifted, anywhere */
   lifts = 0;
+  /** The exchange keeps the cadence of the last caller. */
+  returnLine: number[] = [];
   /** how far the grey lets anything be seen just now */
   vis = 40;
   private time = 0;
@@ -617,6 +619,8 @@ export class Low implements Api {
     const e = this.c.engine;
     const a = e.audio;
     const n = this.lifts++ % 4;
+    const st = this.steps.slice(-8);
+    this.returnLine = st.map((t, i) => i > 0 ? Math.min(1.4, t - st[i - 1]) : 0);
     a.noise({ dur: 7, gain: 0.02, type: 'bandpass', f: 1500, q: 0.7, attack: 0.3 });
     if (n === 0) {
       // the station's horn, from far overhead: down the wire, not through the air
@@ -625,10 +629,9 @@ export class Low implements Api {
       a.tone({ f: f * 1.498, dur: 2, type: 'sawtooth', gain: 0.028, attack: 0.35, lp: 1100, at: 0.7 });
     } else if (n === 1) {
       // their own footsteps, as they came to the box: a little late, and stopping where theirs stopped
-      const st = this.steps.slice(-8);
       let at = 0.8;
-      st.forEach((t, i) => {
-        if (i > 0) at += Math.min(1.4, t - st[i - 1]);
+      this.returnLine.forEach((delay, i) => {
+        at += delay;
         a.noise({ dur: 0.05, gain: 0.1, type: 'bandpass', f: i % 2 ? 820 : 960, q: 2.2, at });
       });
     } else if (n === 2) {

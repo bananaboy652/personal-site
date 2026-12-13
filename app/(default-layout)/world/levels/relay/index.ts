@@ -80,6 +80,9 @@ import { DISHES, HUB, spread } from './links';
 import { powerLine } from './feeders';
 import { Stays, inspectionPath } from './stays';
 import { Monitor } from './monitor';
+import { Breakers, circuits, lever } from './breakers';
+import { Receiver, STATIONS, detent, speaker, switchSound } from './receiver';
+import { hearing } from '../../engine/hearing';
 import { BACKGATE } from './land';
 import { BAY, backWay, makeHull, onBackWay, wayLamps, yardLamps, yardWays, yardWorks } from './yard';
 import {
@@ -336,7 +339,6 @@ const LOW_QUIET = 45;
 const LOW_RISE = 50;
 
 /** what the set on the desk can be tuned to */
-const STATIONS = ['Carrier', 'Numbers', 'Dance band', 'The bay', 'The pass', 'Off'];
 
 /** The aeroplane's lamps, where its own model has them (engine/airframe.ts), and the colour of the glow
  *  of each: red at the left wing tip, green at the right, white at the tail, and the red one on the fin
@@ -475,6 +477,8 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   private tmp = new Vector3();
   private tmp2 = new Vector3();
   private monitor?: Monitor;
+  private receiver?: Receiver;
+  private board?: Breakers;
   private channel = -1;
   private lastTest = -Infinity;
 
@@ -578,6 +582,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   private inside = false;
   private station = 0;
   private stationT = 0;
+  private adjusted = -Infinity;
   private stationN = 0;
   private kettle = -1;
   private logPage = 0;
@@ -855,8 +860,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   send(rl: Relay | null) {
     const e = this.engine;
     if (!this.power.signal) {
-      e.hud.toast('Nothing. The roof lamp is dead.', 3);
-      e.audio.ui('deny');
+      switchSound(e.audio, false, 0.16);
       return;
     }
     if (this.timeline) return;                             // (the opening has the lamps in hand)
@@ -1676,6 +1680,10 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       const on = this.lit.tiers > s.tier ? mastOn : 0;
       this.glows.setColor(s.id, 2.1 * on * s.k, 0.16 * on * s.k, 0.11 * on * s.k);
     }
+    if (this.inside) {
+      this.receiver?.update(dt, time, this.station, this.power.hut, this.low.lifts > 0);
+      this.board?.update(dt, this.power);
+    }
     const monitor = this.inside ? this.monitor : null;
     if (monitor) {
       monitor.light(HUB, this.power.hut && mastOn ? 0.27 + 0.66 * this.pulse : 0);
@@ -1975,15 +1983,20 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   private playSet(dt: number) {
     const e = this.engine;
     const a = e.audio;
-    if (!e.exploring || this.station === 5 || !this.power.hut) return;
-    const cam = e.camera.position;
-    const near = (this.inside ? 1 : 0.4) * smooth(20, 3, Math.hypot(cam.x - HUT.x, cam.y - (YARD + 1.4), cam.z - HUT.z));
+    const sound = hearing(e.camera, speaker, 6.5);
+    const on = e.exploring && this.power.hut && this.station !== STATIONS.length - 1;
+    const near = on ? (this.inside ? 1 : 0.41) * sound.gain * smooth(22, 12, speaker.distanceTo(e.camera.position)) : 0;
+    const { pan } = sound;
+    if (this.receiver) {
+      const fm = this.station === 3 ? 1 : this.station === 4 ? 2 : 0;
+      this.receiver.listen(a, fm, near, pan, this.inside);
+      if (fm) return;
+    }
     if (near < 0.01) return;
     this.stationT -= dt;
     if (this.stationT > 0) return;
     const n = this.stationN++;
     const q = this.q;
-    const pan = clamp((HUT.x - cam.x) / 6, -0.6, 0.6);
     switch (this.station) {
       case 0:
         // the station's own carrier: a pip every other second, for ever
@@ -2006,17 +2019,20 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
         if (q() < 0.5) a.noise({ dur: 0.02, gain: 0.07 * near, f: 3000 + q() * 3000, q: 2, pan });
         break;
       }
-      case 3:
-        // the bay: the sea coming in, a fire
-        this.stationT = 0.35;
-        if (n % 14 === 0) a.noise({ dur: 3.6, gain: 0.11 * near, type: 'lowpass', f: [300, 900], attack: 1.6, pan, send: 0.2 });
-        if (q() < 0.55) a.noise({ dur: 0.02 + q() * 0.03, gain: 0.1 * near, f: 1800 + q() * 2600, q: 3, pan });
+      case 5: {
+        // The return pair, down to the boxes under the cloud.
+        const line = this.low.returnLine;
+        const i = n % (line.length + 1);
+        if (i < line.length) {
+          a.noise({ dur: 0.06, gain: 0.137 * near, type: 'bandpass', f: i % 2 ? 820 : 960, q: 2.2, pan, send: 0.16 });
+          a.tone({ dur: 0.095, gain: 0.04 * near, f: [312, 232], type: 'triangle', lp: 700, pan });
+          this.stationT = line[i + 1] ?? 0.54;
+        } else {
+          a.noise({ dur: 0.79, gain: 0.021 * near, type: 'bandpass', f: [1260, 1710], q: 0.78, pan });
+          this.stationT = 10.4;
+        }
         break;
-      default:
-        // the pass: wind over snow, and a machine that plays a tune when it is bought from
-        this.stationT = 0.5;
-        if (n % 8 === 0) a.noise({ dur: 3, gain: 0.085 * near, type: 'bandpass', f: [500, 900], q: 0.8, attack: 1.2, pan, send: 0.2 });
-        if (n % 26 === 9) [12, 16, 19, 24].forEach((s, i) => a.tone({ f: a.hz(s, 1), dur: 0.16, type: 'square', gain: 0.06 * near, lp: 2200, at: i * 0.15, pan, send: 0.2 }));
+      }
     }
   }
 
@@ -2052,16 +2068,10 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
         hutInside(b);
         this.monitor = new Monitor(b, this.relays);
         this.mesh(this.monitor.face, psxMaterial(e.shared, { map: this.monitor.texture, emissive: [2.25, 1.05, 0.32] }), g);
+        this.receiver = new Receiver(e, b, g, this.mats.paint);
+        this.board = new Breakers(e, b, g, this.mats.paint, this.tex.white);
         this.bakeAll(b, g, ['wood']);
-        // the set on the desk, and the chart on the wall
-        const [, dy, dz] = INSIDE.desk;
-        const set = new Builder();
-        set.translate(INSIDE.set[0], dy, dz + 0.02).rotateY(Math.PI);
-        set.quad([-0.34, 0, 0.14], [0.34, 0, 0.14], [0.34, 0.34, 0.14], [-0.34, 0.34, 0.14], [0, 0, 1, 1]);
-        set.quad([0.34, 0, 0.14], [0.34, 0, -0.14], [0.34, 0.34, -0.14], [0.34, 0.34, 0.14], [0, 0, 0.1, 0.1], [0.5, 0.5, 0.5]);
-        set.quad([-0.34, 0, -0.14], [-0.34, 0, 0.14], [-0.34, 0.34, 0.14], [-0.34, 0.34, -0.14], [0, 0, 0.1, 0.1], [0.5, 0.5, 0.5]);
-        set.quad([-0.34, 0.34, 0.14], [0.34, 0.34, 0.14], [0.34, 0.34, -0.14], [-0.34, 0.34, -0.14], [0, 0, 0.1, 0.1], [0.6, 0.6, 0.6]);
-        this.mesh(set, psxMaterial(e.shared, { map: this.rt.setFace, vertexColors: true, emissive: [1.3, 0.8, 0.35] }), g);
+        // The chart on the wall
         const ch = new Builder();
         ch.translate(ROOM.x1 - 1.38, ROOM.y + 1.18, ROOM.z1 - 0.025).rotateY(Math.PI)
           .quad([-0.5, 0, 0], [0.5, 0, 0], [0.5, 0.62, 0], [-0.5, 0.62, 0], [0, 0, 1, 1]);
@@ -2282,10 +2292,11 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       foot('bell', 'Ring the bell', new Vector3(BIKE[0] + 0.3, YARD + 0.95, BIKE[1]), 0.5, () => this.bell(), { reach: 2.6 }),
       foot('crates', 'Three crates', v(CRATE_AT), 0.5, () => this.readCrates(), { reach: 3 }),
       // inside the hut
-      foot('set', () => `The set: ${STATIONS[this.station]}`, v(INSIDE.set), 0.36, () => this.tune(), { reach: 2.6 }),
+      foot('chair', 'Sit down', v(INSIDE.chair, 0.16), 0.33, () => this.engine.sit(INSIDE.chair, -168, -20), { reach: 2.1, hidden: () => this.engine.seated }),
+      foot('set', () => `Tune  ${STATIONS[this.station]}`, v(INSIDE.set), 0.36, () => this.tune(), { reach: 2.6, quiet: () => this.time - this.adjusted < 4 }),
       foot('log', 'The station log', v(INSIDE.log), 0.28, () => this.readLog(), { reach: 2.4 }),
       foot('kettle', () => (this.kettle < 0 ? 'Put the kettle on' : this.kettle < 14 ? 'The kettle is on' : 'Make the tea'), v(INSIDE.kettle), 0.3, () => this.tea(), { reach: 2.4 }),
-      foot('breakers', 'The breakers', v(INSIDE.breakers), 0.42, () => this.breakers(), { reach: 2.6 }),
+      ...circuits.map(([key, name], i) => foot('cut-' + key, name, lever(i), 0.124, () => this.setBreaker(key, !this.power[key]), { reach: 2.6 })),
       foot('lines', 'Test line', v(INSIDE.chart), 0.83, () => this.testLine(), { reach: 2.8, quiet: () => this.time - this.lastTest < 10 }),
       foot('bunk', 'Lie down', v(INSIDE.bunk), 0.55, () => this.sleep(), { reach: 2.4 }),
     ];
@@ -2425,8 +2436,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     if (on === this.manned) return;
     const e = this.engine;
     if (on && !this.power.signal) {
-      e.hud.toast('Dead. Its breaker is off.', 4);
-      e.audio.ui('deny');
+      switchSound(e.audio, false, 0.16);
       return;
     }
     this.manned = on;
@@ -2512,19 +2522,11 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   }
 
   private tune() {
-    const a = this.engine.audio;
-    if (!this.power.hut) {
-      this.engine.hud.toast('Dead. The hut has no power.', 3.5);
-      a.ui('deny');
-      return;
-    }
     this.station = (this.station + 1) % STATIONS.length;
-    this.stationT = 0.5;
+    this.adjusted = this.time;
+    this.stationT = 0.47;
     this.stationN = 0;
-    // between stations: a sweep of nothing
-    a.noise({ dur: 0.4, gain: 0.2, type: 'bandpass', f: [800, 3400], q: 1.5 });
-    a.tone({ f: [500, 1900], dur: 0.3, type: 'sine', gain: 0.06 });
-    this.engine.hud.toast(STATIONS[this.station], 2.4);
+    detent(this.engine.audio, this.station, this.power.hut, hearing(this.engine.camera, speaker, 4).pan);
   }
 
   private readLog() {
@@ -2572,26 +2574,10 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     } else e.hud.toast('Not yet.', 2);
   }
 
-  /** The board of breakers: each one really does cut what it says. */
-  private breakers() {
-    const p = this.power;
-    const row = (label: string, key: keyof typeof p) => ({
-      label,
-      hint: p[key] ? 'on' : 'off',
-      disabled: false,
-      pick: () => {
-        this.setBreaker(key, !p[key]);
-        this.breakers();
-      },
-    });
-    this.engine.hud.open({ title: 'Breakers', items: [row('Yard lamp', 'lamp'), row('Hut', 'hut'), row('Mast lights', 'mast'), row('Roof lamp', 'signal')], footer: 'Relay no. 7' });
-  }
-
   private setBreaker(key: 'lamp' | 'hut' | 'mast' | 'signal', on: boolean) {
     const a = this.engine.audio;
     this.power[key] = on;
-    a.noise({ dur: 0.05, gain: 0.6, type: 'lowpass', f: 260, attack: 0.002, send: 0.3 });
-    a.tone({ f: on ? [90, 130] : [130, 70], dur: 0.14, type: 'square', gain: 0.18, lp: 700 });
+    switchSound(a, on, hearing(this.engine.camera, lever(circuits.findIndex(c => c[0] === key)), 3).pan);
     if (key === 'mast' && on) this.ripple(0.8, true);
     if (key === 'signal' && !on) this.manned = false;
   }
@@ -2735,7 +2721,8 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.channel = -1;
     this.lastTest = -Infinity;
     this.kettle = -1;
-    this.station = 0;
+    this.receiver?.stop();
+    this.station = this.stationN = this.stationT = 0;
     this.sync = 0;
     if (this.mood !== 'bluehour' && !this.timeline) this.rest();
     this.detail.reset();
@@ -2768,5 +2755,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.radio.dispose();
     this.night.dispose();
     this.monitor?.texture.dispose();
+    this.board?.dispose();
+    this.receiver?.dispose();
   }
 }

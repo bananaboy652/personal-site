@@ -12,13 +12,20 @@ interface Broadcast {
   step: number;
 }
 
+// Two receivers in the same visit hear the same broadcast. They
+// can have different filters, levels and positions in the room.
+const broadcasts = new WeakMap<BaseAudioContext, { kit: Sampler; start: number[] }>();
+
 export class Stereo {
   private kit: Sampler;
-  private start = [0, -1, -1];
+  private start: number[];
   private live: Broadcast | null = null;
 
   constructor(private ctx: BaseAudioContext, private master: AudioNode) {
-    this.kit = new Sampler(ctx);
+    const programmes = broadcasts.get(ctx) ?? { kit: new Sampler(ctx), start: [0, -1, -1] };
+    broadcasts.set(ctx, programmes);
+    this.kit = programmes.kit;
+    this.start = programmes.start;
   }
 
   /** No receiver noise or looping delay left running out on the hill. */
