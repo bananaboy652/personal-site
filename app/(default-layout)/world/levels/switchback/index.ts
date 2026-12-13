@@ -60,6 +60,7 @@ import { Dash } from './dash';
 import { Drive } from './drive';
 import { PASS_STOP as SHELTER, forecourt, layBy, shelter, waitAt } from './shelter';
 import { lineFrame } from './station';
+import { CIRCUIT, END } from './railway';
 import { Passenger } from './passenger';
 import { buildShrine, shrineCedars } from './gate';
 import { buildFox, type Fox } from './fox';
@@ -385,7 +386,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   private town: { id: number; color: RGB; order: number; hide: boolean }[] = [];
   private townOn = 1;
   private snowAmt = 1;
-  private train = { t: 9999, wait: 7, dwell: 0, gone: false, ids: [] as number[], pos: new Vector3(), flash: 0 };
+  private train = { t: 9999, wait: 7, dwell: 0, ids: [] as number[], pos: new Vector3(), flash: 0 };
   /** somebody else on the road below, going down to the town and coming back */
   private car = { s: 284, dir: 1, turn: -1, ids: [0, 0] };
   private road: RoadPoint[] = [];
@@ -492,6 +493,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.roofs.add([bay.at[0] - Math.sin(bay.angle) * 1.38, bay.at[1] + 1.31, bay.at[2] - Math.cos(bay.angle) * 1.38], [3.43, 3.53, 3.85], bay.angle);
     this.walk = {
       solid: this.ground,
+      footing: () => this.afield?.rail.footing,
       services: [new ServiceLift(e, this.root, this.tex.white, bay)],
       arrivals: { lift: stationStart(PASS_LINE, true), sleeper: { pos: [railX, PLATFORM_Y + 0.03, railZ], yaw: 92, pitch: -4 } },
       eye: 1.86,
@@ -501,7 +503,11 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       before: (dt) => {
         this.lift?.update(dt);
         this.bus?.update(dt);
-        if (this.afield) this.updateCar(dt, e.time);
+        if (this.afield) {
+          this.updateTrain(dt);
+          this.afield.rail.before();
+          this.updateCar(dt, e.time);
+        }
       },
       tick: (dt, pl, v) => this.walkTick(dt, pl, v),
       // (everything but the bend itself is made when somebody first steps in: until then it is all snow)
@@ -556,7 +562,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.interactables.push(...this.afield.interactables);
     // the ski plane up at the airfield is something else that can be driven
     this.walk.vehicles?.push(this.afield.plane);
-    this.walk.decks?.push(this.afield.ploughDeck);
+    this.walk.decks?.push(this.afield.ploughDeck, this.afield.rail.deck, this.afield.rail.latch);
   }
 
   /** Somebody stepped into the scene, or back out to the page. */
@@ -1553,9 +1559,11 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     su.k = ease(su.k, this.lampsOn > this.lamps.length ? 1 : 0, 2.5);
     su.lamps.forEach((id, i) => this.glows.setColor(id, (i ? 1.0 : 1.4) * su.k, (i ? 0.56 : 0.8) * su.k, (i ? 0.2 : 0.3) * su.k));
     su.mats.forEach((m, i) => (i !== 3 ? (m.uniforms.uBaked.value = su.k) : (m.uniforms.uTint.value as Vector3).setScalar(0.04 + 0.96 * su.k)));
-    this.updateTrain(dt);
-    // (while somebody is out there it has been moved already this frame: see Walk.before)
-    if (!this.engine.exploring || !this.afield) this.updateCar(dt, time);
+    // Someone standing on a roof has already moved with it in Walk.before.
+    if (!this.engine.exploring || !this.afield) {
+      this.updateTrain(dt);
+      this.updateCar(dt, time);
+    }
     if (walking && this.tag.mode === 'home' && this.fox.state === 'sit') this.tag.mode = 'tag';
     if (walking && this.tag.mode !== 'home') this.updateFoxAfoot(dt, time);
     else this.updateFox(dt, time);
@@ -1675,11 +1683,13 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
 
   private updateTrain(dt: number) {
     const tr = this.train;
-    // (For somebody out in the scene the train does not stay away: it comes in, and waits at the platform
-    // for as long as they like. Once it has left with them aboard, that was the night's train: ride.ts.)
+    // From the bend we only see a train now and again. On foot it
+    // keeps running round the headland, held at the platform while
+    // someone is in the valley, free to come back for a swimmer.
     const out = this.engine.exploring || this.engine.free.on;
-    if (tr.t > RUN_OUT && out && !tr.gone) tr.wait = Math.min(tr.wait, 0);
-    if (tr.t > RUN_OUT) {
+    const loop = out && tr.t <= END;
+    if (tr.t > RUN_OUT && !loop) {
+      if (out) tr.wait = 0;
       tr.wait -= dt;
       if (tr.wait <= 0) {
         tr.wait = 40 + this.r() * 30;
@@ -1693,7 +1703,8 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     } else {
       const was = tr.t;
       // (it draws up at the station, stands a while, and goes on: town.ts)
-      runTrain(tr, dt, out);
+      runTrain(tr, dt, out && !this.afield?.rail.atSea);
+      if (loop && tr.t >= END) tr.t -= CIRCUIT;
       // Its lit windows are going by under the tower: more often than not, the tower answers them.
       // (Nobody is told, and it is not on any clock but the railway's.)
       if (was < 144 && tr.t >= 144 && !this.timeline && this.whim() < 0.6) this.stir();

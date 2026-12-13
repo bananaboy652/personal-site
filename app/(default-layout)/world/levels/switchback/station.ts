@@ -26,6 +26,8 @@ import { BAY, type Canopy, platformLight, platformTruss } from '../../engine/pla
 import { type RGB, lerp } from '../../engine/math';
 import { type Batch, BRASS, Frame, IRON, lantern, pendant, wall, wallSolid, write } from './make';
 import { buildVending } from './props';
+import { bore } from './bore';
+import { EAST, WEST } from './railway';
 import { forecourt, shelter } from './shelter';
 import { type P3, ROAD, banks, ribbon } from './road';
 import { D, FLOOR, TRACK_N, at, riverN } from './terrain';
@@ -122,21 +124,21 @@ function snowShed(k: Batch, f: Frame, start: number) {
   const b = k.on('conc');
   const snow = k.on('snow');
   for (const [bd, cap] of [[b, snow], [k.col, k.col]]) {
-    f.at(bd).translate(mid, 5.5, 0).box(136, 0.77, 8.9, STONE_A, STONE_B);
-    f.at(bd).translate(mid, -2.65, -3.27).box(136, 8.15, 0.55, STONE_A);
-    f.at(cap).quad([start, 6.3, 4.7], [end, 6.3, 4.7], [end, 7.76, -4.5], [start, 7.76, -4.5], [0, 0, 14, 2], SNOW);
-    f.at(cap).quad([start, 7.76, -4.5], [end, 7.76, -4.5], [end, -2.9, -22], [start, -2.9, -22], [0, 0, 14, 2], SNOW);
+    f.at(bd).translate(mid, 6.86, 0).box(136, 0.77, 8.9, STONE_A, STONE_B);
+    f.at(bd).translate(mid, -2.65, -3.27).box(136, 9.51, 0.55, STONE_A);
+    f.at(cap).quad([start, 7.66, 4.7], [end, 7.66, 4.7], [end, 9.12, -4.5], [start, 9.12, -4.5], [0, 0, 14, 2], SNOW);
+    f.at(cap).quad([start, 9.12, -4.5], [end, 9.12, -4.5], [end, -2.9, -22], [start, -2.9, -22], [0, 0, 14, 2], SNOW);
   }
-  f.at(snow).translate(mid, 6.12, 4.44).box(136, 0.2, 0.62, SNOW);
+  f.at(snow).translate(mid, 7.48, 4.44).box(136, 0.2, 0.62, SNOW);
   for (let x = start; x <= end; x += 4) {
-    for (const m of [b, k.fence]) f.at(m).translate(x, -2.43, 3.32).box(0.63, 8, 0.62, STONE_A, STONE_B);
-    f.at(b).translate(x, 5.15, 0).box(0.76, 0.36, 7.88, STONE_A);
+    for (const m of [b, k.fence]) f.at(m).translate(x, -2.43, 3.32).box(0.63, 9.36, 0.62, STONE_A, STONE_B);
+    f.at(b).translate(x, 6.51, 0).box(0.76, 0.36, 7.88, STONE_A);
   }
   for (const s of [-1, 1]) {
     const x = s > 0 ? end : start;
     f.at(snow).translate(x, 0, 0).rotateY(s * Math.PI / 2)
-      .tri([4.5 * s, 7.76, 0], [4.5 * s, 6.24, 0], [-4.7 * s, 6.24, 0], [1, 1], [1, 0], [0, 0], SNOW);
-    f.at(b).translate(x, -2.64, -4.1).box(1, 10.3, 1.44, STONE_A);
+      .tri([4.5 * s, 9.12, 0], [4.5 * s, 7.6, 0], [-4.7 * s, 7.6, 0], [1, 1], [1, 0], [0, 0], SNOW);
+    f.at(b).translate(x, -2.64, -4.1).box(1, 11.7, 1.44, STONE_A);
   }
 }
 
@@ -260,8 +262,10 @@ export function buildStation(kit: Kit, k: Batch, yard: P3[]): Station {
       F.at(k.col).quad([a, -0.2, 2.3], [b, -0.2, 2.3], [b, -0.2, -2.3], [a, -0.2, -2.3]);
     }
   }
-  snowShed(k, F, RUN_IN - STOP_T - 110);
-  snowShed(k, F, RUN_OUT - STOP_T - 115);
+  for (const joint of [WEST - STOP_T, EAST - STOP_T]) {
+    snowShed(k, F, joint - 68);
+    bore(k, F, joint, 56);
+  }
   // (sleepers where anybody will stand near enough to see them)
   for (let x = -130; x < 30; x += 0.8) F.at(k.on('mark')).quad([x - 0.12, -0.17, 1.25], [x + 0.12, -0.17, 1.25], [x + 0.12, -0.17, -1.25], [x - 0.12, -0.17, -1.25], [0, 0, 0.2, 1], [0.34, 0.3, 0.32]);
   {

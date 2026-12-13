@@ -1,5 +1,5 @@
 // THE SLEEPER
-// The one train of the night stands at the platform with its doors open: an
+// The sleeper stands at the platform with its doors open: an
 // engine and three cars in deep blue with a gold line, lit warm. It is the
 // railway's best: the long way round to the Relay, taken slowly, in a bed.
 //
@@ -21,8 +21,7 @@
 //
 // It is built in a space of its own: x runs the way it goes, from its nose at
 // 0 back to -75.2; z is its right-hand side, where the platform is; y is above
-// the rails. So it can stand at the platform, or be put on the stretch of line
-// it runs on once it has left (ride.ts), with nothing rebuilt.
+// the rails. It moves on this frame the full way round the line (ride.ts).
 // What is solid in it is said apart from what is drawn (solidTrain), as plain
 // boxes: the floor, the walls less their doorways, a block for each group of
 // seats. Nothing in a gangway to catch on.
@@ -473,9 +472,9 @@ export function furnishTrain(k: Batch) {
   }
 }
 
-/** What is solid in it. `open`: its platform doors stand open, and there is a way off the tail on that
- *  side (at the station). Shut, there is no way off it at all but over the rail. */
-export function solidTrain(k: Batch, open: boolean) {
+// The doors and the chain over the rear steps move separately. Rail
+// carries their collision on a second, detachable deck.
+export function solidTrain(k: Batch) {
   const col = k.col;
   const fence = () => k.fence.reset();
   CARS.forEach((c, i) => {
@@ -484,14 +483,14 @@ export function solidTrain(k: Batch, open: boolean) {
     if (i < 2) for (const s of [-1, 1]) fence().translate((c.x1 + CARS[i + 1].x0) / 2, FY, s * 0.68).box(CARS[i + 1].x0 - c.x1 + 0.2, 2.3, 0.12);
     // the side walls (the platform's side has the doors in it), the two ends
     const doors: Holes = SIDES[i].right.filter((h) => h[2] < SILL - 0.1);
-    wallSolid(() => fence().translate(0, 0, HW - 0.05), c.xa, c.x1, FY, 0.14, open ? doors : []);
+    wallSolid(() => fence().translate(0, 0, HW - 0.05), c.xa, c.x1, FY, 0.14, doors);
     wallSolid(() => fence().translate(0, 0, -HW + 0.05), c.xa, c.x1, FY, 0.14, []);
     const way: Holes = [[-0.5, 0.5, FY, DOOR_H]];
     wallSolid(() => fence().translate(c.xa + 0.05, 0, 0).rotateY(-Math.PI / 2), -IW, IW, FY, 0.14, way);
     wallSolid(() => fence().translate(c.x1 - 0.05, 0, 0).rotateY(Math.PI / 2), -IW, IW, FY, 0.14, i === 2 ? [] : way);
   });
   // (a plate out over the gap at each open door, so that nobody steps into it)
-  if (open) for (const [a, b] of DOORS) at(col).quad([a, FY, HW + 0.2], [b, FY, HW + 0.2], [b, FY, IW], [a, FY, IW]);
+  for (const [a, b] of DOORS) at(col).quad([a, FY, HW + 0.2], [b, FY, HW + 0.2], [b, FY, IW], [a, FY, IW]);
   for (const w of ACROSS) wallSolid(() => fence().translate(w.x, 0, 0).rotateY(-Math.PI / 2), w.z0, w.z1, FY, 0.1, w.doors.map(([a, b]) => [a, b, FY, DOOR_H]));
   wallSolid(() => fence().translate(0, 0, CORRIDOR.z), CORRIDOR.x0, CORRIDOR.x1, FY, 0.1, [[BEDS[OPEN] - 0.45, BEDS[OPEN] + 0.45, FY, DOOR_H]]);
   wallSolid(() => fence().translate(0, 0, GALLEY.z), GALLEY.x0, GALLEY.x1, FY, 0.1, []);
@@ -501,11 +500,9 @@ export function solidTrain(k: Batch, open: boolean) {
   const rail = (xa: number, xb: number, za: number, zb: number) => fence().translate((xa + xb) / 2, FY, (za + zb) / 2).box(Math.max(0.08, xb - xa), 1.05, Math.max(0.08, zb - za));
   rail(c.x0, c.x0 + 0.08, -HW, HW);
   rail(c.x0, c.xa, -HW, -HW + 0.08);
-  if (open) {
-    rail(c.x0, c.x0 + 0.5, HW - 0.08, HW);
-    rail(c.xa - 0.5, c.xa, HW - 0.08, HW);
-    at(col).quad([c.x0 + 0.5, FY, HW + 0.2], [c.xa - 0.5, FY, HW + 0.2], [c.xa - 0.5, FY, IW], [c.x0 + 0.5, FY, IW]);
-  } else rail(c.x0, c.xa, HW - 0.08, HW);
+  rail(c.x0, c.x0 + 0.5, HW - 0.08, HW);
+  rail(c.xa - 0.5, c.xa, HW - 0.08, HW);
+  at(col).quad([c.x0 + 0.5, FY, HW + 0.2], [c.xa - 0.5, FY, HW + 0.2], [c.xa - 0.5, FY, IW], [c.x0 + 0.5, FY, IW]);
   // the engine, and under the cars: nobody walks through those either
   fence().translate((ENGINE.x0 + ENGINE.x1) / 2, 0, 0).box(ENGINE.x1 - ENGINE.x0, 3.6, HW * 2);
   for (const c2 of CARS) fence().translate((c2.x0 + c2.x1) / 2, 0, 0).box(c2.x1 - c2.x0, FY - 0.02, HW * 2 - 0.3);

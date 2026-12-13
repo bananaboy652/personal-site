@@ -66,10 +66,8 @@ export interface Ctx {
   lamps: BakedLight[];
   /** where the train's nose is along the line, and whether one is passing */
   train(): { t: number; on: boolean };
-  /** The night's one train, as the level keeps it: where its nose is along the line, how long until it
-   *  comes again when it is away, how long it has still to stand at the platform, and whether it has
-   *  left for good with somebody aboard (ride.ts). */
-  line: { t: number; wait: number; dwell: number; gone: boolean };
+  /** One train, measured along the rails from the valley survey origin. */
+  line: { t: number; wait: number; dwell: number };
   whistle(): void;
   rand(): number;
 }

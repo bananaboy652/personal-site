@@ -122,7 +122,10 @@ export class Line {
 
   /** What caught it, including the moving pieces of a whole model. */
   heldBy(root: Object3D) {
-    if (!this.pulling) return false;
+    return this.pulling && this.onObject(root);
+  }
+
+  private onObject(root: Object3D) {
     for (let part = this.which; part; part = part.parent) if (part === root) return true;
     return false;
   }
@@ -143,6 +146,27 @@ export class Line {
     [pin.x, pin.z] = about(pin.x, pin.z);
     pin.vx = -pin.vx;
     pin.vz = -pin.vz;
+  }
+
+  /** A train and its rider have changed origins together. The point
+   * on the coach is still local to it, only its world position changes. */
+  translate(p: Player, train: Object3D, dx: number, dy: number, dz: number) {
+    if (!this.which && !this.retract) return;
+    if (this.which && !this.onObject(train)) {
+      this.which = null;
+      this.retract = this.out = 0;
+      this.object.visible = this.pulling = false;
+      p.motion.release();
+      return;
+    }
+    this.point.x += dx;
+    this.point.y += dy;
+    this.point.z += dz;
+    if (!p.motion.attached) return;
+    const pin = p.motion.pin;
+    pin.x += dx;
+    pin.y += dy;
+    pin.z += dz;
   }
 
   private letGo(p: Player, a: AudioEngine) {

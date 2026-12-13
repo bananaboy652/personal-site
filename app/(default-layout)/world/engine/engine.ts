@@ -107,6 +107,9 @@ export interface Walk {
   water?: number;
   /** A swimmer rides the surface drawn under their head. */
   swell?(x: number, z: number): number;
+  /** Ground reached on foot or by train. Vehicles left behind still
+   * need the terrain and water level where they were parked. */
+  footing?(): { solid: Solid; water: number } | undefined;
   /** what the ground is made of at a spot (see surface.ts): footsteps, grip and the noise of tyres
    *  follow from it. Without it everything is 'dirt'. */
   surface?: SurfaceAt;
@@ -1225,6 +1228,24 @@ export class Engine {
     this.grapple.turn(this.player, about);
   }
 
+  /** Change the origin of a stretch of line under cover of a tunnel.
+   * A seat, the player's feet and a hook on the roof must all arrive
+   * in the same frame. The far end of a rope tied to land stays behind. */
+  crossWith(deck: Deck, dx: number, dy: number, dz: number) {
+    const p = this.player;
+    p.x += dx;
+    p.y += dy;
+    p.z += dz;
+    deck.refresh();
+    if (this.aboard?.deck === deck) {
+      this.lying.x += dx;
+      this.lying.y += dy;
+      this.lying.z += dz;
+      deck.hold(this.lying);
+    } else if (this.riding === deck) deck.hold(p);
+    this.grapple.translate(p, deck.object, dx, dy, dz);
+  }
+
   dropLine() {
     this.controls.dash = this.controls.hook = false;
     this.grapple.clear(this.player);
@@ -1320,12 +1341,12 @@ export class Engine {
    *  move gets them up again. `use` is what E (or a tap) does while they lie there with nothing else
    *  in front of them. A level can tell by `resting`, and make the sky worth it. `already` is for somebody
    *  who wakes there: they are flat out and looking up from the first frame, and get up from that spot. */
-  rest(at: [number, number, number], yaw: number, use?: () => void, already = false) {
+  rest(at: [number, number, number], yaw: number, use?: () => void, already = false, ride?: { deck: Deck; aisle: Vector3 }) {
     const ex = this.explore;
     if (!ex.on || ex.vehicle || this.lying.on || this.carry) return;
     this.dropLine();
-    this.aboard = null;
     Object.assign(this.lying, { on: true, x: at[0], y: at[1], z: at[2], yaw, sit: false, use: use ?? null });
+    this.passenger(ride);
     Object.assign(this.controls, { f: 0, r: 0, run: false, jump: false, up: 0 });
     Object.assign(this.player, { vx: 0, vy: 0, vz: 0 });
     ex.hint = 0;
@@ -1344,6 +1365,15 @@ export class Engine {
     if (!ex.on || ex.vehicle || this.lying.on || this.carry) return;
     this.dropLine();
     Object.assign(this.lying, { on: true, x: at[0], y: at[1], z: at[2], yaw, sit: true, pitch, use: null });
+    this.passenger(ride);
+    Object.assign(this.controls, { f: 0, r: 0, run: false, jump: false, up: 0 });
+    Object.assign(this.player, { vx: 0, vy: 0, vz: 0 });
+    ex.hint = 0;
+  }
+
+  /** A seat or bunk can be on something that moves. Keep the
+   * passenger relative to it right through getting up again. */
+  private passenger(ride?: { deck: Deck; aisle: Vector3 }) {
     this.aboard = null;
     if (ride) {
       const p = this.player;
@@ -1351,9 +1381,6 @@ export class Engine {
       this.aboard = { ...ride, from };
       ride.deck.hold(this.lying);
     }
-    Object.assign(this.controls, { f: 0, r: 0, run: false, jump: false, up: 0 });
-    Object.assign(this.player, { vx: 0, vy: 0, vz: 0 });
-    ex.hint = 0;
   }
 
   /** Get up again. */
@@ -1514,7 +1541,8 @@ export class Engine {
     // what can be stood on that moves (deck.ts): where each of those is now. (Not what is being
     // driven, which its driver is inside; and nothing that is not there to be seen.)
     const ground = this.ground;
-    ground.solid = w.solid;
+    const here = w.footing?.() ?? w;
+    ground.solid = here.solid;
     ground.decks.length = 0;
     for (const each of w.vehicles ?? []) {
       if (!each.deck || each === ex.vehicle || !each.deck.shown) continue;
@@ -1538,7 +1566,7 @@ export class Engine {
       if (ex.idle > 1.6 && Math.abs(v.speed) > 1.5) ex.orbit *= Math.exp(-dt * 2.2);
     } else if (this.carry) {
       if (!this.carry(dt, pl)) this.carry = null;
-    } else if (!this.lieAbout(dt, c)) this.afoot(dt, c, water);
+    } else if (!this.lieAbout(dt, c)) this.afoot(dt, c, here.water ?? null);
     if (v || this.carry || this.lying.t > 0) {
       this.riding = null;
       this.dropLine();
@@ -1582,9 +1610,10 @@ export class Engine {
     const now = ground.on && !pl.swimming && !pl.flying && gap < (pl.onGround ? 0.3 : 2.5) ? ground.on : null;
     if (now) now.hold(pl);
     else if (was && !pl.onGround && !pl.swimming) {
-      // (as fast as a boat or a taxiing plane goes, and no faster: one that is put somewhere else all at
-      // once has not thrown anybody)
-      const k = Math.min(1, 20 / Math.max(1e-6, Math.hypot(vx, vz)));
+      // Keep even the night train's speed. A change of scene in the
+      // middle of a tunnel, though, is no impulse at all.
+      const speed = Math.hypot(vx, vz);
+      const k = speed > 65 ? 0 : Math.min(1, 32 / Math.max(1e-6, speed));
       pl.vx += vx * k;
       pl.vz += vz * k;
     }

@@ -1250,3 +1250,45 @@ test('Every wheelset beats once per rail joint, in the same place at every frame
   for (const hz of [15, 24, 144]) assert.deepEqual(record(hz), normal);
   for (const from of [STOP_T, RUN_IN, STOP_T + 0.01]) railJoints(from, STOP_T, () => assert.fail('No impact on a reset'));
 });
+
+test('The summit railway joins both snow sheds in both directions with no lost distance', async () => {
+  const { lineAt, crossing, inFrame, EAST, WEST, FIRST, LAST, CIRCUIT, END } = await world('levels/switchback/railway');
+  const { runTrain, STOP_T } = await world('levels/switchback/town');
+  // Stand between the rails. Walk through either shed, turn round,
+  // come home. A walker outside a wall or on its roof stays outside.
+  for (const [t, x, dir] of [[EAST, FIRST, 1], [WEST, LAST, -1]]) {
+    const start = t - STOP_T + dir * 4.4;
+    const delta = crossing(start, -0.2, 0, false);
+    assert.ok(delta !== null);
+    assert.ok(Math.abs(start + delta - (x + dir * 4.4)) < 1e-7);
+    assert.equal(crossing(start + delta, -0.2, 0, true), null);
+    assert.equal(crossing(x - dir * 4.4, -0.2, 0, true), -delta);
+    for (const [y, z] of [[0, 4.1], [7.3, 0], [-6, 0]]) assert.equal(crossing(start, y, z, false), null);
+  }
+  for (const hz of [15, 24, 60, 144]) for (const car of [-74.3, -55, -21.6, -2]) {
+    const tr = { t: STOP_T + 0.02, dwell: 24 };
+    let sea = false;
+    let last = lineAt(tr.t, sea) + car;
+    let meters = last - car;
+    let joins = 0;
+    for (let i = 0; i < hz * 180 && tr.t !== STOP_T; i++) {
+      runTrain(tr, 1 / hz, true);
+      if (tr.t >= END) tr.t -= CIRCUIT;
+      assert.ok(inFrame(tr.t, sea));
+      const x = lineAt(tr.t, sea) + car;
+      assert.ok(x > last && (x - last) <= 29 / hz + 1e-7);
+      meters += x - last;
+      const shift = crossing(x, 4.04, 0, sea);
+      if (shift !== null) {
+        joins++;
+        sea = !sea;
+        assert.ok(inFrame(tr.t, sea));
+        assert.ok(Math.abs(lineAt(tr.t, sea) + car - x - shift) < 1e-6);
+      }
+      last = x + (shift ?? 0);
+    }
+    assert.equal(tr.t, STOP_T);
+    assert.equal(joins, 2);
+    assert.ok(Math.abs(meters - CIRCUIT) < 1e-5);
+  }
+});
