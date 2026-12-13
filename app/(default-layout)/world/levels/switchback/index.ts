@@ -51,6 +51,7 @@ import { Timeline, easeOut } from '../../engine/timeline';
 import { Afield } from './afield';
 import { SOCK, SOCK_H } from './airfield';
 import { Drive } from './drive';
+import { Passenger } from './passenger';
 import { buildShrine, shrineCedars } from './gate';
 import { EMBER, type Fox, TRUCK, type Truck, buildFox, buildPole, buildShelter, buildTruck, buildVending } from './props';
 import { stairGap } from './springWalk';
@@ -287,6 +288,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   /** what the truck's model rides in: it is this that is driven (see Drive) */
   private carrier = new Group();
   private drive!: Drive;
+  private passenger = new Passenger();
   private afield!: Afield;
   private lift?: Ropeway;
   private firs!: Forest;
@@ -533,6 +535,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     }
     // back as it was framed: the tracks swept, the fox on its seat
     this.drive.reset();
+    this.passenger = new Passenger();
     this.tag.mode = 'home';
     this.tag.moving = false;
     if (this.fox.state === 'sit') this.seatFox();
@@ -679,6 +682,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   }
 
   honk() {
+    this.passenger.honk();
     const a = this.engine.audio;
     for (const at of [0, 0.3]) {
       a.tone({ f: 415, dur: 0.18, type: 'square', gain: 0.1, at, lp: 1900, pan: 0.25, send: 0.5 });
@@ -1343,6 +1347,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.deck.visible = !beyond;
 
     this.placeTruck();
+    this.passenger.update(dt, e, this.drive.vehicle);
     // (looked into closely, the mirror is kept up to the moment)
     this.mirror.far = e.inScope ? 24 : 8;
     this.tracks.geometry.setDrawRange(0, Number.isFinite(this.trackCount) ? this.trackCount : Infinity);

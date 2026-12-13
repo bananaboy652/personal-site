@@ -743,6 +743,7 @@ export class Figure {
   bare = false;
   /** what is in its hands: a games console it is playing, or nothing */
   holding: 'handheld' | null = null;
+  readonly passenger = { hold: 0, lift: 0, sway: 0 };
   /** For 'walk': how it is moving. Whoever owns its feet writes these every frame: metres a second
    *  over the ground, whether it is on the ground, swimming, and how fast it is rising or falling. */
   readonly motion = {
@@ -1506,10 +1507,11 @@ export class Figure {
     const m = r.m;
     const t = this.clock;
     const breath = Math.sin(t * 1.25) * 0.012;
-    o.root.set(0, m.seat, 0.07);
+    const { hold, lift, sway } = this.passenger;
+    o.root.set(0, m.seat + lift, 0.07);
     // the back is a curve: the hips rolled back, the chest further, until the shoulders rest on what is behind
     this.eul(o, J.hips, 0.3, 0, 0.02);
-    this.eul(o, J.chest, 0.16 + breath, 0, -0.02);
+    this.eul(o, J.chest, 0.16 + breath - 0.23 * hold, 0, -0.02 + sway);
     o.hy = 0.04;
     o.hp = -0.5;
     o.hr = 0.05;
@@ -1523,7 +1525,7 @@ export class Figure {
     const kr = this.wp[J.shin[1]];
     if (this.held > 0.02) {
       // the console rests across the knees, tipped up to the face
-      this.hold(o, (kl.x + kr.x) / 2, Math.max(kl.y, kr.y) + m.knee + 0.05, (kl.z + kr.z) / 2 + 0.06, this.held);
+      this.hold(o, (kl.x + kr.x) / 2 - 0.17 * sway, Math.max(kl.y, kr.y) + m.knee + 0.05 + hold * 0.042, (kl.z + kr.z) / 2 + 0.06 + hold * 0.104, this.held);
       this.watch(o, this.held);
       o.hy += Math.sin(t * 0.33) * 0.02;
       o.face = 'focus';

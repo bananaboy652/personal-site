@@ -7,6 +7,15 @@ const words = `
 # trodden
 [surprised] Oof. | [surprised] Hey! | There goes my last life. | [surprised] Mind the console!
 
+# air
+[surprised] That was the last lap. | [surprised] Give me a bit of warning next time.
+
+# warned
+[laugh] Cheers for the warning. | [happy] Again.
+
+# rolled
+[shake] Hang on. I'll turn the screen round.
+
 # start
 [wave] Hello! Welcome to the Switchback.
 I come here when the snow starts to stick.
