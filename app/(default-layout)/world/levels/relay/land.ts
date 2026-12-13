@@ -106,36 +106,68 @@ export interface RoadPoint {
 const rOf = (y: number) => 16 - y / 0.36;
 const polar = (deg: number, y: number, r = rOf(y)): [number, number] => [Math.sin(rad(deg)) * r, Math.cos(rad(deg)) * r];
 
+type XZ = [number, number];
+
+/** Lay out the turns as half circles. With a spline pulled through
+ * three pegs the apex came down to a radius of two and a half metres,
+ * and the inside bank doubled back through itself. */
+function turnAt(deg: number, centre: number, hand: number) {
+  const a = rad(deg);
+  return Array.from({ length: 11 }, (_, i): XZ => {
+    const u = i * Math.PI / 10;
+    const offset = hand * 8.5 * Math.sin(u);
+    const r = centre - 8.5 * Math.cos(u);
+    return [Math.sin(a) * r + Math.cos(a) * offset, Math.cos(a) * r - Math.sin(a) * offset];
+  });
+}
+
 /** The road in plan, from the yard's gate down the west side of the ridge,
  *  round the south of the tor and back and forth across its face. Each
  *  hairpin is a loop some twenty metres across, built out from the slope. */
 const PLAN: [number, number][] = [
-  [(GATEWAY[0] + GATEWAY[1]) / 2, FENCE[3] + 1], [-17, -86], [-25, -70], [-19, -51], [-30, -30], [-50, -8],
+  [(GATEWAY[0] + GATEWAY[1]) / 2, FENCE[3] + 1], [-10.75, -87.25], [-16, -82], [-25, -70], [-19, -51], [-30, -30], [-50, -8],
   polar(-62, -17), polar(-35, -20), polar(-8, -23), polar(16, -26), polar(30, -28),
-  polar(35, 0, 96), polar(40.5, 0, 104), polar(35.5, 0, 113), polar(29, 0, 116),
+  ...turnAt(35.2, 104.5, 1), polar(29, 0, 116),
   polar(8, 0, 121), polar(-14, 0, 129), polar(-34, 0, 138), polar(-43, 0, 143),
-  polar(-48, 0, 146), polar(-52.5, 0, 154), polar(-48.5, 0, 163), polar(-42, 0, 166),
+  ...turnAt(-48.3, 154.5, -1), polar(-42, 0, 166),
   polar(-24, 0, 170), polar(-4, 0, 180), polar(14, 0, 191), polar(29, 0, 201), polar(35, 0, 205),
-  polar(39.5, 0, 208), polar(43.2, 0, 216), polar(39.8, 0, 225), polar(34, 0, 228),
+  ...turnAt(39.7, 216.5, 1), polar(34, 0, 228),
   polar(16, 0, 236), polar(0, 0, 248), polar(-12, 0, 259), polar(-26, 0, 271), polar(-38, 0, 282), polar(-47, 0, 300),
 ];
 /** where, in plan, the lay-by under the cloud is */
 const LAYBY_XZ = polar(-12, 0, 259);
 
-function catmull(p0: number, p1: number, p2: number, p3: number, t: number) {
-  const t2 = t * t;
-  const t3 = t2 * t;
-  return 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
-}
+const distance = (a: XZ, b: XZ) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 
 function layRoad(): { pts: RoadPoint[]; layby: number } {
-  const raw: [number, number][] = [];
+  // Hermite spans with unit tangents so a long straight can't pull
+  // the first peg of a bend sideways. Respace by chainage before
+  // grading, so the steep bits don't collect on the short spans.
+  const plan: XZ[] = [];
+  const along: number[] = [];
   for (let i = 0; i < PLAN.length - 1; i++) {
     const a = PLAN[Math.max(0, i - 1)], b = PLAN[i], c = PLAN[i + 1], d = PLAN[Math.min(PLAN.length - 1, i + 2)];
-    const n = Math.max(2, Math.round(Math.hypot(c[0] - b[0], c[1] - b[1]) / 2.5));
-    for (let k = 0; k < n; k++) raw.push([catmull(a[0], b[0], c[0], d[0], k / n), catmull(a[1], b[1], c[1], d[1], k / n)]);
+    const l = distance(b, c);
+    const n = Math.ceil(l / 0.48);
+    const p = l / distance(a, c), q = l / distance(b, d);
+    for (let k = 0; k < n; k++) {
+      const t = k / n;
+      const at = (j: number) => lerp(b[j], c[j], t * t * (3 - 2 * t))
+        + (1 - t) * t * ((1 - t) * p * (c[j] - a[j]) - t * q * (d[j] - b[j]));
+      plan.push([at(0), at(1)]);
+    }
   }
-  raw.push(PLAN[PLAN.length - 1]);
+  plan.push(PLAN[PLAN.length - 1]);
+  plan.forEach((o, i) => along.push(i === 0 ? 0 : along[i - 1] + distance(plan[i - 1], o)));
+  const length = along[along.length - 1], count = Math.round(length / 2.33);
+  const raw: XZ[] = [];
+  for (let i = 0, k = 1; i < count; i++) {
+    const s = length * i / count;
+    while (along[k] < s) k++;
+    const f = (s - along[k - 1]) / (along[k] - along[k - 1]);
+    raw.push([lerp(plan[k - 1][0], plan[k][0], f), lerp(plan[k - 1][1], plan[k][1], f)]);
+  }
+  raw.push(plan[plan.length - 1]);
   let layby = 0;
   raw.forEach(([x, z], i) => {
     if (Math.hypot(x - LAYBY_XZ[0], z - LAYBY_XZ[1]) < Math.hypot(raw[layby][0] - LAYBY_XZ[0], raw[layby][1] - LAYBY_XZ[1])) layby = i;
@@ -144,7 +176,7 @@ function layRoad(): { pts: RoadPoint[]; layby: number } {
   const n = raw.length;
   let y = raw.map(([x, z]) => natural(x, z));
   y[0] = YARD;
-  for (let pass = 0; pass < 90; pass++) {
+  for (let pass = 0; pass < 360; pass++) {
     const next = y.slice();
     for (let i = 1; i < n - 1; i++) next[i] = (y[i - 1] + y[i] * 2 + y[i + 1]) / 4;
     y = next;

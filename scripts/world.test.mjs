@@ -800,3 +800,27 @@ test('The pickup climbs the logging incline from a standstill and comes down wit
   }
   shade.dispose();
 });
+
+test('The buggy clears the gate, the three turns and the crown of the hill road', async () => {
+  const { ROAD, GATEWAY } = await world('levels/relay/land');
+  const { BAY } = await world('levels/relay/yard');
+  assert.ok(BAY[0] - GATEWAY[0] > 1.95 && GATEWAY[1] - BAY[0] > 1.95);
+  assert.equal(BAY[0], ROAD[0].x);
+  const edge = (p, w) => [p.x + w * p.dz, p.y + 0.02, p.z - w * p.dx];
+  for (let i = 1; i < ROAD.length; i++) {
+    const a = ROAD[i - 1], b = ROAD[i], metres = b.s - a.s;
+    const turn = Math.abs(Math.atan2(b.dx * a.dz - a.dx * b.dz, b.dx * a.dx + b.dz * a.dz));
+    assert.ok(8 * turn <= metres, 'Tight bend at ' + a.s);
+    assert.ok(a.y >= b.y && a.y - b.y < 0.125 * metres, 'Grade at ' + a.s);
+    // Check both triangles against the same coarse mesh a foot lands on.
+    const left = edge(a, -ROAD_HALF), right = edge(a, ROAD_HALF);
+    const next = edge(b, ROAD_HALF), other = edge(b, -ROAD_HALF);
+    for (const tip of [other, right]) for (let j = 0; j <= 12; j++) {
+      const l = between(left, tip, j / 12), r = between(next, tip, j / 12);
+      for (let n = 0; n <= 14; n++) {
+        const [x, y, z] = between(l, r, n / 14);
+        assert.ok(ground(x, z) + 0.025 < y, 'Peat through the road at ' + [x, y, z]);
+      }
+    }
+  }
+});

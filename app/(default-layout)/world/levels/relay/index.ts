@@ -56,7 +56,7 @@ import { FarTower, Gate, Radio } from '../../engine/kit';
 import { type RGB, TAU, clamp, hex, lerp, noise2, rad, rng, scaleRGB, smooth } from '../../engine/math';
 import { Plane } from '../../engine/plane';
 import { type Player, Vehicle } from '../../engine/player';
-import { customMaterial, psxMaterial } from '../../engine/shaders';
+import { customMaterial, psxMaterial, underCar } from '../../engine/shaders';
 import { Sky } from '../../engine/sky';
 import { store } from '../../engine/store';
 import { pluck } from '../../engine/steel';
@@ -621,7 +621,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.night.setLamp(MAST[0] - BESIDE[0], YARD + BEACON_Y + 0.2, MAST[1] - BESIDE[1]);
 
     // the hill
-    this.groundMat = psxMaterial(shared, { map: this.tex.ground, vertexColors: true, texFade: [60, 240] });
+    this.groundMat = psxMaterial(shared, { roadShade: true, map: this.tex.ground, vertexColors: true, texFade: [60, 240] });
     const terrain = new Mesh(this.land.geometry(), this.groundMat);
     terrain.frustumCulled = false;
     this.root.add(terrain);
@@ -1053,7 +1053,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       paint: psxMaterial(s, { map: r.paint, vertexColors: true, texFade: [60, 200] }),
       wood: psxMaterial(s, { map: t.wood, vertexColors: true, texFade: [60, 200] }),
       stone: psxMaterial(s, { map: r.drystone, vertexColors: true, texFade: [90, 260] }),
-      gravel: psxMaterial(s, { map: r.gravel, vertexColors: true, texFade: [70, 240] }),
+      gravel: psxMaterial(s, { roadShade: true, map: r.gravel, vertexColors: true, texFade: [70, 240] }),
       link: psxMaterial(s, { map: r.chainlink, vertexColors: true, cut: true, twoSided: true }),
       grate: psxMaterial(s, { map: r.grate, vertexColors: true, cut: true, twoSided: true }),
       sign: psxMaterial(s, { map: r.signs, vertexColors: true, cut: true, twoSided: true }),
@@ -1273,7 +1273,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     pathStones(b, ground);
     // (the airstrip's fingerpost: just outside the back gate, where the way down to it starts)
     fingerpost(b, BACKGATE[0] - 0.55, ground(BACKGATE[0] - 0.55, z0 - 0.6), z0 - 0.6);
-    const tarMat = psxMaterial(shared, { map: this.rt.tarmac, vertexColors: true, texFade: [70, 220] });
+    const tarMat = psxMaterial(shared, { roadShade: true, map: this.rt.tarmac, vertexColors: true, texFade: [70, 220] });
     for (const m of [this.mesh(tar, tarMat), this.mesh(verge, this.groundMat)]) if (m) this.solid.add(m);
 
     // Bent grass, then drifts of heather that follow the gullies. A
@@ -1626,6 +1626,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     } else this.rustleT = 4;
 
     this.flyPast();
+    underCar(e.shared, this.buggyHome, 0.6, 1.16);
     this.stays.update(time);
     this.beat(dt, time, w);
     this.aimLamp(dt, time);

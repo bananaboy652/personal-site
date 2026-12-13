@@ -184,19 +184,14 @@ export function yardWays(g: Builder) {
   const p = ROAD[0];
   const y = p.y + 0.02;
   const z1 = FENCE[3];
-  // the two ends of the road's last edge; where that edge crosses the line of the fence; the gate's east post
-  const A: V3 = [p.x - p.dz * ROAD_HALF, y, p.z + p.dx * ROAD_HALF], B: V3 = [p.x + p.dz * ROAD_HALF, y, p.z - p.dx * ROAD_HALF];
-  const t = (z1 - A[2]) / (B[2] - A[2]);
-  const X: V3 = [A[0] + (B[0] - A[0]) * t, y, z1], E: V3 = [GATEWAY[1], y, z1];
-  const uv = (q: V3): [number, number] => [q[0] / 2, q[2] / 2];
-  g.reset().tri(B, E, X, uv(B), uv(E), uv(X), WORN);
-  // the bank down from its east side, turned at the corner to meet the road's own verge
-  const l = Math.hypot(B[0] - E[0], B[2] - E[2]);
-  const nx = ((B[2] - E[2]) / l) * 1.7, nz = (-(B[0] - E[0]) / l) * 1.7;
-  const E2: V3 = [E[0] + nx, y - 1.1, E[2] + nz], B2: V3 = [B[0] + nx, y - 1.1, B[2] + nz], V: V3 = [B[0] + p.dz * 1.7, y - 1.1, B[2] - p.dx * 1.7];
+  // Meet the gate square on. Both sides of the apron run down into
+  // the banks. The road can turn freely beyond the opening.
+  const gate = (s: number, u = 0, depth = 0): V3 => [GATEWAY[s < 0 ? 0 : 1] + u * s, y - depth, z1];
+  const track = (s: number, u = 0, depth = 0): V3 => [p.x + p.dz * s * (ROAD_HALF + u), y - depth, p.z - p.dx * s * (ROAD_HALF + u)];
   const low: RGB = [0.5, 0.49, 0.46];
-  g.quad(E, B, B2, E2, [0, 0, l / 2, 0.8], WORN, WORN, low, low);
-  g.tri(B, V, B2, uv(B), uv(V), uv(B2), WORN, low, low);
+  g.reset().quad(gate(-1), track(-1), track(1), gate(1), [0, 0, 0.5, 2], WORN);
+  g.quad(gate(1), track(1), track(1, 1.7, 1.1), gate(1, 1.7, 1.1), [0, 0, 0.5, 0.8], WORN, WORN, low, low);
+  g.quad(track(-1), gate(-1), gate(-1, 1.7, 1.1), track(-1, 1.7, 1.1), [0.5, 0, 0, 0.8], WORN, WORN, low, low);
   // the ways: worn in the middle, fading into the loose gravel at each side (and dipping with the yard's
   // edge where one of them goes out under the fence)
   const [x0, zn, x1, zs] = FENCE;
@@ -211,7 +206,7 @@ export function yardWays(g: Builder) {
 /* ---- the buggy's bay ------------------------------------------------------ */
 
 /** where the buggy stands: just inside the road gate, on the west side, nose to the road */
-export const BAY: [number, number] = [MX - 10.6, MZ + 5.8];
+export const BAY: [number, number] = [(GATEWAY[0] + GATEWAY[1]) / 2, MZ + 5.8];
 
 /** Its bay: whitewashed sleepers down each side and a stop across the back, and its number on a post. */
 function bay(b: Builders, h: Hull) {
