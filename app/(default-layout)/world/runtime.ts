@@ -97,7 +97,7 @@ export class Runtime {
   private notBefore = 0;
   /** Escape has been asked of the browser for as long as the screen is filled (keys) */
   private escape = false;
-  private touches = new Map<number, { role: 'move' | 'look' | 'jump' | 'button' | 'lever'; spot: TouchSpot | null; x0: number; y0: number; x: number; y: number; t0: number; far: number }>();
+  private touches = new Map<number, { role: 'move' | 'look' | 'jump' | 'hook' | 'dash' | 'button' | 'lever'; spot: TouchSpot | null; x0: number; y0: number; x: number; y: number; t0: number; far: number }>();
   /** reads the phone's notch and home-bar margins (see insets()) */
   private probe: HTMLElement | null = null;
   private timers: number[] = [];
@@ -395,6 +395,8 @@ export class Runtime {
       case 'd': case 'arrowright': c.r = down ? 1 : c.r > 0 ? 0 : c.r; break;
       case 'a': case 'arrowleft': c.r = down ? -1 : c.r < 0 ? 0 : c.r; break;
       case 'shift': c.run = down; break;
+      case 'q': if (down && !e.explore.vehicle && !e.down) c.dash = true; break;
+      case 'r': c.hook = down && !e.explore.vehicle && !e.down; break;
       case 'c': case 'control': c.up = down ? -1 : c.up < 0 ? 0 : c.up; break;
       case ' ':
         c.jump = down;
@@ -583,20 +585,32 @@ export class Runtime {
       e.hud.leverBrake = braking;
     };
 
+    on(window, 'contextmenu', (ev: MouseEvent) => {
+      if (e.exploring && !this.notes.writing && !overUi(ev.target)) ev.preventDefault();
+    });
     on(window, 'pointerdown', (ev: PointerEvent) => {
       e.touch = ev.pointerType === 'touch';
       // (while a note is being written the world is held: nothing in it is touched, pressed or looked round)
       if (this.notes.writing) return;
+      if (e.exploring && !e.touch && ev.button === 2 && !overUi(ev.target)) {
+        this.walkKey('r', true);
+        ev.preventDefault();
+        return;
+      }
       if (e.exploring && e.touch) {
         const hud = e.hud;
         const [fx, fy] = e.frameXY(ev.clientX, ev.clientY);
         const spot = hud.menu ? null : hud.touchSpot(fx, fy);
-        const t = { role: 'look' as 'move' | 'look' | 'jump' | 'button' | 'lever', spot, x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY, t0: performance.now(), far: 0 };
+        const t = { role: 'look' as 'move' | 'look' | 'jump' | 'hook' | 'dash' | 'button' | 'lever', spot, x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY, t0: performance.now(), far: 0 };
         const moving = Array.from(this.touches.values()).some((o) => o.role === 'move');
         if (spot === 'throttle') {
           t.role = 'lever';
           hud.leverHeld = true;
           pushLever(fy);
+        } else if (spot === 'dash' || spot === 'hook') {
+          // Like Jump these are also a surface to look around on.
+          t.role = spot;
+          this.walkKey(spot === 'dash' ? 'q' : 'r', true);
         } else if (spot === 'jump') {
           // (the same thumb can go on to look about; the button stays down until it lifts)
           t.role = 'jump';
@@ -616,6 +630,7 @@ export class Runtime {
       if ((e.free.on || e.exploring) && !overUi(ev.target)) this.drag = true;
     });
     const up = (ev: PointerEvent) => {
+      if (ev.button === 2 || (ev.type === 'pointercancel' && ev.pointerType !== 'touch')) this.walkKey('r', false);
       this.drag = false;
       const t = this.touches.get(ev.pointerId);
       if (!t) return;
@@ -631,6 +646,10 @@ export class Runtime {
         hud.leverHeld = hud.leverBrake = false;
         e.controls.power = undefined;
         e.controls.f = 0;
+        return;
+      }
+      if (t.role === 'dash' || t.role === 'hook') {
+        this.walkKey(t.role === 'dash' ? 'q' : 'r', false);
         return;
       }
       if (t.role === 'jump') {
@@ -670,6 +689,8 @@ export class Runtime {
     on(window, 'pointermove', (ev: PointerEvent) => {
       e.touch = ev.pointerType === 'touch';
       if (this.notes.writing) return;
+      // A change of buttons while another is held arrives as a move.
+      if (e.exploring && !e.touch && ev.button === 2 && !overUi(ev.target)) this.walkKey('r', !!(ev.buttons & 2));
       const t = this.touches.get(ev.pointerId);
       if (t && e.exploring) {
         const dx = ev.clientX - t.x;
@@ -797,7 +818,12 @@ export class Runtime {
       if (e.free.on) this.flyKey(ev.key, false);
       if (e.exploring) this.walkKey(ev.key, false);
     });
-    on(window, 'blur', () => Object.assign(e.controls, { f: 0, r: 0, run: false, jump: false, up: 0, stick: 0 }));
+    on(window, 'blur', () => {
+      Object.assign(e.controls, { f: 0, r: 0, run: false, jump: false, up: 0, stick: 0 });
+      this.touches.clear();
+      e.hud.jumpHeld = e.hud.stick.held = this.drag = false;
+      e.dropLine();
+    });
     const lost = () => {
       this.live = false;
       this.onChange?.();

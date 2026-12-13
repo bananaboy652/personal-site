@@ -1,6 +1,6 @@
 // Timber flights hugging the cut, with a little landing at each turn.
 // In the village frame t is along the pass and n runs down the fall line.
- 
+
 import { type RGB, lerp } from '../../engine/math';
 import type { Ctx } from './afield';
 import { bar } from './fieldkit';

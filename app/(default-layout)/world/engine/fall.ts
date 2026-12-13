@@ -67,7 +67,11 @@ export class Fall {
 
   /** Every frame. `on`: somebody is on foot (not driving, not being carried). */
   update(dt: number, pl: Player, on: boolean, audio: AudioEngine) {
-    const want = on && !pl.onGround && !pl.swimming && !pl.flying ? rushOf(pl.vy) : 0;
+    const falling = pl.onGround ? 0 : rushOf(pl.vy);
+    // A little of the same air in a swing or dash. Landings on
+    // foot, and jumping from a standstill, still get their silence.
+    const across = 0.52 * smooth(15, 43, Math.hypot(pl.vx, Math.max(0, pl.vy), pl.vz));
+    const want = on && !pl.swimming && !pl.flying ? Math.max(falling, across) : 0;
     // it gathers as the fall does, and stops dead at the ground
     this.rush = want > this.rush ? this.rush + (want - this.rush) * Math.min(1, dt * 10) : want;
     this.voice(dt, audio);
@@ -237,5 +241,6 @@ export class Fall {
     this.object.visible = false;
     this.rush = 0;
     this.object.geometry.dispose();
+    (this.object.material as LineBasicMaterial).dispose();
   }
 }

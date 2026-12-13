@@ -31,6 +31,7 @@ import { type Controls, Player, type Vehicle } from './player';
 import { createShared, postMaterial } from './shaders';
 import type { Solid } from './solid';
 import { Fall } from './fall';
+import { Line } from './line';
 import { Steps } from './steps';
 import { store } from './store';
 import type { SurfaceAt } from './surface';
@@ -325,6 +326,7 @@ export class Engine {
   /** whoever is walking about */
   readonly player = new Player();
   private steps = new Steps();
+  private grapple = new Line();
   /** what a long drop looks and sounds like (fall.ts) */
   readonly fall = new Fall();
   /** what somebody who has hopped their way up to the most that hopping gives has in their hand (knife.ts) */
@@ -415,7 +417,7 @@ export class Engine {
     this.talk = new Talk(this);
     this.people = new People(this);
     // (the air going past somebody on a long fall stands in the world, not on the glass: fall.ts)
-    this.scene.add(this.fall.object);
+    this.scene.add(this.fall.object, this.grapple.object);
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(host);
     this.resize();
@@ -427,6 +429,7 @@ export class Engine {
   /** Swap a level in. The one before, if any, should already be disposed. */
   setLevel(level: Level, shot = this.shotName) {
     clearLights(this.shared);
+    this.dropLine();
     this.level = level;
     this.shotName = shot;
     this.hovered = null;
@@ -471,6 +474,8 @@ export class Engine {
     this.audio.dispose();
     this.hud.dispose();
     this.knife.dispose();
+    this.grapple.dispose();
+    this.fall.dispose();
     this.target.dispose();
     this.postMat.dispose();
     (this.postScene.children[0] as Mesh).geometry.dispose();
@@ -1064,10 +1069,10 @@ export class Engine {
       if (dy < -180) dy += 360;
       cam.position.set(lerp(cam.position.x, e.x, k), lerp(cam.position.y, e.y, k), lerp(cam.position.z, e.z, k));
       // (on foot the view rolls a touch into a sideways step and the lens opens a touch at a run)
-      const foot = ex.vehicle ? 0 : k;
+      const foot = ex.vehicle || !this.settings.motion ? 0 : k;
       cam.rotation.order = 'YXZ';
-      cam.rotation.set(rad(lerp(pitch, e.pitch, k)), -rad(yaw + dy * k), -rad(this.player.lean) * foot - rad(e.roll ?? 0) * k);
-      cam.fov = lerp(cam.fov, e.fov, k) + this.player.kick * foot;
+      cam.rotation.set(rad(lerp(pitch, e.pitch, k)), -rad(yaw + dy * k), -rad(this.player.lean + this.player.motion.tilt) * foot - rad(e.roll ?? 0) * k);
+      cam.fov = lerp(cam.fov, e.fov, k) + (this.player.kick + this.player.motion.burst * 26) * foot;
     }
     // On a phone the page's first panel may stand taller than the view was composed for.
     // The picture is slid up the frame to clear it (the lens is shifted; nothing turns).
@@ -1140,6 +1145,11 @@ export class Engine {
     return true;
   }
 
+  dropLine() {
+    this.controls.dash = this.controls.hook = false;
+    this.grapple.clear(this.player);
+  }
+
   /** Step back out to the page: the scene is put back as it was framed. */
   exitExplore() {
     const ex = this.explore;
@@ -1165,6 +1175,7 @@ export class Engine {
 
   /** Get into something that can be driven, or (null) out of what you are in. */
   board(v: Vehicle | null) {
+    this.dropLine();
     const ex = this.explore;
     const pl = this.player;
     const was = ex.vehicle;
@@ -1184,6 +1195,13 @@ export class Engine {
           deck.hold(pl);
           this.riding = deck;
         }
+      }
+      // A jump from a moving cab keeps its velocity. A passenger who
+      // steps onto the deck already travels with it.
+      if (this.riding !== was.deck || !this.riding) {
+        pl.vx = was.vx;
+        pl.vy = was.vy;
+        pl.vz = was.vz;
       }
     }
     if (v) this.riding = null;
@@ -1401,7 +1419,10 @@ export class Engine {
     } else if (this.carry) {
       if (!this.carry(dt, pl)) this.carry = null;
     } else if (!this.lieAbout(dt, c)) this.afoot(dt, c, water);
-    if (v || this.carry || this.lying.t > 0) this.riding = null;
+    if (v || this.carry || this.lying.t > 0) {
+      this.riding = null;
+      this.dropLine();
+    }
     w.tick?.(dt, pl, v);
     // the horn, if the level did not take it for something of its own
     if (c.horn) {
@@ -1428,7 +1449,10 @@ export class Engine {
       vx = (pl.x - x) / dt;
       vz = (pl.z - z) / dt;
     }
+    if (pl.flying || c !== this.controls || this.free.on) this.dropLine();
+    else this.grapple.before(pl, c, dt, this.scene, this.audio);
     pl.update(dt, c, ground, water);
+    this.grapple.after(pl, dt, this.audio);
     // which deck they are on now, if any: the floor under their feet (or under their jump) is its floor
     const gap = pl.y - ground.floor(pl.x, pl.z, pl.y + 0.3);
     const now = ground.on && !pl.swimming && !pl.flying && gap < (pl.onGround ? 0.3 : 2.5) ? ground.on : null;
@@ -1560,6 +1584,7 @@ export class Engine {
     }
     this.level?.update(dt, this.time);
     this.people.update(real, this.time);
+    this.grapple.draw(this.camera, this.player);
     this.talk.update(real);
     this.updateHover();
     this.audio.update();

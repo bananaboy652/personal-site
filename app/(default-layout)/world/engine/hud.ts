@@ -39,7 +39,7 @@ const AH = ROWS * CELL;
 /** what the touch buttons say */
 const TOUCH: Record<string, string> = { back: 'Back', full: 'Full screen', note: 'Note', out: 'Get out', view: 'View', horn: 'Horn' };
 
-export type TouchSpot = 'back' | 'full' | 'note' | 'out' | 'view' | 'horn' | 'jump' | 'stick' | 'throttle';
+export type TouchSpot = 'back' | 'full' | 'note' | 'out' | 'view' | 'horn' | 'jump' | 'hook' | 'dash' | 'stick' | 'throttle';
 interface Rect { x: number; y: number; w: number; h: number }
 
 export class Hud {
@@ -378,6 +378,12 @@ export class Hud {
     if (!this.menu && !talking && !e.resting && !(ex.vehicle && !ex.seat)) {
       const c: RGBA = hover ? [EMBER[0], EMBER[1], EMBER[2], 1] : [INK[0], INK[1], INK[2], 0.7];
       this.rect(cx - u, cy - u, 2 * u, 2 * u, c);
+      const motion = e.player.motion;
+      if (!ex.vehicle && motion.recovery) {
+        const len = Math.ceil((1 - motion.ready) * 5) * u;
+        this.rect(cx - 3 * u - len, cy, len, u, EMBER);
+        this.rect(cx + 3 * u, cy, len, u, EMBER);
+      }
     }
     if (hover) {
       const label = `${typeof hover.label === 'function' ? hover.label() : hover.label}`;
@@ -395,21 +401,41 @@ export class Hud {
       const flying = ex.vehicle?.o.kind === 'plane';
       // (a boat has no handbrake, and is not driven)
       const sailing = ex.vehicle?.o.kind === 'boat';
-      const lines = e.touch
+      const hints = e.touch
         ? flying
-          ? ['Lever: throttle', 'Below its notch: brakes', 'Stick: roll; back to pull up', 'Roll, then pull, to turn', 'Drag: look round']
+          ? ['Lever for throttle', 'Below notch to brake', 'Stick to roll', 'Pull back to climb', 'Drag to look']
           : sailing
-            ? ['Stick: ahead, astern and the tiller', 'Drag: look round', 'Get out: any time']
+            ? ['Stick to sail and steer', 'Drag to look', 'Get out any time']
           : ex.vehicle
-            ? ['Stick: drive and steer (pull back to brake)', 'Drag: look round', 'Button: handbrake']
-            : ['Stick: walk (push it far to run)', 'Drag: look', 'Tap: use']
+            ? ['Stick to drive', 'Pull back to brake', 'Drag to look']
+            : ['Push far to run', 'Drag to look', 'Tap to use', 'Hold Hook to swing']
         : flying
           ? ['W S throttle    A D roll    Space pull up    Shift push down', 'To turn: roll, then pull    Held, either goes right round', 'Hold S: brakes    H horn    V view    E get out (any time)', 'Arrow keys: a stick, for those who want one    Esc back']
           : sailing
             ? ['W ahead    S astern    A D the tiller', 'E get out (any time)    V view    F full screen    Esc back']
           : ex.vehicle
             ? ['W drive    S brake, then back up    A D steer    Space handbrake', 'H horn    E get out    V view    F full screen    Esc back']
-            : ['W A S D move    Shift run    Space jump    E use', `F full screen    ${this.canNote ? 'N note    ' : ''}H these keys    Esc back`];
+            : ['W A S D move    Shift run    Space jump    E use', 'Q dash    Hold R or right click to grapple    W reel', `F full screen    ${this.canNote ? 'N note    ' : ''}H these keys    Esc back`];
+      const lines: string[] = [];
+      const available = this.w * (this.safe.x1 - this.safe.x0) - 24 * u;
+      for (const row of hints) {
+        if (this.measure(row) <= available) {
+          lines.push(row);
+          continue;
+        }
+        let current = '';
+        for (const part of row.split(/ {3,}/)) {
+          for (const word of this.measure(part) > available ? part.split(' ') : [part]) {
+            const gap = word === part ? '    ' : ' ';
+            const next = current ? current + gap + word : word;
+            if (current && this.measure(next) > available) {
+              lines.push(current);
+              current = word;
+            } else current = next;
+          }
+        }
+        if (current) lines.push(current);
+      }
       const bw = Math.max(...lines.map((l) => this.measure(l))) + 16 * u;
       const bh = (lines.length * 10 + 7) * u;
       const x = Math.round(cx - bw / 2);
@@ -568,7 +594,7 @@ export class Hud {
 
     // the stick: a dish with a knob in it, bottom left
     const foot = s.y1 * this.h;
-    const R = this.css(54);
+    const R = Math.min(this.css(54), Math.round(this.w * 0.13));
     this.home = { x: Math.round(s.x0 * this.w + this.css(26) + R), y: Math.round(foot - this.css(34) - R), r: R };
     const st = this.stick;
     const bx = st.at?.x ?? this.home.x;
@@ -617,6 +643,22 @@ export class Hud {
     this.disc(j.x, j.y, r - u, this.jumpHeld ? [EMBER[0], EMBER[1], EMBER[2], 0.95] : [PANEL[0], PANEL[1], PANEL[2], 0.7]);
     const ink: RGBA = this.jumpHeld ? [0.06, 0.05, 0.05, 1] : [INK[0], INK[1], INK[2], 0.9];
     this.text(word, Math.round(j.x - this.measure(word, k) / 2), Math.round(j.y - 3.5 * k * u), ink, k, false);
+    if (!driving && !e.down && !e.player.flying) {
+      // The same thumb can steer the view while holding on. Leave room
+      // between the running stick and the buttons on a narrow phone.
+      const pad = Math.max(this.css(26), this.measure('Hook') / 2 + 4 * u);
+      const button = (id: 'hook' | 'dash', label: string, x: number, y: number, active: boolean) => {
+        const r = pad;
+        spots[id] = { x: x - r, y: y - r, w: 2 * r, h: 2 * r };
+        this.disc(x, y, r + u, [EDGE[0], EDGE[1], EDGE[2], 0.42]);
+        this.disc(x, y, r - u, active ? [EMBER[0], EMBER[1], EMBER[2], 0.91] : [PANEL[0], PANEL[1], PANEL[2], 0.61]);
+        this.text(label, Math.round(x - this.measure(label) / 2), Math.round(y - 3.5 * u), active ? [0.06, 0.05, 0.05, 1] : INK, 1, false);
+      };
+      const gap = r + pad + this.css(8);
+      button('hook', 'Hook', j.x, j.y - gap, !!e.controls.hook);
+      const narrow = j.x - gap - pad < this.home.x + R * 1.35;
+      button('dash', 'Dash', j.x - gap, j.y - (narrow ? gap : this.css(24)), e.player.motion.recovery > 0);
+    }
     this.spots = spots;
   }
 
@@ -631,6 +673,10 @@ export class Hud {
     if (lv && x >= lv.x && x < lv.x + lv.w && y >= lv.y && y < lv.y + lv.h) return 'throttle';
     const j = this.jumpAt;
     if (this.spots.jump && Math.hypot(x - j.x, y - j.y) < j.r + g) return 'jump';
+    for (const name of ['dash', 'hook'] as const) {
+      const r = this.spots[name];
+      if (r && Math.hypot(x - r.x - r.w / 2, y - r.y - r.h / 2) < r.w / 2 + g) return name;
+    }
     const st = this.spots.stick;
     if (st && x >= st.x && x < st.x + st.w && y >= st.y && y < st.y + st.h) return 'stick';
     return null;

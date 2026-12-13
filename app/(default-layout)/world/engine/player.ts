@@ -4,6 +4,7 @@
 // and of anything that moves and can be stood on (deck.ts).
 import { rushOf } from './fall';
 import { clamp, rad } from './math';
+import { Momentum } from './momentum';
 import type { Footing } from './solid';
 
 /** What the keys, the stick or a finger are asking for this frame. */
@@ -14,6 +15,8 @@ export interface Controls {
   r: number;
   run: boolean;
   jump: boolean;
+  dash?: boolean;
+  hook?: boolean;
   /** when flying: up (+1) or down (-1) */
   up: number;
   /** asked to sound the horn of whatever is being driven. Whoever sounds it clears this (a level
@@ -76,6 +79,7 @@ const STRIDE = 0.78;
 const STRIDE_RUN = 1.18;
 
 export class Player {
+  readonly motion = new Momentum();
   /** feet */
   x = 0;
   y = 0;
@@ -122,6 +126,9 @@ export class Player {
   place(x: number, y: number, z: number, yaw: number) {
     Object.assign(this, { x, y, z, yaw, vx: 0, vy: 0, vz: 0, pitch: 0, onGround: false, swimming: false });
     this.home = { x, y, z, yaw };
+    this.motion.reset();
+    this.coyote = this.wanted = this.fell = this.stood = this.tick = 0;
+    this.dip = this.dipV = this.sway = this.kick = this.lean = this.bob = 0;
   }
 
   /** Off the ground, or only just down on it and about to be off again: hopping (or falling). */
@@ -177,10 +184,15 @@ export class Player {
     this.held = c.jump;
     const jump = c.jump || this.wanted > 0;
 
+    const free = this.motion.start(this, c, dt);
+    if (this.motion.dashed) {
+      this.stood = 0;
+      this.fell = Math.min(0, this.vy);
+    }
     const pace = this.swimming ? SWIM : c.run ? RUN : WALK;
     const sp0 = Math.hypot(this.vx, this.vz);
     // Somebody about to leave the ground again is not slowed by it: that is all that hopping is.
-    if (this.swimming || (this.onGround && !jump)) {
+    if (!free && (this.swimming || (this.onGround && !jump))) {
       // (speed over and above the pace, come by in the air, is kept for a moment after landing and then shed)
       let over = this.swimming ? 0 : Math.max(0, sp0 - pace);
       if (this.stood > KEEP) over = Math.max(0, over - SHED * dt);
@@ -200,7 +212,7 @@ export class Player {
         this.vx += (dvx / dl) * accel;
         this.vz += (dvz / dl) * accel;
       }
-    } else if (wl > 0.01) {
+    } else if (!free && wl > 0.01) {
       const ux = wx / wl;
       const uz = wz / wl;
       const ahead = c.f > 0.01;
@@ -246,11 +258,15 @@ export class Player {
     // than your feet find it. (Ground can climb about twice as far as you travel
     // and still be ground, see solid.ts; a step this short keeps that within reach.)
     const moved = Math.hypot(this.vx, this.vz) * dt;
-    const n = Math.max(1, Math.ceil(moved / 0.14));
+    const n = Math.max(1, Math.ceil(moved / 0.14), this.motion.attached ? Math.ceil(dt * 120) : 0);
     const h = dt / n;
     // afloat: wherever the water is deeper than you are tall
     const afloat = water !== null ? water - 1.3 : -Infinity;
     for (let i = 0; i < n; i++) {
+      if (this.motion.attached) {
+        this.motion.pull(this, c, h);
+        if (this.vy > 0) this.fell = 0;
+      }
       const stride = Math.hypot(this.vx, this.vz) * h;
       this.x += this.vx * h;
       this.z += this.vz * h;
