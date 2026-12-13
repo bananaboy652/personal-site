@@ -373,8 +373,11 @@ export class Hud {
     if (hover !== this.hovered) {
       this.hovered = hover;
       this.hoverT = 0;
-      if (hover) e.audio.ui('hover');
     }
+    // Selection is immediate. Let the dot change colour first, then
+    // sound the little note if the eye actually comes to rest here.
+    const dwell = 0.093;
+    if (hover && this.hoverT < dwell && this.hoverT + dt >= dwell && !hover.quiet?.()) e.audio.ui('hover');
     this.hoverT += dt;
     if (!this.menu && !talking && !e.resting && !(ex.vehicle && !ex.seat)) {
       const c: RGBA = hover ? [EMBER[0], EMBER[1], EMBER[2], 1] : [INK[0], INK[1], INK[2], 0.7];
@@ -386,17 +389,7 @@ export class Hud {
         this.rect(cx + 3 * u, cy, len, u, EMBER);
       }
     }
-    if (hover && !hover.quiet?.()) {
-      const label = `${typeof hover.label === 'function' ? hover.label() : hover.label}`;
-      const key = e.touch ? 'Tap' : 'E';
-      const kw = this.measure(key);
-      const bw = kw + this.measure(label) + 22 * u;
-      const x = Math.round(cx - bw / 2);
-      const y = cy + (ex.vehicle && !ex.seat ? Math.round(this.h * 0.26) : 14 * u);
-      this.panel(x, y, bw, 13 * u);
-      this.text(key, x + 6 * u, y + 3 * u, EMBER, 1, false);
-      this.text(label, x + 12 * u + kw, y + 3 * u, INK, 1, false);
-    }
+    let hintTop = this.safe.y1 * this.h;
     if (ex.hint > 0 && !this.menu && !talking) {
       const a = Math.ceil(Math.min(1, ex.hint / 0.8) * 4) / 4;
       const flying = ex.vehicle?.o.kind === 'plane';
@@ -449,8 +442,12 @@ export class Hud {
       const dash = flying ? 77 : ex.vehicle && !sailing ? 56 : 0;
       const lift = dash && x < this.safe.x0 * this.w + (dash + 12) * u ? 20 : 0;
       const y = e.touch ? Math.round(this.safe.y0 * this.h + this.css(64) + (this.thumbRows - 1) * this.css(40)) : Math.round(this.safe.y1 * this.h - bh - (12 + lift) * u);
+      if (!e.touch) hintTop = y;
       this.panel(x, y, bw, bh, a);
       lines.forEach((l, i) => this.text(l, Math.round(cx - this.measure(l) / 2), y + (4 + i * 10) * u, [INK[0], INK[1], INK[2], a], 1, false));
+    }
+    if (hover && !(ex.help && ex.hint > 0) && this.hoverT >= dwell && !hover.quiet?.()) {
+      this.offer(typeof hover.label === 'function' ? hover.label() : hover.label, hintTop);
     }
     this.restT = e.down ? this.restT + dt : 0;
     if (e.down && !talking && !e.touch && this.restT > 1.5 && this.restT < 9) {
@@ -463,6 +460,54 @@ export class Hud {
     else if (ex.vehicle?.o.kind === 'plane' && !this.menu) this.drawFlight(ex.vehicle as Plane);
     if (e.touch) this.drawThumbs();
     else this.spots = {};
+  }
+
+  /** Keep faces and instruments clear. On a wide phone the label fits
+   * between the thumbs. On a narrow one, set it above them. */
+  private offer(label: string, bottom: number) {
+    const u = this.unit;
+    const e = this.engine;
+    const cx = Math.round(this.w / 2), cy = Math.round(this.h / 2);
+    const key = e.touch ? 'Tap' : 'E';
+    const kw = this.measure(key);
+    let left = this.safe.x0 * this.w, right = this.safe.x1 * this.w;
+    if (e.touch && !e.down && this.w > this.h) {
+      const stick = this.spots.stick;
+      if (stick) left = Math.max(left, stick.x + stick.w + this.css(9));
+      for (const spot of [this.spots.hook, this.spots.dash, this.spots.jump]) {
+        if (spot) right = Math.min(right, spot.x - this.css(9));
+      }
+    }
+    const available = Math.max(57 * u, right - left - kw - 26 * u);
+    const lines: string[] = [];
+    if (this.measure(label) <= available) lines.push(label);
+    else {
+      let line = '';
+      for (const word of label.split(/ +/)) {
+        const next = line ? line + ' ' + word : word;
+        if (line && this.measure(next) > available) {
+          lines.push(line);
+          line = word;
+        } else line = next;
+      }
+      if (line) lines.push(line);
+    }
+    const bw = kw + Math.max(...lines.map(s => this.measure(s))) + 20 * u;
+    const x = Math.round(Math.max(left, Math.min(cx - bw / 2, right - bw)));
+    const bh = (lines.length * 10 + 3) * u;
+    if (e.touch && !e.down) {
+      for (const spot of [this.spots.hook, this.spots.dash, this.spots.stick, this.spots.jump]) {
+        if (!spot || x >= spot.x + spot.w || x + bw <= spot.x) continue;
+        bottom = Math.min(bottom, spot.y - this.css(9));
+      }
+    }
+    const ex = e.explore;
+    const target = cy + Math.round(this.h * (ex.vehicle && !ex.seat ? 0.26 : 0.195));
+    const limit = Math.floor(bottom - bh - 4 * u);
+    const y = limit < cy + 10 * u ? cy - 18 * u - bh : Math.min(target, limit);
+    this.panel(x, y, bw, bh);
+    this.text(key, x + 5 * u, y + 3 * u, EMBER, 1, false);
+    lines.forEach((line, i) => this.text(line, x + 11 * u + kw, y + (3 + 10 * i) * u, INK, 1, false));
   }
 
   /** For whoever is driving: the gear, the speed and a row of lamps for the revs. As little as will do. */

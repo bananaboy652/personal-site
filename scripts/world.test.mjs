@@ -898,3 +898,37 @@ test('The buggy shows the spring travel at each hub, the speed of its driven whe
   assert.ok(!gear.lamps.visible && !gear.rear.visible && !gear.channels.some(m => m.visible));
   gear.dispose();
 });
+
+test('Long interaction names fit around the two thumbs and the first hints', async () => {
+  const { Hud } = await world('engine/hud');
+  let notes = 0;
+  const engine = {
+    touch: true, player: { motion: {} }, explore: { hint: 3 }, talk: {}, controls: {},
+    audio: { ui: () => notes++ }, hovered: { label: 'Look through the telescope' },
+  };
+  const hud = new Hud(engine);
+  hud.canNote = hud.canFull = true;
+  hud.safe = { x0: 0.012, x1: 0.988, y0: 0.012, y1: 0.988 };
+  const boxes = [];
+  hud.panel = (x, y, w, h) => boxes.push({ x, y, w, h });
+  const overlap = (a, b) => Math.min(a.x + a.w, b.x + b.w) > Math.max(a.x, b.x)
+    && Math.min(a.y + a.h, b.y + b.h) > Math.max(a.y, b.y);
+  for (const [width, height] of [[320, 568], [375, 580], [390, 844], [568, 320], [844, 390]]) {
+    for (const lines of [320, 480, 720]) {
+      const scale = height / lines;
+      hud.resize(Math.ceil(width / scale), lines, scale);
+      hud.n = 0;
+      hud.drawWalking(0.08);
+      boxes.length = 0;
+      hud.drawWalking(0.04);
+      const [hints, offer] = boxes;
+      assert.ok(offer.x >= 0 && offer.x + offer.w <= hud.w && offer.y >= 0 && offer.y + offer.h <= hud.h);
+      assert.ok(!overlap(hints, offer), 'help on ' + [width, height, lines]);
+      for (const [id, spot] of Object.entries(hud.spots)) {
+        assert.ok(!overlap(offer, spot), id + ' on ' + [width, height, lines]);
+      }
+    }
+  }
+  assert.equal(notes, 1);
+  hud.dispose();
+});
