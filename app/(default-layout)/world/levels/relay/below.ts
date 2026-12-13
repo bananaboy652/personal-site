@@ -203,7 +203,6 @@ export function buildBelow(
     a.tone({ f: 440, dur: 2.2, type: 'sine', gain: 0.11, attack: 0.02, lp: 1800, at: 0.2 });
     for (let i = 0; i < 4; i++) a.tone({ f: 1000, dur: 0.12, type: 'sine', gain: 0.1, lp: 1400, at: 3.4 + i * 2 });
     a.noise({ dur: 9, gain: 0.035, type: 'bandpass', f: 1200, q: 0.7, attack: 0.4, at: 3 });
-    hud.toast('A dialling tone. Then, faintly, the station: one pip every two seconds.', 7);
   });
 
   // one street lamp, at the down end of the lay-by

@@ -63,7 +63,7 @@
 // a desk another, a mast a third, and on up the line of the road a crossing
 // winks. The air stands open for them a minute before it closes to its usual
 // breath, and the staff, who were told somebody was coming, are there in
-// seconds and not a minute.
+// a few seconds.
 //
 // THE GROUND goes on. The hill's own mesh stops three and a half kilometres
 // out; past that its lines are carried on at the level of the plain (lowkit.ts),
@@ -74,11 +74,9 @@
 //
 // THE AIR is the same closing grey everywhere under the cloud, and it
 // breathes: thirty metres of sight to seventy and back, over a minute or so.
-// Now and then it closes for a breath altogether (when one of the staff turns
-// out to be a post, and after the horn). Nothing further off than the grey
-// allows is to be seen through it: not the moon, not the hills.
+// The hill and the bowl of sky beyond it disappear into the same grey.
 //
-// THE SOUND of it: the underside of the cloud moving; mains hum near anything
+//// THE SOUND of it: the underside of the cloud moving; mains hum near anything
 // lit; something metal settling a long way off; each place's own small noise;
 // and every few minutes the station's horn from above, long and far, coming
 // back off the hills. Nothing in it is sudden.
@@ -93,6 +91,7 @@ import { customMaterial, psxMaterial } from '../../engine/shaders';
 import { CLOUD, CRAG, type Ground, ISLANDS, MAST, islandHeight } from './land';
 import { type DynLamp, Kit, type LowCtx, PLAIN, type Sense, type Site } from './lowkit';
 import { type Api, type Kind, type Spec, buildPlace } from './lowplaces';
+import { Behind, boot } from './behind';
 import { Staff } from './staff';
 
 /** the grid the places are scattered on: the side of a square, and where its lines start */
@@ -134,7 +133,7 @@ const HEART_PLACES: [Kind, number, number, boolean, number][] = [
   ['crossing', 100, 0, true, 0],
 ];
 /** how fast somebody on foot must be going to have been thrown, m/s; and how long the air stands open for them, seconds */
-const FLUNG = 45;
+const FLUNG = 100;
 const OPEN = 70;
 
 interface Fetch {
@@ -142,7 +141,6 @@ interface Fetch {
   t: number;
   lit: number;
   landed: boolean;
-  told: boolean;
   /** seconds since they were taken (or -1), since it gave up and went (or -1), and where they stood */
   taken: number;
   gone: number;
@@ -155,6 +153,7 @@ export class Low implements Api {
   readonly kit: Kit;
   readonly sense: Sense;
   readonly staff: Staff;
+  private boots = new Behind();
   readonly sites = new Map<string, Site>();
   /** how many times a receiver has been lifted, anywhere */
   lifts = 0;
@@ -330,7 +329,7 @@ export class Low implements Api {
     // ready while they are still in the cloud, the air is opened for them, and when they have stopped the
     // staff are not long.
     const speed = e.explore.vehicle ? 0 : Math.hypot(pl.vx, pl.vz);
-    if (speed > FLUNG) {
+    if (speed > FLUNG && pl.vy > 25 && under < 0.1 && !pl.flying) {
       this.flung = true;
       this.wide = 1;
     } else if (this.flung && (pl.onGround || under <= 0) && speed < 2) {
@@ -353,6 +352,12 @@ export class Low implements Api {
       }
     });
     this.staff.update(dt, s, this.clear);
+    if (dt > 0) {
+      const walking = under > 0.9 && !e.down && !e.carried && !e.explore.vehicle && pl.onGround &&
+        !e.free.on && !pl.flying && !this.fetch && time - s.horn > 14 && e.audio.running;
+      const step = this.boots.update(dt, s, walking, pl.footfall);
+      if (step) boot(e.audio, step);
+    }
     this.sounds(dt);
     this.fetching(dt);
     this.kit.mist.update(dt, time);
@@ -361,13 +366,10 @@ export class Low implements Api {
 
   /** The grey: how far it lets anything be seen, and the bowl that stands in for everything past that. */
   private air(dt: number, time: number, under: number, cam: Vector3) {
-    const kit = this.kit;
     const u = this.c.engine.shared;
     // (for somebody thrown down into it, it stands open a while first: see the heart)
     const breath = lerp(30 + 40 * smooth(0.28, 0.72, noise2(time * 0.017, 0.5, 311)), 72, smooth(0, 0.35, this.wide));
-    kit.closed += (kit.closing - kit.closed) * Math.min(1, dt * (kit.closing > kit.closed ? 7 : 1.4));
-    kit.closing = 0;
-    this.vis = this.sense.vis = lerp(breath, 5, kit.closed);
+    this.vis = this.sense.vis = breath;
     if (under > 0) {
       const fog = u.uFog.value as Vector2;
       fog.x = lerp(fog.x, 1.2 / this.vis, smooth(0.5, 1, under));
@@ -621,7 +623,6 @@ export class Low implements Api {
       const f = a.hz(-12);
       a.tone({ f: [f * 0.985, f], dur: 2, type: 'sawtooth', gain: 0.05, attack: 0.3, lp: 1100, at: 0.7 });
       a.tone({ f: f * 1.498, dur: 2, type: 'sawtooth', gain: 0.028, attack: 0.35, lp: 1100, at: 0.7 });
-      e.hud.toast('The station horn, a long way up. It is on the line, not in the air.', 6);
     } else if (n === 1) {
       // their own footsteps, as they came to the box: a little late, and stopping where theirs stopped
       const st = this.steps.slice(-8);
@@ -630,16 +631,12 @@ export class Low implements Api {
         if (i > 0) at += Math.min(1.4, t - st[i - 1]);
         a.noise({ dur: 0.05, gain: 0.1, type: 'bandpass', f: i % 2 ? 820 : 960, q: 2.2, at });
       });
-      e.hud.toast('Footsteps on the line. They stop where yours stopped.', 6);
     } else if (n === 2) {
       // five figures and a gap, the way the set in the hut gives them
       for (let g = 0; g < 3; g++) for (let i = 0; i < 5; i++) a.tone({ f: a.hz([0, 2, 3, 7, 10][Math.floor(Math.random() * 5)], 1), dur: 0.2, type: 'square', gain: 0.045, lp: 1500, at: 0.7 + g * 3.2 + i * 0.46 });
-      e.hud.toast('A voice reading figures. Five, and a gap. Five, and a gap.', 6);
     } else {
       a.noise({ dur: 5, gain: 0.06, type: 'bandpass', f: [300, 700], q: 0.8, attack: 2, at: 0.5 });
-      e.hud.toast('Wind. Not this wind.', 5);
     }
-    if (this.lifts === 2) e.hud.toast('Under it all, an operator, waiting to be asked.', 6);
   }
 
   /* ---- being fetched ---------------------------------------------------------------- */
@@ -650,8 +647,7 @@ export class Low implements Api {
     if (this.fetch || e.carried) return;
     const lamp: DynLamp = { p: [at[0], at[1] + 3.2, at[2]], range: 17, col: [0.84, 0.96, 1.2], on: () => this.fetch?.lit ?? 0 };
     this.c.lamps.push(lamp);
-    this.fetch = { at, t: 0, lit: 0, landed: false, told: false, taken: -1, gone: -1, from: null, lamp, glow: this.kit.glows.take(at[0], at[1] + 3, at[2], 5) };
-    e.hud.toast('Stay by the box. The line goes quiet.', 4.5);
+    this.fetch = { at, t: 0, lit: 0, landed: false, taken: -1, gone: -1, from: null, lamp, glow: this.kit.glows.take(at[0], at[1] + 3, at[2], 5) };
     a.tone({ f: [a.hz(-12), a.hz(0)], dur: 3.4, type: 'sine', gain: 0.07, attack: 1.6, send: 0.9, at: DOWN0 });
     [0, 7, 12].forEach((semi, i) => a.chime(semi, { gain: 0.07, decay: 3, at: DOWN0 + 0.3 + i }));
   }
@@ -688,13 +684,9 @@ export class Low implements Api {
           a.noise({ dur: LIFT + 0.4, gain: 0.2, type: 'bandpass', f: [240, 3800], q: 0.8, attack: LIFT - 0.6, send: 0.4 });
           a.tone({ f: [90, 420], dur: LIFT, type: 'sawtooth', gain: 0.06, lp: 1500, attack: 0.6 });
         }
-      } else if (!f.told && f.t > DOWN1 + 9) {
-        f.told = true;
-        e.hud.toast('It is standing on the box. It will not wait all night.', 5);
       }
       if (f.t > DOWN1 + 40) {
         f.gone = 0;
-        e.hud.toast('It has gone back up.', 4);
       }
     }
     if (f.gone >= 0) {
@@ -727,7 +719,6 @@ export class Low implements Api {
     this.white = 1;
     this.endFetch();
     this.c.arrived();
-    this.c.engine.hud.toast('Set down where you started.', 4.5);
     return false;
   }
 
@@ -838,13 +829,14 @@ export class Low implements Api {
     this.sites.forEach((s) => s.dispose());
     this.sites.clear();
     this.staff.clear(true);
+    this.boots.reset();
+    this.steps.length = 0;
     this.endFetch();
     this.white = 0;
     this.flung = false;
     this.wide = 0;
     this.bowl.visible = false;
     this.floor.visible = false;
-    this.kit.closing = this.kit.closed = 0;
     if (this.c.hills) this.c.hills.uniforms.uFogK.value = 0.8;
     this.nextHorn = 190;
   }

@@ -157,3 +157,75 @@ test('A moving anchor transmits velocity. A vehicle reset lets go of the line.',
   p.motion.move(250, 10, -25, 0.025);
   assert.equal(p.motion.attached, false);
 });
+
+const { Behind } = await world('levels/relay/behind');
+test('The other boots stop when you turn, stop walking or leave the fog', () => {
+  const s = { who: { x: 0, y: 0, z: 0 }, fx: 0, fz: -1 };
+  const b = new Behind(() => 0.4);
+  function walk(time, move = true, active = true) {
+    const out = [];
+    for (let i = 0; i < time * 60; i++) {
+      if (move) s.who.z -= 0.069;
+      const step = b.update(1 / 60, s, active, move && i % 24 === 0);
+      if (step) out.push(step);
+    }
+    return out;
+  }
+  assert.equal(walk(10).length, 0);
+  assert.equal(walk(2.9).length, 1);
+  const extra = walk(3, false);
+  assert.ok(extra.length >= 1 && extra.length <= 3);
+  assert.ok(extra.every((f) => f.back > 0 && f.right < 0));
+  assert.equal(walk(28).length, 0);
+  s.who.z = 0;
+  b.reset();
+  assert.equal(walk(12.9).length, 1);
+  s.fz = 1;
+  assert.equal(walk(5, false).length, 0);
+  s.fz = -1;
+  b.reset();
+  assert.equal(walk(12.9).length, 1);
+  assert.equal(walk(2, true, false).length, 0);
+  assert.equal(walk(3).length, 0);
+});
+
+test('The staff only walk. They stop when watched and fade before a fast approach.', async () => {
+  const { Staff } = await world('levels/relay/staff');
+  const { Group, ShaderMaterial } = await import('three');
+  const root = new Group();
+  const s = { who: { x: 0, y: 0, z: 0 }, under: 1, vis: 45, still: 0, fx: 0, fz: -1, seen: () => true };
+  const sf = new Staff({
+    ground: () => 0, sense: s, c: { root }, mats: {},
+    glows: { take: () => 1, drop() {}, pos() {}, color() {} },
+    own: () => new ShaderMaterial({ uniforms: { uBaked: { value: 1 }, uAlpha: { value: 0 } } }),
+  });
+  const update = () => sf.update(1 / 30, s, () => true);
+  sf.gather(1);
+  update();
+  assert.equal(sf.count, 0);
+  s.seen = () => false;
+  update();
+  const xy = () => sf.where(s)[0];
+  let first = xy();
+  assert.ok(first.d > 30);
+  for (let i = 0; i < 37; i++) {
+    update();
+    const f = xy();
+    assert.ok(Math.hypot(f.x - first.x, f.z - first.z) < 0.06);
+    first = f;
+  }
+  s.seen = () => true;
+  s.fx = first.x / first.d;
+  s.fz = first.z / first.d;
+  for (let i = 0; i < 90; i++) update();
+  assert.deepEqual([xy().x, xy().z], [first.x, first.z]);
+  for (let d = 29; d >= 10; d -= 3) {
+    s.who.x = first.x - d * s.fx;
+    s.who.z = first.z - d * s.fz;
+    update();
+    if (d > 12) assert.ok(xy().d >= 12);
+  }
+  assert.equal(sf.count, 0);
+  sf.dispose();
+  assert.equal(root.children.length, 0);
+});

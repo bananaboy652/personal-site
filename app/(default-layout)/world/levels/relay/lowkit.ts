@@ -159,9 +159,6 @@ export class Kit {
   /** mist, steam, grit: pale soft points */
   readonly mist: Particles;
   readonly sense: Sense;
-  /** Ask the grey to close for a breath (0..1 how hard). Whoever keeps the air (low.ts) answers: `closed` is how far in it is. */
-  closing = 0;
-  closed = 0;
   /** how hard the ground is shaking under whoever is there, 0..1: a place says so each frame it is */
   shake = 0;
   /** places that have already been made solid once (what is solid stays solid: see solid.ts) */
@@ -198,8 +195,9 @@ export class Kit {
   }
 
   /** A material of its own for something whose light or colour changes by itself. Whoever asks for it disposes of it. */
-  own(m: Mat): ShaderMaterial {
-    const mat = psxMaterial(this.c.engine.shared, this.recipes[m]);
+  own(m: Mat, fade = false): ShaderMaterial {
+    const spec = this.recipes[m];
+    const mat = psxMaterial(this.c.engine.shared, fade ? { ...spec, blend: 'alpha' } : spec);
     if (m === 'ground') {
       // (a lit patch of ground is laid on ground that is already drawn: it is the one that shows)
       mat.polygonOffset = true;
