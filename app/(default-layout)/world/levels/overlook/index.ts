@@ -202,7 +202,7 @@ export default class Overlook implements Level {
   private tide = new Tide();
   private reflection!: Reflection;
   private waterMat!: ShaderMaterial;
-  private mistMat!: ShaderMaterial;
+  seaMist: NonNullable<Level['seaMist']>;
   private beamMat!: ShaderMaterial;
   /** the tower's plating, and how dark it has gone (1 as the weather lights it, next to nothing for somebody inside it) */
   private towerMat!: ShaderMaterial;
@@ -321,6 +321,7 @@ export default class Overlook implements Level {
   constructor(private engine: Engine) {
     const shared = engine.shared;
     this.tex = createTextures();
+    this.seaMist = { water: SEA, tint: new Vector3(), clouds: this.tex.fogNoise };
     this.glows = new GlowBatch(shared, 190);
     this.flames = new FlameBatch(shared, this.tex.waterNoise, 16);
     this.embers = new Particles(shared, 200, 'add', 3, 0.5);
@@ -883,18 +884,6 @@ export default class Overlook implements Level {
     const tufts = new Mesh(tuft.build(), psxMaterial(shared, { map: this.tex.tuft, vertexColors: true, cut: true, twoSided: true, wind: [0.07, 2.2, 1], windUv: true }));
     tufts.frustumCulled = false;
     this.root.add(tufts);
-
-    // mist lying in the valley and on the water
-    const mist = new Builder();
-    for (const [x, z, y, w, d] of [[-70, -150, 12, 300, 200], [60, -330, 6, 520, 280], [-220, -430, 10, 640, 320], [280, -720, 8, 950, 420], [-80, -960, 14, 1300, 520]] as const) {
-      mist.reset().translate(x, SEA + y, z);
-      mist.quad([-w / 2, 0, d / 2], [w / 2, 0, d / 2], [w / 2, 0, -d / 2], [-w / 2, 0, -d / 2], [0, 0, w / 240, d / 240]);
-    }
-    this.mistMat = psxMaterial(shared, { map: this.tex.fogNoise, lit: false, blend: 'alpha', alpha: 0.3, twoSided: true, uv: [1, 1, 0.006, 0.003] });
-    const mists = new Mesh(mist.build(), this.mistMat);
-    mists.frustumCulled = false;
-    mists.renderOrder = 10;
-    this.root.add(mists);
   }
 
   private buildCamp() {
@@ -1871,7 +1860,7 @@ export default class Overlook implements Level {
     (wu.uWaterDeep.value as Vector3).set(m.waterDeep[0], m.waterDeep[1], m.waterDeep[2]);
     (wu.uWaterTint.value as Vector3).set(m.waterTint[0], m.waterTint[1], m.waterTint[2]);
     (wu.uGlitCol.value as Vector3).set(m.glitter[0], m.glitter[1], m.glitter[2]);
-    (this.mistMat.uniforms.uTint.value as Vector3).set(m.mistTint[0], m.mistTint[1], m.mistTint[2]);
+    this.seaMist.tint.set(...m.mistTint);
   }
 
   update(dt: number, time: number) {

@@ -10,6 +10,7 @@ import {
   DoubleSide,
   FrontSide,
   type IUniform,
+  Matrix3,
   Matrix4,
   type Object3D,
   NormalBlending,
@@ -1175,6 +1176,10 @@ export function postMaterial() {
       uVignette: { value: 0.55 },
       uFade: { value: 0 },
       uAlong: { value: new Vector4() },
+      uSeaRays: { value: new Matrix3() },
+      uSeaEye: { value: new Vector4() },
+      uSeaTint: { value: new Vector4(0, 0, 0, 0) },
+      tSeaMist: { value: null },
       uCloud: { value: 0 },
       uFlash: { value: v3() },
       uScope: { value: new Vector4(0.5, 0.5, 0.45, 0) },
@@ -1193,11 +1198,41 @@ export function postMaterial() {
       uniform float uVignette;
       uniform float uFade;
       uniform vec4 uAlong;
+      uniform mat3 uSeaRays;
+      uniform vec4 uSeaEye;
+      uniform vec4 uSeaTint;
+      uniform sampler2D tSeaMist;
       uniform float uCloud;
       // Integral of (1 - x²)² over the part of a sightline in cloud.
       float bank(float x) {
         x = clamp(x, -1.0, 1.0);
         return x * (1.0 + x*x * (0.2*x*x - 2.0/3.0));
+      }
+      // Sea mist is deepest eight metres up. Work out how far this
+      // particular ray travels through it before it meets the scene.
+      // Sample the wind at the middle of that crossing. No card edges
+      // to see from the water, no hard line through the trees.
+      vec3 overWater(vec3 colour, vec2 uv, float metres) {
+        vec3 ray = uSeaRays * vec3(uv - 0.5, 1.0);
+        float reach = min(metres, 2600.0);
+        float a = (uSeaEye.y - 8.0) / 11.5;
+        float dy = ray.y / 11.5;
+        float b = a + dy * reach;
+        if (min(a,b) >= 1.0 || max(a,b) <= -1.0) return colour;
+        float near = min(5.0, reach);
+        a += near * dy;
+        float path = abs(dy) < 0.00001
+          ? pow(max(0.0, 1.0 - a*a), 2.0) * (reach - near)
+          : (bank(b) - bank(a)) / dy;
+        float enter = max(0.0, abs(a) - 1.0) / max(abs(dy), 0.00001);
+        float exit = min(reach - near, (1.0 - a * sign(dy)) / max(abs(dy), 0.00001));
+        // Don't look all the way to the horizon for the nearest wisp.
+        float middle = enter + min(0.5 * (exit - enter), 190.0);
+        vec2 p = uSeaEye.xz + ray.xz * (near + middle);
+        float shore = 1.0 - smoothstep(-116.0, -34.0, p.y);
+        float weather = texture2D(tSeaMist, p / vec2(276.0, 191.0) + uSeaEye.w * vec2(0.0043, 0.0013)).a;
+        float thick = 1.0 - exp(-0.013 * length(ray) * max(0.0, path));
+        return mix(colour, uSeaTint.xyz, thick * (0.08 + 0.206 * weather) * shore);
       }
       uniform vec3 uFlash;
       uniform vec4 uScope;
@@ -1219,6 +1254,7 @@ export function postMaterial() {
           float edge = smoothstep(0.12, 0.4, dz * metres / uClip.x);
           c = mix(c, texture2D(tScene, centre).rgb, coarse * (1.0 - edge));
         }
+        if (uSeaTint.w > 0.0 && metres > 5.0) c = overWater(c, vUv, metres);
         if (uCloud > 0.0 && metres > 2.6) {
           vec2 uv = vUv - 0.5;
           float along = dot(uv, uAlong.xy) + uAlong.z;
