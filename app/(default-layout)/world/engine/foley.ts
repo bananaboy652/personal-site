@@ -60,6 +60,11 @@ export class Foley {
     }
   }
 
+  /** Mix a continuously changing sound. The painter takes seconds. */
+  mix(paint: (time: number) => number) {
+    for (let i = 0; i < this.pcm.length; i++) this.pcm[i] += paint(i / HZ);
+  }
+
   print(ctx: BaseAudioContext) {
     const n = this.pcm.length;
     const clip = ctx.createBuffer(1, n, HZ);

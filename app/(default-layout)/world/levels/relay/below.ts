@@ -10,15 +10,17 @@ import { type Group, Mesh, type ShaderMaterial, Vector3 } from 'three';
 import { Builder, type V3 } from '../../engine/builder';
 import type { Engine, Interactable } from '../../engine/engine';
 import type { GlowBatch } from '../../engine/fx';
-import { type RGB, clamp, noise2, rng } from '../../engine/math';
+import { type RGB, clamp, noise2 } from '../../engine/math';
 import type { Player, Vehicle } from '../../engine/player';
 import type { Solid } from '../../engine/solid';
+import { Flock } from './flock';
 import { LAYBY, ROAD, ROAD_HALF, type RoadPoint } from './land';
 import { type Builders, makeBuilders, strut } from './station';
 import { type RelayTextures, SIGN } from './textures';
 
 export interface Below {
   /** lamps that light what is round them: where, how far, what colour */
+  flock: Flock;
   lamps: { p: V3; range: number; col: RGB }[];
   update(dt: number, time: number, glows: GlowBatch, under: number): void;
   walk(dt: number, pl: Player, v: Vehicle | null): void;
@@ -56,7 +58,6 @@ export function buildBelow(
   const hud = engine.hud;
   const lamps: Below['lamps'] = [];
   const things: Interactable[] = [];
-  const r = rng(4141);
   const thing = (id: string, label: string, at: V3, radius: number, onClick: () => void, reach = 3) =>
     things.push({ id, label, center: new Vector3(at[0], at[1], at[2]), radius, reach, walkOnly: true, marker: false, onClick });
 
@@ -254,26 +255,7 @@ export function buildBelow(
   lamps.push({ p: junction, range: 27, col: SODIUM });
   glows.add(jx, end.y + 6.45, jz, 1.6, [SODIUM[0] * 1.25, SODIUM[1] * 1.25, SODIUM[2] * 1.25]);
 
-  /* ---- sheep, here and there, which is where sheep are ---- */
-  const flock: { at: V3; yaw: number }[] = [];
-  for (let i = 0; i < 9; i++) {
-    const o = ROAD[Math.floor(ROAD.length * (0.48 + 0.5 * r()))];
-    const s: 1 | -1 = r() < 0.5 ? 1 : -1;
-    const [sx, sz] = beside(o, s, 7 + r() * 16, (r() - 0.5) * 12);
-    const sy = ground(sx, sz);
-    const fy = r() * 6.3;
-    flock.push({ at: [sx, sy, sz], yaw: fy });
-    const w = b.rock.reset().translate(sx, sy + 0.62, sz).rotateY(fy);
-    w.blob(0.42, { seed: i + 3, detail: 1, jitter: 0.12, squash: [0.8, 0.72, 1.25], color: [1.5, 1.5, 1.45], colorTop: [2.1, 2.1, 2.05], uvScale: 1.5 });
-    const f = b.felt.reset().translate(sx, sy, sz).rotateY(fy);
-    f.push().translate(0, 0.72, 0.56).box(0.2, 0.22, 0.3, [0.35, 0.33, 0.33]).pop();
-    for (const [lx, lz] of [[-0.16, -0.3], [0.16, -0.3], [-0.16, 0.32], [0.16, 0.32]] as const) f.push().translate(lx, 0, lz).box(0.07, 0.36, 0.07, [0.3, 0.29, 0.29]).pop();
-    thing(`sheep-${i}`, 'A sheep', [sx, sy + 0.7, sz], 0.7, () => {
-      const f0 = 420 + (i % 4) * 46;
-      a.tone({ f: [f0, f0 * 0.86], dur: 0.6, type: 'sawtooth', gain: 0.17, attack: 0.03, vib: [11, 46], lp: 1700, send: 0.3 });
-    }, 4);
-  }
-  void flock;
+  const flock = new Flock(engine, parent, ground, mats.paint, things);
 
   // into meshes
   for (const key of Object.keys(b) as (keyof Builders)[]) {
@@ -288,9 +270,10 @@ export function buildBelow(
 
   let nextTink = 3;
   return {
-    lamps,
+    lamps, flock,
     update(dt, time, gb, under) {
       ph?.tick(dt);
+      flock.update(dt, time);
       // the tube never quite settles
       const n = noise2(time * 7.3, 0.4, 77);
       const dip = n > 0.82 ? 0.25 : n > 0.74 ? 0.7 : 1;
@@ -307,6 +290,8 @@ export function buildBelow(
         }
       }
     },
-    walk() {},
+    walk(_dt, _pl, v) {
+      if (v && engine.controls.horn) flock.horn();
+    },
   };
 }

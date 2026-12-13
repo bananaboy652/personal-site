@@ -7,6 +7,7 @@ import { ledge } from '../../engine/strata';
 import { poleRoute } from './feeders';
 import { vergeAt } from './hillRoad';
 import { GRID, HUT, LAYBY, MAST, ROAD, type RoadPoint, nearRoad, turnout } from './land';
+import { PASTURE } from './pasture';
 import type { GroundAt } from './stays';
 
 // Chainage of a cut, height above the bench, distance the face
@@ -79,6 +80,7 @@ export function coverByRoad(start: number, ground: GroundAt) {
   function patch(o: RoadPoint, side: number, u: number, s: number) {
     const [x, , z] = vergeAt(o, u * side, 0, s);
     const y = ground(x, z);
+    if (o.s > 625 && PASTURE.some(p => Math.abs(p.s - o.s) < 4 && (p.x - x) ** 2 + (p.z - z) ** 2 < 0.91)) return;
     const heath = noise2(x / 12, z / 8.3, 1551);
     if (heath < 0.29 || (heath < 0.52 && r() > 0.43)) return;
     if (Math.abs(o.s - LAYBY.s) < 21 && side > 0 || Math.abs(o.s - GRID.s) < 3.5) return;
