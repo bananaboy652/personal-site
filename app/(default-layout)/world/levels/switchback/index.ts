@@ -1,3 +1,5 @@
+import { contact } from '../../engine/contact';
+import { FLAP, drinkCan, empty, sip, vend } from './can';
 import { Ropeway, stationStart } from '../../engine/ropeway';
 import { PASS_LINE } from '../../engine/cable';
 // THE SWITCHBACK
@@ -323,6 +325,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   private tracks!: Mesh;
   private trackCount = 0;
   private cans: Mesh[] = [];
+  private rings: ReturnType<typeof contact>[] = [];
   private canT: number[] = [];
   /** each can: 0 still in the machine, 1 lying where it rolled out to, 2 drunk and let go of */
   private canState = [0, 0, 0];
@@ -702,26 +705,17 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     const i = 3 - this.stock;
     this.stock--;
     this.flicker = Math.max(this.flicker, 0.5);
-    // a coin going down, the works turning over, the can knocking its way down the chute and landing in the tray
-    a.tone({ f: [2300, 1700], dur: 0.05, gain: 0.09, pan: 0.4, send: 0.2 });
-    a.tone({ f: [1500, 1200], dur: 0.04, gain: 0.06, at: 0.07, pan: 0.4, send: 0.2 });
-    a.noise({ dur: 0.09, gain: 0.2, type: 'lowpass', f: 420, at: 0.22, pan: 0.4 });
-    for (const [at, f, g] of [[0.34, 1500, 0.1], [0.43, 1150, 0.12], [0.5, 900, 0.1]]) a.noise({ dur: 0.03, gain: g, f, q: 3, at, pan: 0.4 });
-    a.noise({ dur: 0.1, gain: 0.24, type: 'lowpass', f: 300, at: 0.6, pan: 0.4 });
-    a.tone({ f: [240, 150], dur: 0.09, gain: 0.1, at: 0.6, pan: 0.4 });
-    a.noise({ dur: 0.03, gain: 0.1, f: 2600, q: 2, at: 0.68, pan: 0.4 });
-    a.tone({ f: a.hz([7, 12, 14][i], 1), dur: 0.14, gain: 0.07, at: 0.8, send: 0.4 });
+    vend(a, i, this.engine.camera, this.machinePos);
     const can = this.cans[i];
     if (can) {
-      can.visible = true;
-      can.rotation.order = 'XYZ';
-      this.canT[i] = 0;
+      can.visible = false;
+      can.rotation.order = 'YXZ';
+      this.canT[i] = -FLAP;
       this.canState[i] = 1;
     }
     if (this.stock === 0) {
       // the last one: the machine has nothing left to light up for
       this.lights.machine = false;
-      this.engine.hud.toast('Sold out', 2.2);
       a.tone({ f: [300, 90], dur: 0.5, type: 'sawtooth', gain: 0.03, lp: 600, at: 0.7, send: 0.3 });
     }
   }
@@ -748,12 +742,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.canState[i] = 2;
     this.cans[i].visible = false;
     Object.assign(this.empties[i], { wait: 0.7, still: false });
-    a.tone({ f: [3400, 2100], dur: 0.03, gain: 0.07 });
-    a.noise({ dur: 0.1, gain: 0.07, type: 'highpass', f: 5200, at: 0.02 });
-    for (let k = 0; k < 3; k++) {
-      a.tone({ f: [215 - k * 14, 118], dur: 0.09, type: 'sine', gain: 0.13, at: 0.16 + k * 0.17 });
-      a.noise({ dur: 0.05, gain: 0.03, type: 'lowpass', f: 500, at: 0.16 + k * 0.17 });
-    }
+    sip(a);
     this.plusOne = 1.8;
   }
 
@@ -1177,11 +1166,14 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     // cans, for when somebody buys one
     const cols: RGB[] = [[0.85, 0.3, 0.25], EMBER, [0.3, 0.7, 0.68]];
     cols.forEach((col, i) => {
-      const cb = new Builder();
-      cb.rotateZ(Math.PI / 2).translate(0, -0.06, 0).prism(0.034, 0.034, 0.12, 6, { color: col, colorTop: [col[0] * 1.3, col[1] * 1.3, col[2] * 1.3], capTop: true, capBottom: true });
+      const cb = drinkCan(col);
       const can = this.add(cb, psxMaterial(shared, { map: this.tex.white, vertexColors: true, tint: [1.6, 1.6, 1.6] }));
       can.visible = false;
-      can.userData = { from: new Vector3(mx + fwd.x * 0.42, my + 0.16, mz + fwd.z * 0.42), to: new Vector3(mx + fwd.x * (0.85 + i * 0.16) + fwd.z * (0.25 - i * 0.26), 0, mz + fwd.z * (0.85 + i * 0.16) - fwd.x * (0.25 - i * 0.26)), yaw: mYaw + i };
+      can.userData = { from: new Vector3(mx + fwd.x * 0.42, my + 0.16, mz + fwd.z * 0.42), to: new Vector3(mx + fwd.x * (0.85 + i * 0.16) + fwd.z * (0.25 - i * 0.26), 0, mz + fwd.z * (0.85 + i * 0.16) - fwd.x * (0.25 - i * 0.26)), yaw: mYaw + 0.36 - 0.31 * i };
+      const shade = contact(0.127, 0.076, 0.86);
+      shade.visible = false;
+      this.root.add(shade);
+      this.rings.push(shade);
       this.cans.push(can);
       this.canT.push(9);
     });
@@ -1521,22 +1513,41 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   private updateCans(dt: number) {
     this.plusOne = Math.max(0, this.plusOne - dt);
     this.cans.forEach((can, i) => {
+      const shadow = this.rings[i];
+      shadow.visible = false;
       if (this.canState[i] === 2) {
         this.updateEmpty(dt, can, this.empties[i]);
+        const p = can.position;
+        if (!can.visible || this.ground.floor(p.x, p.z, p.y + 0.04) < p.y - 0.055) return;
+        shadow.visible = true;
+        shadow.position.set(p.x, p.y - 0.031, p.z);
+        shadow.rotation.y = can.rotation.y;
         return;
       }
-      if (!can.visible) return;
-      const t = (this.canT[i] = Math.min(this.canT[i] + dt, 1.2));
+      if (this.canState[i] !== 1) return;
+      if (this.canT[i] >= 0.7) {
+        shadow.visible = can.visible;
+        return;
+      }
+      const t = (this.canT[i] += dt);
+      if (t < 0) return;
+      can.visible = true;
       const { from, to, yaw } = can.userData as { from: Vector3; to: Vector3; yaw: number };
-      const kk = clamp(t / 0.7);
-      const x = lerp(from.x, to.x, kk);
-      const z = lerp(from.z, to.z, kk);
-      const ground = heightAt(to.x, to.z) + 0.04;
-      // out of the flap, a hop, and a roll to rest in the snow
-      const y = lerp(from.y, ground, kk) + Math.abs(Math.sin(kk * Math.PI * 2)) * 0.12 * (1 - kk);
-      can.position.set(x, y, z);
-      can.rotation.set(0, yaw, kk * 7);
-      if (t > 0.3 && t - dt <= 0.3) this.engine.audio.noise({ dur: 0.03, gain: 0.07, f: 1800, q: 2, pan: 0.4 });
+      const k = clamp(t / 0.7);
+      const roll = 1 - (1 - k) ** 2;
+      const x = lerp(from.x, to.x, roll);
+      const z = lerp(from.z, to.z, roll);
+      const y0 = heightAt(x, z);
+      const g = this.ground.floor(x, z, y0 + 0.065);
+      const floor = (g > y0 - 0.15 ? g : y0) + 0.032;
+      const h = from.y - floor;
+      const y = t < 0.148 ? h * (1 - (t / 0.148) ** 2) : Math.max(0, 0.032 * (1 - ((t - 0.206) / 0.058) ** 2));
+      can.position.set(x, floor + y, z);
+      can.rotation.set(roll * Math.hypot(from.x - to.x, from.z - to.z) / 0.034, yaw, 0);
+      shadow.visible = true;
+      shadow.position.set(x, floor - 0.027, z);
+      shadow.rotation.y = yaw;
+      shadow.material.opacity = 0.86 / (1 + y * 13);
     });
   }
 
@@ -1574,9 +1585,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     }
     p.y = g;
     if (m.vy < -1.2) {
-      // a tin can on packed snow, or on tarmac
-      e.audio.noise({ dur: 0.03, gain: Math.min(0.1, -m.vy * 0.025), f: 2900, q: 4 });
-      e.audio.tone({ f: [1900, 1500], dur: 0.04, type: 'square', gain: Math.min(0.03, -m.vy * 0.008), lp: 3000 });
+      empty(e.audio, e.camera, p, -m.vy);
       m.vy *= -0.36;
       m.vx *= 0.75;
       m.vz *= 0.75;
@@ -1805,7 +1814,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       if (this.canState[i] !== 2 || m.wait > 0 || pace < 0.8 || Math.abs(pl.y - can.position.y) > 0.4 || Math.hypot(pl.x - can.position.x, pl.z - can.position.z) > 0.32) return;
       if (m.vx * pl.vx + m.vz * pl.vz > pace * pace) return;                    // (it is already going faster than they are)
       Object.assign(m, { vx: pl.vx * 1.5, vy: 1 + pace * 0.22, vz: pl.vz * 1.5, still: false });
-      e.audio.noise({ dur: 0.03, gain: 0.08, f: 2600, q: 3.5 });
+      empty(e.audio, e.camera, can.position, pace * 1.5);
     });
     // snow underfoot
     const moved = Math.hypot(pl.vx, pl.vz) * dt;
