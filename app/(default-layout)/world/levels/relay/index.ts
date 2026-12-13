@@ -2695,7 +2695,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       this.glows.setColor(this.headGlow, 0, 0, 0);
     }
     this.hadLamp = !!v;
-    this.grid.cross(a, v);
+    this.grid.cross(a, v, dt);
     this.below?.walk(dt, pl, v);
     this.low.walk(dt, pl, v);
   }

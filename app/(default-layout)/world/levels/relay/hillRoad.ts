@@ -181,7 +181,7 @@ export function hillRoad(b: Builders, road: Builder, verge: Builder, ground: Gro
 export class Grid {
   private prior = [NaN, NaN];
 
-  cross(a: AudioEngine, v: Vehicle | null) {
+  cross(a: AudioEngine, v: Vehicle | null, dt: number) {
     if (!v || v.o.kind !== 'car' || v.over || v.airborne ||
         Math.abs(v.y - GRID.y) > 1 || Math.abs(gridMetres(v.x, v.z)) > 4 || Math.abs(gridSide(v.x, v.z)) > W) {
       this.prior.fill(NaN);
@@ -191,15 +191,17 @@ export class Grid {
     const dir = (GRID.dx * Math.sin(yaw) - GRID.dz * Math.cos(yaw)) * Math.cos(v.pitch);
     for (let i = 0; i < 2; i++) {
       const x = gridMetres(v.x, v.z) + (i ? -1 : 1) * dir * v.o.axles[i];
-      const j = Math.floor((x + WIDTH / 2) / pitch + 0.5);
-      const next = Math.min(BARS, Math.max(0, j)), last = this.prior[i];
-      this.prior[i] = next;
+      const u = (x + WIDTH / 2) / pitch + 0.5, prev = this.prior[i];
+      this.prior[i] = u;
       const speed = Math.abs(v.speed * dir);
-      const gain = clamp(speed / 11);
-      if (gain < 0.03 || !Number.isFinite(last)) continue;
+      const gain = clamp(speed / 8.5);
+      if (gain < 0.03 || !Number.isFinite(prev) || dt <= 0) continue;
+      const next = clamp(Math.floor(u), 0, BARS), last = clamp(Math.floor(prev), 0, BARS);
       for (let k = 0; k < Math.abs(next - last); k++) {
         const bar = next > last ? last + k : last - k - 1;
-        const at = k * pitch / speed;
+        // The crossing is partway through this frame. Rounding the first
+        // strike to zero each time gives a second note at the frame rate.
+        const at = dt * clamp((bar + 1 - prev) / (u - prev));
         // The first and last bearings are bolted to the frame.
         if (!bar || bar === BARS - 1) {
           play(a, 'grid-frame', 0.454, m => {
@@ -208,15 +210,15 @@ export class Grid {
             m.ring(0.008, 201, 0.083, 0.29, 0.08);
             m.grit(0.034, 0.073, 7, 2372, 0.186);
             m.ring(0.042, 1371, 0.12, 0.049);
-          }, gain * 0.145, i ? 0.24 : -0.06, 0.114, i ? 0.91 : 1, at);
+          }, gain * 0.126, i ? 0.24 : -0.06, 0.114, i ? 0.91 : 1, at);
         }
         play(a, 'grid', 0.327, m => {
-          m.ring(0, 173 + 34 * m.r(), 0.028, 0.36, 0.22);
-          m.ring(0, 533 + m.r() * 101, 0.087, 0.123, 0.032);
-          m.ring(0.014, 1084, 0.031, 0.098, -0.022);
+          m.ring(0, 137 + 21 * m.r(), 0.024, 0.37, 0.16, 0.002);
+          m.ring(0, 457 + m.r() * 86, 0.052, 0.124, 0.025);
+          m.ring(0.018, 1614 + m.r() * 164, 0.045, 0.056, -0.022);
           m.noise(0, 924, 1.5, 0.036, 0.31);
           m.noise(0.011, 3016, 0.84, 0.018, 0.151);
-        }, gain * (i ? 0.112 : 0.099), i ? 0.153 : -0.124, 0.174, (i ? 0.926 : 0.98) + bar % 5 * 0.032, at);
+        }, gain * Math.sqrt(6.2 / Math.max(speed, 6.2)) * (i ? 0.081 : 0.073), i ? 0.153 : -0.124, 0.174, (i ? 0.926 : 0.98) + bar % 5 * 0.032, at);
       }
     }
   }
