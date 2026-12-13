@@ -34,6 +34,7 @@ import { psxMaterial } from '../../engine/shaders';
 import type { Solid } from '../../engine/solid';
 import type { Textures } from '../../engine/textures';
 import { buildTelescope } from './explore';
+import { Flasher, monitor } from './flasher';
 import { SEA } from './terrain';
 
 /* ---- the tower's own measurements ---------------------------------------- */
@@ -341,6 +342,8 @@ export interface KeepKit {
   fire: Vector3;
   /** the tower gives its answer */
   answer(): void;
+  signal(): void;
+  lampCurrent(): number;
   thing(id: string, label: string | (() => string), center: Vector3, radius: number, onClick: () => void, reach?: number): Interactable;
   lamp(pos: Vector3, color: RGB, size: number, near: number, light?: number, on?: () => number, gain?: number): void;
   read(id: string, pages: string[][], at: Vector3): void;
@@ -398,6 +401,8 @@ export class Keep {
   /** somebody is in the hall, or up the shaft */
   inside = false;
   private kettle = 0;
+  private desk?: Flasher;
+  private key?: Mesh;
   private tmp = new Vector3();
   private axis = new Vector3();
 
@@ -437,22 +442,18 @@ export class Keep {
     k.root.add(this.door);
 
     /* ---- what can be done here (the places are known before any of it is built) ---- */
-    const spot = H(0, F + 0.05, SPOT_Z);
-    k.thing('keep-spot', 'A worn place in the floor', spot, 0.8, () => k.read('keep-spot', [['TWO FEET HAVE STOOD HERE', 'A GREAT MANY TIMES,', 'LOOKING UP.']], spot), 3);
     const book = H(-4.05, F + 0.84, 3.05);
-    k.thing('keep-book', 'Read the book', book, 0.3, () =>
+    k.thing('keep-book', 'Read the log', book, 0.3, () =>
       k.read('keep-book', [
-        ['LAMPS TRIMMED: ALL OF THEM.', 'RING CLOSED AT THE HOUR.', 'HELD IT. LET IT GO.'],
-        ['A FIRE ON THE CLIFF AGAIN', 'TONIGHT. SOMEBODY IS HOME', 'OVER THERE.'],
-        ['IF YOU ARE READING THIS', 'I AM UP ON THE RING.', 'THE KETTLE IS HOT. SIT.'],
+        ['2200  CALM. GOOD VISIBILITY.', 'REPLACED ONE ROLLER ON', 'THE INCLINE. NO MAIL.'],
+        ['0110  A FIRE ON THE CLIFF', 'AGAIN TONIGHT. SOMEBODY', 'IS HOME OVER THERE.'],
+        ['0145  TOOK THE LAMP UP', 'TO THE GALLERY. LEFT THE', 'KETTLE ON FOR YOU.'],
       ], book),
       3.2,
     );
-    const screen = H(-4.75, F + 1.0, 2.62);
-    k.thing('keep-screen', 'Look at the screen', screen, 0.3, () =>
-      k.read('keep-screen', [['THREE PLACES IN SIGHT.', 'ONE WAY ROUND THEM.', 'ALL LAMPS BURNING.'], ['NEXT CLOSING OF THE RING:', 'WHEN IT HAS GONE ROUND', 'ENOUGH. IT KEEPS COUNT.']], screen),
-      3.2,
-    );
+    k.thing('keep-screen', 'Key the light', H(-4.65, F + 0.977, 2.924), 0.324, () => {
+      if (this.desk?.press(k.engine.audio)) k.signal();
+    }, 2.85);
     const kettle = H(-6.8, F + 0.95, 6.4);
     k.thing('keep-kettle', 'The kettle', kettle, 0.3, () => {
       const a = k.engine.audio;
@@ -605,8 +606,27 @@ export class Keep {
     /* the worn place: a brass plate let into the floor, two feet worn bright in it, pointing the way to look */
     at(plate, 0, F, SPOT_Z).prism(0.78, 0.78, 0.02, 10, { color: [1.1, 0.84, 0.42], colorTop: [1.3, 1.0, 0.5], capTop: true });
     at(plate, 0, F + 0.02, SPOT_Z).prism(0.62, 0.62, 0.006, 10, { color: [0.7, 0.54, 0.28], colorTop: [0.7, 0.54, 0.28], capTop: true });
-    for (const side of [-1, 1]) at(plate, side * 0.14, F + 0.026, SPOT_Z - 0.02).box(0.13, 0.006, 0.34, BRASS, BRASS, 3);
-    at(plate, 0, F + 0.026, SPOT_Z - 0.5).rotateY(Math.PI / 4).box(0.09, 0.006, 0.09, BRASS, BRASS, 3);
+    // The ball and heel polish separately. A little grit has
+    // scratched concentric arcs into the softer metal around them.
+    for (const side of [-1, 1]) {
+      const shoe = () => at(plate, side * 0.162, F + 0.026, SPOT_Z + 0.033 * side).rotateY(-side * 0.172);
+      const worn: RGB = [2.24, 1.876, 0.977];
+      shoe().translate(0, 0, -0.037).box(0.103, 0.005, 0.137, BRASS, worn);
+      for (const [z, w] of [[-0.111, 0.068], [-0.047, 0.073], [0.099, 0.062]]) {
+        shoe().translate(0, 0, z).prism(w, w * 0.923, 0.007, 8, { color: BRASS, colorTop: worn, capTop: true });
+      }
+      for (let i = 0; i < 15; i++) shoe().rotateY((0.15 + 0.117 * i) * side)
+        .translate(0, 0.001, 0.234 + Math.sin(i * 37) * 0.019).box(0.022 + i * 0.004, 0.004, 0.009, BRASS);
+    }
+    for (let i = 0; i < 10; i++) {
+      at(plate, 0, F + 0.021, SPOT_Z).rotateY(i / 10 * TAU).translate(0, 0, -0.681)
+        .prism(0.029, 0.023, 0.018, 6, { color: IRON, colorTop: PLATE_B, capTop: true });
+    }
+    // The same six studs as the night sky and the hanging lamps.
+    for (const [az, el] of FIGURE) {
+      at(plate, (az - 9.6) * 0.026, F + 0.027, SPOT_Z - 0.431 - (el - 22.3) * 0.026)
+        .prism(0.021, 0.019, 0.012, 6, { color: BRASS, colorTop: [3.8, 3.8, 3.3], capTop: true });
+    }
 
     /* where he lives: a rug with a lamp hung over it, a camp bed, a stove, a desk */
     const [lx, lz] = [-6, 4.6];
@@ -651,10 +671,12 @@ export class Keep {
     at(plate, -5.02, F + 0.78, 2.56).prism(0.07, 0.05, 0.04, 6, { color: [0.3, 0.46, 0.36], capTop: true });
     at(plate, -5.02, F + 0.82, 2.56).prism(0.012, 0.012, 0.3, 4, { color: [1.2, 0.95, 0.5] });
     at(bright, -5.02, F + 1.08, 2.56).prism(0.15, 0.06, 0.1, 6, { color: [0.6, 1.5, 0.9], colorTop: [0.3, 0.9, 0.5] });
-    at(plate, -4.75, F + 0.78, 2.56).box(0.44, 0.38, 0.4, [0.5, 0.52, 0.5], [0.72, 0.74, 0.7], 2);
-    at(bright, -4.75, F + 0.84, 2.765).box(0.34, 0.26, 0.012, [0.3, 1.5, 0.95]);
-    for (let i = 0; i < 4; i++) at(bright, -4.83 + (i % 2) * 0.05, F + 1.03 - i * 0.05, 2.774).box(0.2 - (i % 3) * 0.04, 0.02, 0.006, [0.08, 0.4, 0.26]);
+    const glass = new Builder(), paddle = new Builder();
+    this.desk = new Flasher();
+    monitor(at, plate, bright, glass, paddle, F);
     at(wood, -4.05, F + 0.78, 3.05).rotateY(-0.25).box(0.26, 0.05, 0.34, [0.5, 0.22, 0.18], [0.66, 0.3, 0.24], 3);
+    at(wood, -4.05, F + 0.788, 3.05).rotateY(-0.25).translate(0.003, 0, 0).box(0.259, 0.036, 0.343, [0.962, 0.886, 0.772]);
+    at(plate, -4.05, F + 0.83, 3.05).rotateY(-0.25).box(0.13, 0.003, 0.052, BRASS);
     at(cloth, -3.85, F + 0.781, 2.62).rotateY(0.2).box(0.3, 0.008, 0.22, [0.86, 0.8, 0.66], [0.95, 0.9, 0.76], 2.5);
     at(plate, -3.75, F + 0.78, 2.95).prism(0.045, 0.05, 0.1, 5, { color: [0.8, 0.8, 0.9], capTop: true });
     // books: a stack of crates for shelves, with their spines showing, and a pile left on the rug
@@ -832,6 +854,12 @@ export class Keep {
     add(plate, unlit(k.tex.metal), { solid: true });
     add(wood, unlit(k.tex.wood), { solid: true });
     add(cloth, unlit(k.tex.canvas, { twoSided: true }));
+    add(glass, unlit(this.desk.phosphor), { lit: false });
+    this.key = new Mesh(paddle.build(), unlit(k.tex.metal));
+    this.key.position.copy(H(-4.656, F + 0.86, 3.028));
+    this.key.rotation.y = YAW;
+    k.root.add(this.key);
+    made.push(this.key);
     add(bright, unlit(k.tex.white), { lit: false });
     add(out, psxMaterial(shared, { map: k.tex.metal, vertexColors: true, texFade: [200, 600], fogScale: 0.6 }), { lit: false, solid: true });
     add(outWood, psxMaterial(shared, { map: k.tex.wood, vertexColors: true }), { lit: false, solid: true });
@@ -842,7 +870,7 @@ export class Keep {
     fix(H(lx, F + 2.9, lz), 0.7, [1.3, 0.85, 0.42], 0.04);
     fix(H(-5.02, F + 1.1, 2.56), 0.26, [0.3, 0.8, 0.45]);
     fix(H(-6.8, F + 0.3, 6.1), 0.34, [1.1, 0.42, 0.14], 0.3);
-    fix(H(-4.75, F + 0.97, 2.8), 0.24, [0.14, 0.5, 0.34], 0.06);
+    fix(H(-4.75, F + 0.97, 2.8), 0.135, [0.083, 0.291, 0.142], 0.06);
     fix(H(LIFT.x - 1.9, F + 1.26, LIFT.z + 1.7), 0.2, [1.0, 0.6, 0.25]);
     fix(H(LIFT.x + 1.75, top + 1.26, LIFT.z + 0.62), 0.2, [1.0, 0.6, 0.25]);
     fix(H(gIn + 0.4, top + 2.4, LIFT.z), 0.36, [1.1, 0.7, 0.34], 0.05);
@@ -878,6 +906,10 @@ export class Keep {
     const off = Math.hypot(cam.x - TOWER[0], cam.z - TOWER[1]);
     if ((this.near ? off < 165 : off < 135) !== this.near) this.setNear(!this.near);
     const here = toH(p);
+    if (this.desk && this.key && off < 37) {
+      this.desk.update(dt, k.lampCurrent());
+      this.key.position.y = this.levels.floor + (this.desk.held ? 0.844 : 0.864);
+    }
     const dDoor = Math.hypot(here.x, here.z - 21);
     const F = this.levels.floor;
 

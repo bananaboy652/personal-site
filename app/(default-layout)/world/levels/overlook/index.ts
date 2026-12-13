@@ -406,6 +406,8 @@ export default class Overlook implements Level {
       surfaced: () => this.whaleT >= 0,
       // (the lamps in the tower have lined up for somebody: it answers as it does the fire)
       answer: () => this.acknowledge(),
+      signal: () => this.signal(),
+      lampCurrent: () => Math.max(this.beacon * 0.678, smooth(0, 0.72, this.hail)),
       // (called on from the stones on the beach: it is hailed, and it answers there and then)
       hail: () => this.acknowledge(),
       rand: this.r,

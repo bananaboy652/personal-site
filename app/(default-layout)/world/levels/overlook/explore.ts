@@ -218,6 +218,8 @@ export interface Ctx {
   surface(x: number, z: number, yaw: number): void;
   /** the tower gives its answer */
   answer(): void;
+  signal(): void;
+  lampCurrent(): number;
   /** the tower is called on from the beach, and answers */
   hail(): void;
   /** is it up at the moment */
@@ -1322,6 +1324,8 @@ export class Explore {
       rand: c.rand,
       fire: c.fire,
       answer: c.answer,
+      signal: c.signal,
+      lampCurrent: c.lampCurrent,
       thing: (id, label, center, radius, onClick, reach) => this.thing(id, label, center, radius, onClick, reach),
       lamp: (pos, color, size, near, light, on, gain) => this.lamp(pos, color, size, near, light, on, gain),
       read: (id, pages, at) => this.read(id, pages, at),
