@@ -599,3 +599,15 @@ test('A dash carries over the ice. Sloping ice adds speed and letting go still s
     assert.ok(coast(true, 0.18) > 20);
   }
 });
+
+test('Everything attached to the little truck stays within its mirrors, bumpers and roof', async () => {
+  const { Box3, Texture, Vector3 } = await import('three');
+  const { buildTruck } = await world('levels/switchback/props');
+  const truck = buildTruck({}, { panel: new Texture(), white: new Texture() });
+  const limits = new Box3(new Vector3(-0.96, -0.01, -1.8), new Vector3(0.96, 1.91, 1.8));
+  for (const piece of truck.group.children) {
+    if (piece.material === truck.cones) continue;
+    const bounds = new Box3().setFromObject(piece, true);
+    assert.ok(limits.containsBox(bounds), JSON.stringify(bounds));
+  }
+});

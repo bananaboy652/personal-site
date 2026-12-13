@@ -43,7 +43,7 @@ function cabWindow() {
 /** A flat wall with a window cut in it: the four strips of wall round the opening. `a b c d` are the
  *  wall's corners and `ha hb hc hd` the opening's, each from bottom left, counter-clockwise seen from outside. */
 function frame(b: Builder, a: V3, bb: V3, c: V3, d: V3, ha: V3, hb: V3, hc: V3, hd: V3, color: RGB) {
-  b.quad(a, bb, hb, ha, [0, 0, 1, 0.14], color);
+  b.reset().quad(a, bb, hb, ha, [0, 0, 1, 0.14], color);
   b.quad(bb, c, hc, hb, [0.9, 0, 1, 1], color);
   b.quad(hd, hc, c, d, [0, 0.86, 1, 1], color);
   b.quad(a, ha, hd, d, [0, 0, 0.1, 1], color);
