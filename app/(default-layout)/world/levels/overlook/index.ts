@@ -39,6 +39,7 @@ import { Watch } from './signal';
 import { G } from '../../engine/font';
 import type { Hud } from '../../engine/hud';
 import { EMBER as HUD_EMBER, MUTED } from '../../engine/hud';
+import { ServiceLift } from '../../engine/serviceLift';
 import { Gate, Radio } from '../../engine/kit';
 import { Vehicle } from '../../engine/player';
 import { type RGB, TAU, clamp, hex, lerp, mixRGB, noise2, rad, rng, scaleRGB, smooth } from '../../engine/math';
@@ -61,7 +62,7 @@ import { Shade } from '../../engine/shade';
 import { charts } from '../../engine/spruce';
 import { Explore, buildTelescope, cabinShell, candleAt } from './explore';
 import { EASE, HASTE, HOURS, Heavens, MOON_SIZE, onward } from './heavens';
-import { TOWER, TOWER_BASE, TOWER_H, buildCollar, buildShaft, keepLevels, shaftHoles } from './keep';
+import { TOWER, TOWER_BASE, TOWER_H, buildCollar, buildShaft, innerBays, keepLevels, shaftHoles } from './keep';
 import { MOODS, MOOD_ORDER, type Mood } from './moods';
 import { Pickup } from './pickup';
 import { boughTexture, buildPine } from './pines';
@@ -437,6 +438,7 @@ export default class Overlook implements Level {
     this.walk = {
       solid: this.solid,
       water: SEA,
+      services: innerBays(this.extra.keep.levels).map(b => new ServiceLift(engine, this.root, this.tex.white, b)),
       arrivals: { lift: stationStart(BAY_LINE, false) },
       decks: [shed.deck],
       before: (dt) => {

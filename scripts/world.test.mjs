@@ -932,3 +932,64 @@ test('Long interaction names fit around the two thumbs and the first hints', asy
   assert.equal(notes, 1);
   hud.dispose();
 });
+
+test('Both ends of a goods lift agree on where you are standing and looking', async () => {
+  const { Group, Texture } = await import('three');
+  const { ServiceLift, outerBay } = await world('engine/serviceLift');
+  const { createShared } = await world('engine/shaders');
+  const { innerBays } = await world('levels/overlook/keep');
+  const { TOWER, TOWER_BASE } = await world('levels/relay/land');
+  const { polar } = await world('levels/switchback/terrain');
+  const bays = [
+    outerBay('moor', TOWER, 0.82, TOWER_BASE, -0.691),
+    outerBay('icefield', polar(22, 5990), 2.3, -150, 104.042),
+  ];
+  const p = new Player(), trips = [];
+  const engine = { shared: createShared(), player: p, explore: {}, audio: {}, onTravel: (...args) => trips.push(args) };
+  const car = b => new ServiceLift(engine, new Group(), new Texture(), b);
+  const stand = (b, w, u) => {
+    const [x, y, z] = b.at, s = Math.sin(b.angle), c = Math.cos(b.angle);
+    p.place(x + c * w + s * u, y + 0.024, z - s * w + c * u, 23 - b.angle * 180 / Math.PI);
+    p.pitch = -14;
+  };
+  for (const b of innerBays({ floor: -29.81 })) {
+    const outside = bays.find(o => b.via === o.via);
+    for (const [a, dest] of [[b, outside], [outside, b]]) for (const fps of [15, 60, 144]) {
+      const src = car(a);
+      const advance = (lift, seconds) => {
+        for (let i = 0; i < seconds * fps; i++) lift.tick(1 / fps, []);
+      };
+      stand(a, -0.38, 1.62);
+      advance(src, 1.2);
+      assert.equal(src.open, 1);
+      stand(a, -0.38, -1.79);
+      advance(src, 1);
+      assert.equal(src.phase, 'closing');
+      // Backing out before the shutter comes down cancels the trip.
+      stand(a, -0.38, -0.68);
+      advance(src, 2);
+      assert.equal(src.open, 1);
+      assert.equal(trips.length, 0);
+      stand(a, -0.38, -1.79);
+      advance(src, 3);
+      assert.deepEqual(trips.splice(0), [[a.to, a.via]]);
+      const dst = car(dest);
+      const { pos, pitch, yaw } = dst.landing(src.passage());
+      stand(dest, 0.38, -1.25);
+      assert.ok(Math.hypot(pos[0] - p.x, pos[2] - p.z) < 1e-6);
+      assert.equal(pitch, p.pitch);
+      assert.ok(Math.abs(Math.cos((yaw - p.yaw) * Math.PI / 180) + 1) < 1e-6);
+      dst.receive();
+      advance(dst, 0.35);
+      assert.equal(dst.open, 0);
+      advance(dst, 6);
+      assert.equal(dst.open, 1);
+      assert.equal(trips.length, 0);
+      stand(dest, 0.38, 2);
+      advance(dst, 1);
+      stand(dest, 0.38, -1.05);
+      advance(dst, 3);
+      assert.deepEqual(trips.splice(0), [[dest.to, dest.via]]);
+    }
+  }
+});

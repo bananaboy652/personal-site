@@ -82,6 +82,7 @@ import { powerLine } from './feeders';
 import { Stays, inspectionPath } from './stays';
 import { Kettle } from './kettle';
 import { Grid, hillRoad } from './hillRoad';
+import { ServiceLift, outerBay } from '../../engine/serviceLift';
 import { Shade } from '../../engine/shade';
 import { slate } from '../../engine/strata';
 import { LENGTH as STRETCH, coverByRoad, scarps } from './bank';
@@ -642,7 +643,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.buildFar();
 
     const before = this.root.children.length;
-    this.tower = new FarTower(engine, this.root, this.glows, { x: TOWER[0], z: TOWER[1], base: TOWER_BASE, scale: 0.82, fogScale: 0.4, metal: this.tex.metal, white: this.tex.white });
+    this.tower = new FarTower(engine, this.root, this.glows, { x: TOWER[0], z: TOWER[1], base: TOWER_BASE, solid: this.solid, scale: 0.82, fogScale: 0.4, metal: this.tex.metal, white: this.tex.white });
     const shaft = this.root.children[before] as Mesh | undefined;
     if (shaft?.isMesh) this.solid.add(shaft);
     this.tower.awake = 1;
@@ -689,6 +690,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       eye: 1.7,
       spawn: { pos: [0, 0.05, 0], yaw: 0 },
       arrivals: { sleeper: railLanding },
+      services: [new ServiceLift(engine, this.root, this.tex.white, outerBay('moor', TOWER, 0.82, TOWER_BASE, -0.691))],
       vehicles: [this.buggy, this.plane],
       surface: (x, z, y) => this.low.kind(x, z, y) ?? groundKind(x, z, y),
       tick: (dt, pl, v) => this.walkTick(dt, pl, v),
@@ -2145,38 +2147,6 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
         },
       });
     }
-    // the door in the foot of the tower, and the three lamps over it (all three lit: somebody is in)
-    this.detail.add({
-      at: [TOWER[0], TOWER_BASE + 10, TOWER[1]],
-      within: 420,
-      build: () => {
-        const g = new Group();
-        const b = makeBuilders();
-        const a = Math.atan2(-TOWER[0], -TOWER[1]);       // the side that faces the station
-        const r = 22 * 0.82 + 0.4;
-        const dx = TOWER[0] + Math.sin(a) * r, dz = TOWER[1] + Math.cos(a) * r;
-        b.paint.reset().translate(dx, TOWER_BASE, dz).rotateY(a).box(3.4, 5.2, 0.9, [0.3, 0.32, 0.38], [0.42, 0.44, 0.5]);
-        b.paint.reset().translate(dx, TOWER_BASE, dz).rotateY(a).translate(0, 0, 0.5).box(2.2, 4.2, 0.12, [0.16, 0.17, 0.2]);
-        b.conc.reset().translate(dx, TOWER_BASE - 1.2, dz).rotateY(a).translate(0, 0, 2.6).box(6, 1.25, 5, [0.6, 0.6, 0.62], [0.8, 0.8, 0.82], 0.4);
-        this.bakeAll(b, g, ['conc', 'paint']);
-        for (let i = 0; i < 3; i++) {
-          const lx = dx + Math.cos(a) * (i - 1) * 0.9 + Math.sin(a) * 0.7;
-          const lz = dz - Math.sin(a) * (i - 1) * 0.9 + Math.cos(a) * 0.7;
-          this.glows.add(lx, TOWER_BASE + 4.75, lz, 0.45, [1.3, 0.75, 0.3]);
-        }
-        this.interactables.push({
-          id: 'tower-door', label: 'The door', center: new Vector3(dx + Math.sin(a) * 0.8, TOWER_BASE + 2, dz + Math.cos(a) * 0.8), radius: 1.6, reach: 5, walkOnly: true, marker: false,
-          onClick: () => {
-            this.engine.audio.noise({ dur: 0.12, gain: 0.3, type: 'lowpass', f: 140, attack: 0.002, send: 0.6 });
-            this.engine.audio.tone({ f: [70, 52], dur: 1.4, type: 'sine', gain: 0.16, attack: 0.02, send: 0.9 });
-            this.engine.hud.toast('Shut from this side. The gate goes round to the bay it stands in.', 7);
-          },
-        });
-        this.root.add(g);
-        return g;
-      },
-    });
-
     // the top of the airstrip: the shelter and what is in it, the tie-downs, the board, the windsock
     this.detail.add({
       at: [PLANE_AT[0], PLANE_AT[1] + 1, PLANE_AT[2]],

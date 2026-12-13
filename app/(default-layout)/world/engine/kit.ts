@@ -11,6 +11,7 @@ import type { GlowBatch } from './fx';
 import { EMBER, type Hud, MUTED } from './hud';
 import { type RGB, TAU, hash2, hex, lerp, scaleRGB } from './math';
 import { psxMaterial } from './shaders';
+import type { Solid } from './solid';
 import { makeTexture, ramp } from './textures';
 import { nextWorld } from './worlds';
 
@@ -240,6 +241,7 @@ export class Gate {
 /* ---- the tower, from far off ------------------------------------------------ */
 
 export interface FarTowerOptions {
+  solid?: Solid;
   x: number;
   z: number;
   /** height of the ground or sea it stands on */
@@ -289,6 +291,7 @@ export class FarTower {
     const tower = new Mesh(metal.build(), mat);
     tower.frustumCulled = false;
     parent.add(tower);
+    o.solid?.add(tower);
 
     const ringB = new Builder();
     const SEG = 14;

@@ -222,11 +222,13 @@ export class Runtime {
     if (walking && via === 'lift') await def.load();
     if (this.disposed) return;
     const crossing = walking && via === 'lift' ? this.level?.walk?.lift?.passage() : undefined;
+    const car = walking && via ? this.level?.walk?.services?.find(l => l.bay.via === via) : undefined;
     if (!crossing) {
-      e.audio.ui('travel');
-      await e.fadeTo(1, 0.9);
+      if (!car) e.audio.ui('travel');
+      await e.fadeTo(1, car ? 0.361 : 0.9);
       if (this.disposed) return;
     }
+    const transit = car?.passage();
     const old = this.level;
     this.level = null;
     e.level = null;
@@ -236,8 +238,8 @@ export class Runtime {
       // a world plays its opening every time it is come to, unless you arrive on foot
       const kind: IntroKind = !e.settings.motion ? 'none' : walking ? 'quick' : 'full';
       await this.load(def.id, crossing ? 'none' : kind);
-      if (!crossing) e.audio.ui('arrive');
-      if (walking) e.enterExplore(via, crossing);
+      if (!crossing && !car) e.audio.ui('arrive');
+      if (walking) e.enterExplore(via, crossing, transit);
     } finally {
       this.travelling = false;
       this.onChange?.();

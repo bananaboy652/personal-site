@@ -42,6 +42,7 @@ import { Roofs } from '../../engine/roofs';
 import { Shade } from '../../engine/shade';
 import { Particles, precipitation } from '../../engine/fx';
 import { type Hud, MUTED } from '../../engine/hud';
+import { ServiceLift, outerBay } from '../../engine/serviceLift';
 import { FarTower, Gate, Radio } from '../../engine/kit';
 import { type RGB, clamp, hex, lerp, noise2, rad, rng, scaleRGB, smooth } from '../../engine/math';
 import { Mirror } from '../../engine/mirror';
@@ -419,7 +420,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.buildTruck();
     this.cast = { will: { parent: this.carrier, at: [WILL[0], TRUCK.bedY, WILL[1]], yaw: WILL[2], pose: 'lounge', holding: 'handheld' } };
     this.buildFox();
-    this.tower = new FarTower(engine, this.root, this.glows, { x: TOWER_AT[0], z: TOWER_AT[1], base: -150, scale: 2.3, fogScale: 0.45, metal: this.tex.metal, white: this.tex.white });
+    this.tower = new FarTower(engine, this.root, this.glows, { x: TOWER_AT[0], z: TOWER_AT[1], base: -150, solid: this.ground, scale: 2.3, fogScale: 0.45, metal: this.tex.metal, white: this.tex.white });
 
     this.snow = precipitation(shared, 3600, { roofs: this.roofs, box: [44, 24, 44], velocity: [0.55, -1.25, 0.25], size: 0.07, drift: 0.35, color: [0.82, 0.88, 1] }, 41);
     this.heavy = precipitation(shared, 4200, { roofs: this.roofs, box: [38, 22, 38], velocity: [2.6, -2.4, 0.9], size: 0.095, drift: 0.6, color: [0.8, 0.86, 1] }, 77);
@@ -474,8 +475,11 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.drive = new Drive(e, this.root, this.carrier, this.truck, this.local.snow, this.ground, () => this.honk(), this.puffs);
     this.drive.vehicle.interactable.hidden = () => !this.parked || !this.present;
     const [railX, railZ] = at(STOP_T - 56, TRACK_N - 3.6);
+    const bay = outerBay('icefield', TOWER_AT, 2.3, -150, 104.042);
+    this.roofs.add([bay.at[0] - Math.sin(bay.angle) * 1.38, bay.at[1] + 1.31, bay.at[2] - Math.cos(bay.angle) * 1.38], [3.43, 3.53, 3.85], bay.angle);
     this.walk = {
       solid: this.ground,
+      services: [new ServiceLift(e, this.root, this.tex.white, bay)],
       arrivals: { lift: stationStart(PASS_LINE, true), sleeper: { pos: [railX, PLATFORM_Y + 0.03, railZ], yaw: 92, pitch: -4 } },
       eye: 1.86,
       vehicles: [this.drive.vehicle],

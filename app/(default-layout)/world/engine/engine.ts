@@ -31,6 +31,7 @@ import { People } from './people';
 import { type Controls, Player, type Vehicle } from './player';
 import { createShared, postMaterial } from './shaders';
 import type { Crossing, Ropeway } from './ropeway';
+import type { LandingName, ServiceLift, Transfer } from './serviceLift';
 import type { Solid } from './solid';
 import { Fall } from './fall';
 import { Line } from './line';
@@ -91,7 +92,7 @@ export interface Interactable {
   onClick: () => void;
 }
 
-export type Passage = 'sleeper' | 'lift';
+export type Passage = 'sleeper' | 'lift' | LandingName;
 export interface Landing {
   pos: [number, number, number];
   yaw: number;
@@ -113,6 +114,8 @@ export interface Walk {
   /** Where the far ends of the railway and the cable are. */
   arrivals?: Partial<Record<Passage, Landing>>;
   lift?: Ropeway;
+  /** Paired goods lifts at the tower. */
+  services?: ServiceLift[];
   /** things that can be driven */
   vehicles?: Vehicle[];
   /** Whatever else moves and can be stood on (deck.ts), that is the level's own to move and nobody's
@@ -1154,7 +1157,7 @@ export class Engine {
   }
 
   /** Step into the world. Returns false if this world cannot be walked in. */
-  enterExplore(via?: Passage, crossing?: Crossing): boolean {
+  enterExplore(via?: Passage, crossing?: Crossing, transit?: Transfer): boolean {
     const level = this.level;
     const w = level?.walk;
     const ex = this.explore;
@@ -1165,7 +1168,8 @@ export class Engine {
     const pl = this.player;
     pl.eye = w.eye ?? 1.62;
     pl.flying = false;
-    const stop = via && w.arrivals?.[via];
+    const car = via && w.services?.find(s => s.bay.via === via);
+    const stop = car ? car.landing(transit) : via && w.arrivals?.[via];
     const start = stop || w.spawn;
     if (stop) this.asleep = false;
     if (start) pl.place(...start.pos, start.yaw);
@@ -1189,7 +1193,11 @@ export class Engine {
     level.explore?.(true);
     this.asleep = false;
     this.audio.setInside(true);
-    if (crossing && w.lift) {
+    if (car) {
+      car.receive();
+      this.setFade(1);
+      void this.fadeTo(0, 0.236);
+    } else if (crossing && w.lift) {
       this.riding = w.lift.join(crossing);
       this.setFade(0);
     } else if (stop) {
@@ -1224,6 +1232,7 @@ export class Engine {
     this.aboard = null;
     this.hud.menu = null;
     for (const v of this.level?.walk?.vehicles ?? []) v.reset();
+    for (const car of this.level?.walk?.services ?? []) car.reset();
     this.level?.explore?.(false);
     this.audio.setInside(false);
     this.setFade(1);
@@ -1498,6 +1507,7 @@ export class Engine {
       each.deck.refresh();
       ground.decks.push(each.deck);
     }
+    for (const car of w.services ?? []) car.tick(this.worldDt, ground.decks);
     for (const deck of w.decks ?? []) {
       if (!deck.shown) continue;
       deck.refresh();

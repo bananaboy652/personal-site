@@ -24,6 +24,7 @@
 // somebody comes to it.
 import { type BufferAttribute, type BufferGeometry, Mesh, type Object3D, type ShaderMaterial, type Texture, Vector3 } from 'three';
 import { Builder, type V3 } from '../../engine/builder';
+import type { Bay } from '../../engine/serviceLift';
 import { Detail } from '../../engine/detail';
 import type { Engine, Interactable } from '../../engine/engine';
 import { GlowBatch } from '../../engine/fx';
@@ -86,6 +87,18 @@ export function keepLevels(solid: Solid): KeepLevels {
     levels = { ground, floor: ground + 0.3 };
   }
   return levels;
+}
+
+// Both rear faces have room for a three metre car all the way back
+// to the lining. Keep the sightline from the brass plate to the lamps.
+export function innerBays(level: KeepLevels): Bay[] {
+  const r = innerR(level.floor - TOWER_BASE) - 3.017;
+  const rear = (a: number) => H(-r * Math.sin(a), level.floor, -r * Math.cos(a)).toArray() as V3;
+  const angle = Math.PI / 4;
+  return [
+    { via: 'moor', to: 'relay', at: rear(angle), angle: YAW + angle },
+    { via: 'icefield', to: 'switchback', at: rear(-angle), angle: YAW - angle },
+  ];
 }
 
 /* ---- the tower's skin, with two doorways cut in it ------------------------ */
