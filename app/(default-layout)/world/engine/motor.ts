@@ -85,7 +85,7 @@ const VOICES: Record<MakeName, Voice | null> = {
   kei: { idle: 850, red: 6600, order: 1.5, wave: 'triangle', sub: [1 / 3, 'sine', 1.33], over: [2.022, 0.085], lp: [680, 2160, 1720], body: [311, 5.6, 1.32], rasp: [927, 3, 1.13], hp: 78, drive: [1.1, 2.42], hiss: [2.32, 712, 1630], lope: [0.029, 0.16, 1.9], level: 0.221, horn: [466, 587, 0.34, 'square'] },
   pickup: { idle: 650, red: 5200, order: 4, wave: 'triangle', sub: [1 / 8, 'sine', 1.78], over: [0.5, 0.38], lp: [472, 1390, 920], body: [137, 4.5, 0.89], rasp: [545, 4.2, 1.28], hp: 40, drive: [1.48, 2.83], hiss: [1.56, 462, 1251], lope: [0.045, 0.24, 1.15], level: 0.228, horn: [311, 392, 0.5, 'sawtooth'] },
   // one cylinder: every bang heard separately
-  buggy: { idle: 1100, red: 7200, order: 0.5, sub: [2, 'square', 0.3], over: [4.01, 0.18], lp: [900, 3000, 2200], body: [260, 5, 1.4], rasp: [1700, 9, 1.5], hp: 90, drive: [1.8, 3.4], hiss: [1.1, 1000, 3000], lope: [0.02, 0.1, 2.6], level: 0.19, horn: [880, 880, 0.2, 'square'] },
+  buggy: { idle: 1100, red: 7200, order: 0.5, wave: 'triangle', sub: [1, 'sine', 1.62], over: [2.01, 0.32], lp: [792, 1921, 1460], body: [214, 4.26, 0.9], rasp: [1250, 4, 1.35], hp: 57, drive: [1.44, 2.91], hiss: [1.8, 819, 1980], lope: [0.042, 0.21, 2.6], level: 0.219, horn: [880, 880, 0.2, 'square'] },
   // A small outboard on the transom, heard by whoever has the tiller: a soft, round putter with most
   // of it under water. (It was a rattle of square waves driven hard, with the rasp turned up: the
   // loudest and harshest thing in any of the worlds. Round waves, barely driven, behind a low filter.)
@@ -140,17 +140,19 @@ type Ctx = BaseAudioContext;
 // from the collector. The strength and delay are slightly different
 // down each runner. Stronger variations on the pickup's near bank.
 // Sum partials once. Web Audio band-limits them as the engine revs.
-function exhaust(ctx: Ctx, small: boolean) {
-  const pulse = small ? [1, 0.79, 0.89] : [1, 0.64, 0.96, 0.49, 0.57, 0.91, 0.61, 0.99];
-  const delay = small ? [0, 0.027, -0.046] : [0, -0.069, 0.06, 0.03, -0.024, -0.055, 0.064, -0.015];
+function exhaust(ctx: Ctx, make: MakeName) {
+  const single = make === 'buggy', small = make === 'kei';
+  const pulse = single ? [1] : small ? [1, 0.79, 0.89] : [1, 0.64, 0.96, 0.49, 0.57, 0.91, 0.61, 0.99];
+  const delay = single ? [0] : small ? [0, 0.027, -0.046] : [0, -0.069, 0.06, 0.03, -0.024, -0.055, 0.064, -0.015];
   const r = new Float32Array(129), q = new Float32Array(129);
   for (let i = 1; i < r.length; i++) {
     const order = i / pulse.length;
-    const k = 1 / (1 + 0.076 * order * order);
+    // A single short pipe with a much wider gap between firings.
+    const k = 1 / (1 + (single ? 0.016 : 0.076) * order * order);
     const a = order * 2 * Math.PI;
     for (let j = 0; j < pulse.length; j++) {
       const p = (j + delay[j]) * a;
-      const back = p + a * (0.26 + delay[j]);
+      const back = p + a * ((single ? 0.133 : 0.26) + delay[j]);
       r[i] += pulse[j] * k * (Math.cos(p) - Math.cos(back) * 0.41);
       q[i] += pulse[j] * k * (Math.sin(p) - Math.sin(back) * 0.41);
     }
@@ -530,9 +532,9 @@ export class Motor {
     let pre: GainNode | null = null, lp: BiquadFilterNode | null = null, hissBand: BiquadFilterNode | null = null, hissGain: GainNode | null = null, eng: GainNode | null = null;
     if (v) {
       a = osc(v.wave ?? 'sawtooth', 30);
-      const truck = this.make === 'kei' || this.make === 'pickup';
+      const truck = this.make === 'kei' || this.make === 'pickup' || this.make === 'buggy';
       b = osc(v.sub[1], 30 * v.sub[0], truck ? 0 : -6);
-      if (truck) b.setPeriodicWave(exhaust(ctx, this.make === 'kei'));
+      if (truck) b.setPeriodicWave(exhaust(ctx, this.make));
       c = osc(v.wave ?? 'sawtooth', 30 * v.over[0], 9);
       pre = gain(1.5);
       const ga = gain(truck ? 0.157 : 0.5), gb = gain(0.5 * v.sub[2]), gc = gain(0.5 * v.over[1]);

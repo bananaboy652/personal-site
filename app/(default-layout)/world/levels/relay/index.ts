@@ -80,6 +80,7 @@ import { DISHES, HUB, spread } from './links';
 import { powerLine } from './feeders';
 import { Stays, inspectionPath } from './stays';
 import { Kettle } from './kettle';
+import { Grid, hillRoad } from './hillRoad';
 import { Monitor } from './monitor';
 import { Breakers, circuits, lever } from './breakers';
 import { Receiver, STATIONS, detent, speaker, switchSound } from './receiver';
@@ -542,6 +543,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
 
   // on foot
   private buggy!: Vehicle;
+  private grid = new Grid();
   private buggyHome = new Group();
   private plane!: Plane;
   private cat!: Cat;
@@ -1259,17 +1261,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     // the road: gravel as far as the cattle grid, tarmac under the cloud, and a verge either side
     const tar = new Builder();
     const verge = new Builder();
-    for (let i = 0; i < ROAD.length - 1; i++) {
-      const p = ROAD[i], q = ROAD[i + 1];
-      const edge = (o: typeof p, s: number, out = 0, drop = 0): V3 => [o.x + o.dz * s * (ROAD_HALF + out), o.y + 0.02 - drop, o.z - o.dx * s * (ROAD_HALF + out)];
-      const lane = p.s > 330 ? tar : b.gravel;
-      const tone: RGB = p.s > 330 ? [0.82, 0.84, 0.9] : [0.74, 0.72, 0.68];
-      lane.reset().quad(edge(p, -1), edge(q, -1), edge(q, 1), edge(p, 1), [p.s / 2.1, 0, q.s / 2.1, 2], tone);
-      const gv: RGB = [0.36, 0.4, 0.27];
-      const gl: RGB = [0.3, 0.33, 0.24];
-      verge.quad(edge(p, -1, 1.7, 1.1), edge(q, -1, 1.7, 1.1), edge(q, -1), edge(p, -1), [p.s / 3, 0, q.s / 3, 0.6], gl, gl, gv, gv);
-      verge.quad(edge(p, 1), edge(q, 1), edge(q, 1, 1.7, 1.1), edge(p, 1, 1.7, 1.1), [p.s / 3, 0, q.s / 3, 0.6], gv, gv, gl, gl);
-    }
+    hillRoad(b, tar, verge, ground);
     // the airstrip behind the yard: mown turf laid along the back of the nose, and what marks it out
     stripGround(verge);
     stripMarkers(b);
@@ -2675,6 +2667,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       this.glows.setColor(this.headGlow, 0, 0, 0);
     }
     this.hadLamp = !!v;
+    this.grid.cross(a, v);
     this.below?.walk(dt, pl, v);
     this.low.walk(dt, pl, v);
   }

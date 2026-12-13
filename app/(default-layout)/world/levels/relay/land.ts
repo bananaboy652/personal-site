@@ -201,6 +201,18 @@ export const ROAD: RoadPoint[] = laid.pts;
 export const LAYBY = ROAD[laid.layby];
 /** half the width of the carriageway */
 export const ROAD_HALF = 2.1;
+export const GRID = ROAD.find(p => p.y < CLOUD + 7.5)!;
+export const PASSING = [146, 375, 647, 926];
+/** The uphill driver has priority. Leave the pole side clear. */
+export function turnout(s: number) {
+  for (const centre of PASSING) {
+    const d = Math.abs(s - centre);
+    if (d < 14) return 2.86 * smooth(14, 6, d);
+  }
+  return 0;
+}
+export const gridMetres = (x: number, z: number) => (x - GRID.x) * GRID.dx + (z - GRID.z) * GRID.dz;
+export const gridSide = (x: number, z: number) => (x - GRID.x) * GRID.dz - (z - GRID.z) * GRID.dx;
 
 /** The nearest point of the road: how far off it is, and that point. */
 export function nearRoad(x: number, z: number): { d: number; p: RoadPoint; i: number } {
@@ -562,7 +574,13 @@ export function groundKind(x: number, z: number, y: number): Ground {
   const [x0, z0, x1, z1] = FENCE;
   if (x > x0 && x < x1 && z > z0 && z < z1) return dm < 2.2 ? 'concrete' : 'gravel';
   const r = nearRoad(x, z);
-  if (r.d < ROAD_HALF + 0.4 && Math.abs(y - r.p.y) < 1.5) return r.p.s > 330 ? 'road' : 'gravel';
+  if (Math.abs(y - r.p.y) < 1.5) {
+    if (r.d < ROAD_HALF + 0.4) {
+      if (Math.abs(r.p.s - GRID.s) < 3 && Math.abs(gridMetres(x, z)) <= 1.46) return 'metal';
+      return r.p.s >= GRID.s ? 'road' : 'gravel';
+    }
+    if (r.d < ROAD_HALF + turnout(r.p.s) && (x - r.p.x) * r.p.dz < (z - r.p.z) * r.p.dx) return 'gravel';
+  }
   // the lay-by's hard standing, and the road at the bottom
   if (Math.hypot(x - LAYBY.x, z - LAYBY.z) < 14 && Math.abs(y - LAYBY.y) < 0.6) return 'gravel';
   const e = ROAD[ROAD.length - 1];

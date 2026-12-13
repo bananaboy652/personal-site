@@ -13,7 +13,7 @@ import type { GlowBatch } from '../../engine/fx';
 import { type RGB, clamp, noise2, rng } from '../../engine/math';
 import type { Player, Vehicle } from '../../engine/player';
 import type { Solid } from '../../engine/solid';
-import { CLOUD, LAYBY, ROAD, ROAD_HALF, type RoadPoint } from './land';
+import { LAYBY, ROAD, ROAD_HALF, type RoadPoint } from './land';
 import { type Builders, makeBuilders, strut } from './station';
 import { type RelayTextures, SIGN } from './textures';
 
@@ -234,38 +234,6 @@ export function buildBelow(
   const tubeGlow = glows.add(tube[0], tube[1], tube[2], 0.9, [0, 0, 0]);
   glows.add(kiosk[0], kiosk[1] - 0.5, kiosk[2], 0.8, [KIOSK[0] * 0.8, KIOSK[1] * 0.8, KIOSK[2] * 0.8]);
   glows.add(street[0], street[1], street[2], 1.6, [SODIUM[0] * 1.25, SODIUM[1] * 1.25, SODIUM[2] * 1.25]);
-
-  /* ---- where the road goes into the cloud: a cattle grid, an open gate, a notice ---- */
-  const top = ROAD.find((o) => o.y < CLOUD + 7.5) ?? ROAD[ROAD.length - 1];
-  const gy = Math.atan2(top.dx, top.dz);
-  const gr = b.grate.reset().translate(top.x, top.y + 0.05, top.z).rotateY(gy);
-  gr.quad([-ROAD_HALF, 0, 1.3], [ROAD_HALF, 0, 1.3], [ROAD_HALF, 0, -1.3], [-ROAD_HALF, 0, -1.3], [0, 0, 1.5, 9], [0.7, 0.72, 0.76]);
-  for (const s of [-1, 1]) {
-    b.wood.reset().translate(top.x, top.y - 0.2, top.z).rotateY(gy).translate(s * (ROAD_HALF + 0.25), 0, 0).box(0.16, 1.5, 0.16, [0.5, 0.46, 0.42], [0.72, 0.68, 0.62], 1);
-    for (let i = 1; i <= 4; i++) {
-      const [fx, fz] = [top.x + top.dz * s * (ROAD_HALF + 0.25 + i * 2.6), top.z - top.dx * s * (ROAD_HALF + 0.25 + i * 2.6)];
-      b.wood.reset().translate(fx, ground(fx, fz) - 0.2, fz).box(0.11, 1.4, 0.11, [0.46, 0.42, 0.38], [0.66, 0.62, 0.56], 1);
-    }
-  }
-  // the five-bar gate, swung right back
-  const fg = b.wood.reset().translate(top.x, top.y, top.z).rotateY(gy).translate(-(ROAD_HALF + 0.25), 0.15, 0).rotateY(-1.9);
-  for (let i = 0; i < 5; i++) fg.push().translate(-1.9, i * 0.24, 0).box(3.8, 0.07, 0.04, [0.5, 0.46, 0.42], [0.7, 0.66, 0.6], 1).pop();
-  for (const lx of [-0.04, -3.76]) fg.push().translate(lx, -0.05, 0).box(0.08, 1.15, 0.06, [0.5, 0.46, 0.42]).pop();
-  b.sign.reset().translate(top.x, top.y + 0.6, top.z).rotateY(gy).translate(ROAD_HALF + 0.95, 0.2, 0.3);
-  panel(b.sign, 0.9, 0.72, SIGN.private);
-  b.wood.reset().translate(top.x, top.y - 0.2, top.z).rotateY(gy).translate(ROAD_HALF + 0.95, 0, 0.25).box(0.08, 1.1, 0.08, [0.5, 0.46, 0.42]);
-
-  /* ---- reflector posts down the outside of the road ---- */
-  for (let i = 0; i < ROAD.length; i += 9) {
-    const o = ROAD[i];
-    if (o.y > CLOUD + 6) continue;
-    const s: 1 | -1 = o.dz * o.x - o.dx * o.z > 0 ? 1 : -1;
-    // (none in the mouth of the lay-by: there is gravel there to pull onto, and nothing to mark the edge of)
-    if (s === out && Math.abs(o.s - p.s) < L + 2) continue;
-    const [px, pz] = beside(o, s, ROAD_HALF + 0.7);
-    b.wood.reset().translate(px, o.y - 0.7, pz).box(0.09, 1.55, 0.09, [1.1, 1.1, 1.05], [1.5, 1.5, 1.45], 1);
-    b.paint.reset().translate(px, o.y + 0.62, pz).box(0.1, 0.12, 0.1, [1.6, 0.25, 0.2]);
-  }
 
   /* ---- the bottom: the junction at the old halt ---- */
   const end = ROAD[ROAD.length - 1];

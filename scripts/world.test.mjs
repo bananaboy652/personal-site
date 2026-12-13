@@ -824,3 +824,36 @@ test('The buggy clears the gate, the three turns and the crown of the hill road'
     }
   }
 });
+
+test('The cattle fence stops before the next road and the signs leave the passing places clear', async () => {
+  const { Mesh } = await import('three');
+  const { Solid } = await world('engine/solid');
+  const { Builder } = await world('engine/builder');
+  const { makeBuilders } = await world('levels/relay/station');
+  const { hillRoad, vergeAt } = await world('levels/relay/hillRoad');
+  const { GRID, ROAD, PASSING, turnout, groundKind } = await world('levels/relay/land');
+  const b = makeBuilders(), tar = new Builder(), bank = new Builder();
+  hillRoad(b, tar, bank, ground);
+  const solid = new Solid();
+  for (const g of [tar, bank, b.gravel, b.conc, b.wood, b.rock, b.paint]) {
+    if (g.triangles) solid.add(new Mesh(g.build()));
+  }
+  assert.equal(groundKind(GRID.x, GRID.z, GRID.y), 'metal');
+  for (const o of ROAD.slice(1, -1)) {
+    // Half a metre to each side of the roll bar. Also test the
+    // lower limb of the hairpin where the fence leaves the grid.
+    for (const u of [-1.03, 0, 1.03]) for (const s of [-0.83, 0, 0.83]) {
+      const [x, y, z] = vergeAt(o, u, 0, s);
+      assert.ok(Math.abs(solid.floor(x, z, y + 2) - y) < 0.224, 'Something on the road at ' + o.s);
+      assert.ok(!solid.push({ x, z }, y, 0.813, [0.27, 0.8, 1.42]), 'Blocked lane at ' + [x, y, z]);
+    }
+  }
+  for (const centre of PASSING) {
+    const o = ROAD.find(p => p.s >= centre);
+    assert.ok(turnout(o.s) > 2.7);
+    const [x, y, z] = vergeAt(o, -3.49);
+    assert.ok(!solid.push({ x, z }, y, 1.1));
+    assert.ok(Math.abs(solid.floor(x, z, y + 1) - y) < 0.16);
+    assert.equal(groundKind(x, z, y), 'gravel');
+  }
+});

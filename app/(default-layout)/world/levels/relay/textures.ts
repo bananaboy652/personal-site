@@ -180,6 +180,7 @@ const BOARDS = {
   finger: { x: 48, y: 32, w: 40, h: 14, lines: ['RELAY 1'], ink: hex('#1c1d20'), ground: hex('#e6e3d8') },
   // the kiosk
   phone: { x: 48, y: 48, w: 40, h: 14, lines: ['PHONE'], ink: hex('#f0eee6'), ground: hex('#9c2a22') },
+  passing: { x: 0, y: 130, w: 50, h: 25, lines: ['PASSING', 'PLACE'], ink: hex('#1e2728'), ground: hex('#eeede1'), border: hex('#28282b') },
   // at the cattle grid
   private: { x: 88, y: 32, w: 40, h: 32, lines: ['PRIVATE', 'ROAD', 'NO 7'], ink: hex('#e8e6de'), ground: hex('#30343a'), border: hex('#8a8f96') },
   // the fingerpost outside the yard's back gate
