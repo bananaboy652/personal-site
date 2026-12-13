@@ -446,6 +446,10 @@ export class Vehicle {
     return Math.hypot(this.vx, this.vz) * 3.6;
   }
 
+  get stopLight() {
+    return this.occupied && this.pedal > 0.06;
+  }
+
   /** How many forward gears it has (a boat has one). */
   get gears() {
     return this.car ? this.car.gears.length : 1;

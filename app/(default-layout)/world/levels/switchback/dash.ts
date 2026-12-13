@@ -6,10 +6,10 @@ import {
 } from 'three';
 import { Builder } from '../../engine/builder';
 import type { Engine } from '../../engine/engine';
-import { type RGB, clamp, hash2 } from '../../engine/math';
+import { type RGB, clamp } from '../../engine/math';
 import type { Vehicle } from '../../engine/player';
 import { psxMaterial } from '../../engine/shaders';
-import { makeTexture } from '../../engine/textures';
+import { SPAN, lettering, tuner } from '../../engine/dials';
 import { TRUCK, type Truck } from './props';
 
 const CHAR: RGB = [0.095, 0.096, 0.124];
@@ -19,48 +19,7 @@ const FACE: RGB = [0.045, 0.055, 0.059];
 const PALE: RGB = [0.71, 0.73, 0.66];
 const RED: RGB = [0.66, 0.16, 0.09];
 const OCHRE: RGB = [1.08, 0.55, 0.15];
-const SPAN = 2.16;
 const GAUGES = [[-0.059, 0.061, 7], [0.075, 0.046, 8]];
-
-function lettering() {
-  // Three by five numerals painted inside the perimeter of the dial.
-  const digits = [0x7b6f, 0x2492, 0x73e7, 0x73cf, 0x5bc9, 0x79cf, 0x79ef, 0x7249, 0x7bef, 0x7bcf];
-  const paint = new Uint8Array(256 * 128);
-  for (let i = 0; i < 2; i++) {
-    const count = GAUGES[i][2];
-    for (let j = 0; j <= count; j++) {
-      const angle = (j / count * 2 - 1) * SPAN;
-      const text = String(i ? j : j * 20);
-      const x = 64 + i * 128 + Math.round(Math.sin(angle) * 37) - text.length * 4;
-      const y = 59 + Math.round(Math.cos(angle) * 37);
-      for (let k = 0; k < text.length; k++) {
-        for (let b = 0; b < 15; b++) {
-          if (!(digits[Number(text[k])] & (1 << b))) continue;
-          const p = x + k * 8 + (2 - b % 3) * 2 + (y + Math.floor(b / 3) * 2) * 256;
-          paint[p] = paint[p + 1] = paint[p + 256] = paint[p + 257] = 1;
-        }
-      }
-    }
-  }
-  return makeTexture(256, 128, (x, y) => {
-    const i = x >> 7;
-    const dx = (x % 128) - 63.5, dy = y - 63.5;
-    const r = Math.hypot(dx, dy);
-    if (r > 62) return FACE;
-    if (r > 60) return [0.245, 0.247, 0.248];
-    if (r > 58) return [0.028, 0.031, 0.043];
-    const theta = Math.atan2(dx, dy);
-    const k = (theta / SPAN + 1) / 2;
-    const u = k * GAUGES[i][2];
-    const ink = i && k >= 0.8 ? RED : [0.87, 0.783, 0.58] as RGB;
-    if (paint[y * 256 + x]) return ink;
-    if (k >= -0.007 && k <= 1.007 && (r > 56.4 || (r > 46 && Math.abs(u - Math.round(u)) < 0.049)
-      || (r > 51 && Math.abs(u * 4 - Math.round(u * 4)) < 0.094))) return ink;
-    if (r < 7) return [0.166, 0.16, 0.15];
-    const k0 = hash2(x, y, 7) * 0.021;
-    return [0.048 + k0, 0.058 + k0, 0.062 + k0];
-  }, false);
-}
 
 const panel = (b: Builder) => b.reset().translate(-0.33, 1.252, 1.346).rotateX(0.415).rotateY(Math.PI);
 
@@ -100,30 +59,11 @@ function dash(b: Builder) {
   p(-0.184, -0.038, 0.046).box(0.011, 0.007, 0.002, PALE);
 }
 
-function tuner(b: Builder, frequency: string) {
-  // Three seven-segment digits, each a little dimmer where its neighbour
-  // is out. Face the driver, on the left of the steering column.
-  const digits: Record<string, number> = { '8': 127, '6': 125, '9': 111, '2': 91 };
-  for (let j = 0; j < 3; j++) {
-    const lit = digits[frequency[j]];
-    const x = -0.354 + j * 0.015 + (j === 2 ? 0.004 : 0);
-    const ink: RGB = [0.51, 0.98, 0.77];
-    for (const [i, u, v, w, h] of [
-      [1, 0, 2, 0.009, 0.002], [2, 1, 1, 0.002, 0.009], [4, 1, -1, 0.002, 0.009],
-      [8, 0, -2, 0.009, 0.002], [16, -1, -1, 0.002, 0.009], [32, -1, 1, 0.002, 0.009],
-      [64, 0, 0, 0.009, 0.002],
-    ]) {
-      if (lit & i) panel(b).translate(x + u * 0.005, -0.03 + v * 0.005 - h / 2, 0.04).box(w, h, 0.002, ink);
-    }
-  }
-  panel(b).translate(-0.331, -0.041, 0.04).box(0.003, 0.003, 0.002, [0.35, 0.89, 0.66]);
-}
-
 /** Inside the truck only. The vents and knobs are drawn on the same
  *  pass as the fascia. The gauge plate, needles and wheel are kept apart
  *  so the two hands, the spoke and the needles can turn independently. */
 export class Dash {
-  private texture = lettering();
+  private texture = lettering(GAUGES.map(g => g[2]), 20);
   private wheel = new Group();
   private hands: Mesh[] = [];
   private channels: Mesh[] = [];
@@ -166,7 +106,7 @@ export class Dash {
     truck.inside.add(new Mesh(gauges.build(), psxMaterial(e.shared, { map: this.texture, lit: false })));
     for (const channel of ['886', '962']) {
       const b = new Builder();
-      tuner(b, channel);
+      tuner(panel(b).translate(-0.354, -0.03, 0.04), channel);
       const mesh = new Mesh(b.build(), flat);
       this.channels.push(mesh);
       truck.inside.add(mesh);

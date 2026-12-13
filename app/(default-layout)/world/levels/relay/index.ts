@@ -71,10 +71,11 @@ import {
   cloudGeometry, groundKind, islandHeight, nearPath, nearRoad,
 } from './land';
 import {
-  BEACON_Y, BUGGY_EYE, BUGGY_WHEEL, BULB, type Builders, DECKS, DECK_R, GUY_AT, HORN, HUT_WIN, INSIDE, LAMP_PIVOT, MAST_HW, MAST_LADDER, PLINTH, ROOF_LADDER, ROOF_Y, ROOM,
-  bench, bicycle, buggy, crates, fence, hutInside, hutShell, lampPost, makeBuilders, mastDetail, mastFaces, mastFittings, oldWall, picnicTable,
+  BEACON_Y, BULB, type Builders, DECKS, DECK_R, GUY_AT, HORN, HUT_WIN, INSIDE, LAMP_PIVOT, MAST_HW, MAST_LADDER, PLINTH, ROOF_LADDER, ROOF_Y, ROOM,
+  bench, bicycle, crates, fence, hutInside, hutShell, lampPost, makeBuilders, mastDetail, mastFaces, mastFittings, oldWall, picnicTable,
   rocks, signalLamp, smallMast, strut, trigPoint, yardGround,
 } from './station';
+import { EYE as BUGGY_EYE, WHEEL as BUGGY_WHEEL, Runabout } from './runabout';
 import { CAGE, CRATE_AT, DOOR_LAMP, MAST_DOOR, mastCage, mastWalls } from './station';
 import { DISHES, HUB, spread } from './links';
 import { powerLine } from './feeders';
@@ -547,6 +548,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
 
   // on foot
   private buggy!: Vehicle;
+  private gear!: Runabout;
   private grid = new Grid();
   private buggyHome = new Group();
   private plane!: Plane;
@@ -1649,6 +1651,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     } else this.rustleT = 4;
 
     this.flyPast();
+    this.gear.update(this.buggy, dt);
     underCar(e.shared, this.buggyHome, 0.6, 1.16);
     this.stays.update(time);
     this.beat(dt, time, w);
@@ -2255,8 +2258,8 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
 
     // the buggy, stood in its bay just inside the road gate with its nose to the road
     const b = makeBuilders();
-    buggy(b);
     const model = new Group();
+    this.gear = new Runabout(e, model, b, this.mats.paint, this.tex.white);
     this.bakeAll(b, model);
     this.buggyHome.add(model);
     const [bx, bz] = BAY;
@@ -2267,6 +2270,9 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       object: this.buggyHome,
       kind: 'car',
       make: 'buggy',
+      wheels: this.gear.wheels,
+      hull: [[-0.718, 0.387, -1.18], [0.718, 0.387, -1.18], [-0.718, 0.387, 1.15], [0.718, 0.387, 1.15],
+        [-0.565, 1.706, -0.36], [0.565, 1.706, -0.36], [-0.565, 1.814, 0.346], [0.565, 1.814, 0.346]],
       label: 'Drive',
       half: [0.72, 1.2],
       maxSpeed: 15,
@@ -2678,9 +2684,8 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
         this.tmp2.set(0.05, -0.17, -1).normalize().applyQuaternion(ob.quaternion);
         lit = clamp(this.plane.running * 1.5);
       } else {
-        const hr = rad(v.heading);
-        this.tmp.set(v.x + Math.sin(hr) * 1.3, v.y + 0.7, v.z - Math.cos(hr) * 1.3);
-        this.tmp2.set(Math.sin(hr), -0.2, -Math.cos(hr)).normalize();
+        this.tmp.set(0, 0.624, -1.246).applyMatrix4(this.buggyHome.matrixWorld);
+        this.tmp2.set(0, -0.146, -1).normalize().applyQuaternion(this.buggyHome.quaternion);
       }
       spotLight(u, 1, this.tmp, this.tmp2, 28, 64, 2.6 * lit, 2.4 * lit, 1.9 * lit);
       this.glows.setPos(this.headGlow, this.tmp.x, this.tmp.y, this.tmp.z);
@@ -2759,6 +2764,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.radio.dispose();
     this.night.dispose();
     this.monitor?.texture.dispose();
+    this.gear.dispose();
     this.board?.dispose();
     this.receiver?.dispose();
   }
