@@ -577,6 +577,7 @@ export class People {
   private home: Object3D;
   /** where the page's camera was last found to be standing, and the ground under it there */
   private stood = { level: null as Level | null, x: 1e9, z: 1e9, cy: 1e9, y: -1e9 };
+  private eyes = new Vector3();
   /** where what the visitor is driving has its wheel, for their figure (see Figure's motion.helm) */
   private helm = { x: 0, y: 0, z: 0, radius: 0, lean: 0 };
 
@@ -774,6 +775,9 @@ export class People {
       m.vy = pl.vy;
       m.grip = null;
     }
+    // Hide the head as long as we're looking out of it. Once the free
+    // camera has moved away the whole visitor is in the picture.
+    if (e.free.on && fig.eyePos(this.eyes).distanceTo(e.camera.position) > 0.46) fig.shown = 'all';
     fig.gaze = null;
     fig.update(dt, time);
   }
