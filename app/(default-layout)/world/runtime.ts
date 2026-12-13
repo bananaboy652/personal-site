@@ -635,7 +635,19 @@ export class Runtime {
     on(window, 'contextmenu', (ev: MouseEvent) => {
       if (e.exploring && !this.notes.writing && !overUi(ev.target)) ev.preventDefault();
     });
+    // Back reveals the page on pointerup. Its follow-up click can land
+    // on the newly uncovered Home link. Consume just that click in capture,
+    // before it reaches the page. A fresh press always stands on its own.
+    let back: { x: number; y: number } | null = null;
+    on(window, 'click', (ev: MouseEvent) => {
+      const tap = back;
+      back = null;
+      if (!tap || !ev.detail || Math.hypot(tap.x - ev.clientX, tap.y - ev.clientY) > 8) return;
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+    }, { capture: true });
     on(window, 'pointerdown', (ev: PointerEvent) => {
+      back = null;
       e.touch = ev.pointerType === 'touch';
       // (while a note is being written the world is held: nothing in it is touched, pressed or looked round)
       if (this.notes.writing) return;
@@ -709,8 +721,10 @@ export class Runtime {
         // (a browser only lets the screen be filled as a finger lifts, so that is when all of these act)
         if (ev.type !== 'pointerup' || t.far > 30) return;
         e.audio.ui('pick');
-        if (t.spot === 'back') this.exitExplore();
-        else if (t.spot === 'full') this.fullscreen();
+        if (t.spot === 'back') {
+          back = { x: ev.clientX, y: ev.clientY };
+          this.exitExplore();
+        } else if (t.spot === 'full') this.fullscreen();
         else if (t.spot === 'note') this.note();
         else if (t.spot === 'out') {
           if (e.down) e.rise();
@@ -722,7 +736,7 @@ export class Runtime {
         return;
       }
       // a touch that did not go anywhere is a tap: choose from the menu, or use what is in front
-      if (t.far > 12 || performance.now() - t.t0 > 350) return;
+      if (ev.type !== 'pointerup' || t.far > 12 || performance.now() - t.t0 > 350) return;
       if (hud.menu) {
         const [fx, fy] = e.frameXY(ev.clientX, ev.clientY);
         hud.click(fx, fy);

@@ -1176,6 +1176,7 @@ export class Engine {
     if (!level || !w || ex.on) return false;
     level.hurry?.();
     if (this.scope.on) this.exitScope();
+    this.hud.clearToasts();
     this.hud.menu = null;
     const pl = this.player;
     pl.eye = w.eye ?? 1.62;
@@ -1242,6 +1243,7 @@ export class Engine {
     this.lying.on = false;
     this.lying.t = 0;
     this.aboard = null;
+    this.hud.clearToasts();
     this.hud.menu = null;
     for (const v of this.level?.walk?.vehicles ?? []) v.reset();
     for (const car of this.level?.walk?.services ?? []) car.reset();

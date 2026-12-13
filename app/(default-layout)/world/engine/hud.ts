@@ -80,6 +80,7 @@ export class Hud {
   private n = 0;
   private mesh: Mesh;
   private material: ShaderMaterial;
+  private offerTop = Infinity;
   private toasts: { text: string; t: number; life: number }[] = [];
   private card: { title: string; sub: string; t: number; life: number } | null = null;
   private sel = -1;
@@ -210,6 +211,10 @@ export class Hud {
   }
 
   /* ---- things that stay up for a while ---- */
+
+  clearToasts() {
+    this.toasts.length = 0;
+  }
 
   toast(text: string, seconds = 3.4) {
     this.toasts.push({ text, t: 0, life: seconds });
@@ -362,6 +367,7 @@ export class Hud {
   /** On foot: a dot to aim with, what the thing in front of you does, and
    *  for the first few seconds, which keys do what. */
   private drawWalking(dt: number) {
+    this.offerTop = Infinity;
     const u = this.unit;
     const e = this.engine;
     const ex = e.explore;
@@ -390,7 +396,7 @@ export class Hud {
       }
     }
     let hintTop = this.safe.y1 * this.h;
-    if (ex.hint > 0 && !this.menu && !talking) {
+    if (ex.hint > 0 && !this.menu && !talking && !(e.touch && this.toasts.length)) {
       const a = Math.ceil(Math.min(1, ex.hint / 0.8) * 4) / 4;
       const flying = ex.vehicle?.o.kind === 'plane';
       // (a boat has no handbrake, and is not driven)
@@ -462,6 +468,22 @@ export class Hud {
     else this.spots = {};
   }
 
+  /** Break a caption on spaces, keeping short engraved labels intact. */
+  private wrap(label: string, available: number) {
+    if (this.measure(label) <= available) return [label];
+    const lines: string[] = [];
+    let line = '';
+    for (const word of label.split(/ +/)) {
+      const next = line ? line + ' ' + word : word;
+      if (line && this.measure(next) > available) {
+        lines.push(line);
+        line = word;
+      } else line = next;
+    }
+    if (line) lines.push(line);
+    return lines;
+  }
+
   /** Keep faces and instruments clear. On a wide phone the label fits
    * between the thumbs. On a narrow one, set it above them. */
   private offer(label: string, bottom: number) {
@@ -479,19 +501,7 @@ export class Hud {
       }
     }
     const available = Math.max(57 * u, right - left - kw - 26 * u);
-    const lines: string[] = [];
-    if (this.measure(label) <= available) lines.push(label);
-    else {
-      let line = '';
-      for (const word of label.split(/ +/)) {
-        const next = line ? line + ' ' + word : word;
-        if (line && this.measure(next) > available) {
-          lines.push(line);
-          line = word;
-        } else line = next;
-      }
-      if (line) lines.push(line);
-    }
+    const lines = this.wrap(label, available);
     const bw = kw + Math.max(...lines.map(s => this.measure(s))) + 20 * u;
     const x = Math.round(Math.max(left, Math.min(cx - bw / 2, right - bw)));
     const bh = (lines.length * 10 + 3) * u;
@@ -505,6 +515,7 @@ export class Hud {
     const target = cy + Math.round(this.h * (ex.vehicle && !ex.seat ? 0.26 : 0.195));
     const limit = Math.floor(bottom - bh - 4 * u);
     const y = limit < cy + 10 * u ? cy - 18 * u - bh : Math.min(target, limit);
+    this.offerTop = y;
     this.panel(x, y, bw, bh);
     this.text(key, x + 5 * u, y + 3 * u, EMBER, 1, false);
     lines.forEach((line, i) => this.text(line, x + 11 * u + kw, y + (3 + 10 * i) * u, INK, 1, false));
@@ -810,21 +821,33 @@ export class Hud {
   }
 
   private drawToasts(dt: number) {
-    const u = this.unit;
-    const s = this.safe;
-    const cx = ((s.x0 + s.x1) / 2) * this.w;
-    // (somebody on foot with thumbs on the screen has buttons along the top: below those)
+    if (!this.toasts.length) return;
+    const u = this.unit, s = this.safe;
+    const cx = (s.x0 + s.x1) * this.w / 2;
+    const span = (s.x1 - s.x0) * this.w;
+    const thumbs = this.engine.exploring && this.engine.touch;
     let y = Math.round(s.y0 * this.h + 6 * u);
-    if (this.engine.exploring && this.engine.touch) y += this.css(44) + (this.card ? 30 * u : 0);
+    // The top buttons may have wrapped onto a second row.
+    if (thumbs) {
+      for (const key of ['back', 'full', 'out', 'note', 'view', 'radio', 'horn'] as const) {
+        const spot = this.spots[key];
+        if (spot) y = Math.max(y, spot.y + spot.h + 5 * u);
+      }
+    }
     this.toasts = this.toasts.filter((t) => (t.t += dt) < t.life);
-    for (const t of this.toasts) {
+    // Prefer the most recent line when the others would cover the sight.
+    const bottom = Math.min((s.y0 + s.y1) * this.h / 2, thumbs ? this.offerTop : Infinity) - 6 * u;
+    for (let i = this.toasts.length - 1; i >= 0; i--) {
+      const t = this.toasts[i];
       const a = Math.ceil(Math.min(1, t.t / 0.12, (t.life - t.t) / 0.6) * 4) / 4;
-      const tw = this.measure(t.text);
-      const bw = tw + 14 * u;
+      const lines = this.wrap(t.text, Math.max(60 * u, span - 20 * u));
+      const bw = Math.max(...lines.map(line => this.measure(line))) + 14 * u;
+      const bh = (3 + 10 * lines.length) * u;
+      if (i < this.toasts.length - 1 && y + bh > bottom) break;
       const x = Math.round(Math.max(3 * u, Math.min(this.w - bw - 3 * u, cx - bw / 2)));
-      this.panel(x, y, bw, 13 * u, a);
-      this.text(t.text, x + 7 * u, y + 3 * u, [INK[0], INK[1], INK[2], a], 1, false);
-      y += 15 * u;
+      this.panel(x, y, bw, bh, a);
+      lines.forEach((line, j) => this.text(line, x + 7 * u, y + (3 + 10 * j) * u, [INK[0], INK[1], INK[2], a], 1, false));
+      y += bh + 2 * u;
     }
   }
 

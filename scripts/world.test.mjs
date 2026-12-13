@@ -1188,3 +1188,41 @@ test('There is footing all the way from the last winding stone onto the upper sh
     }
   }
 });
+
+test('A long note or a sound change leaves the touch buttons and the way ahead clear', async () => {
+  const { Hud } = await world('engine/hud');
+  const engine = {
+    touch: true, exploring: true, player: { motion: {} }, explore: { hint: 4 }, talk: {},
+    audio: { ui() {} }, hovered: { label: 'Let a day go by' }, controls: {},
+  };
+  const hud = new Hud(engine);
+  hud.canNote = hud.canFull = true;
+  hud.safe = { x0: 0.012, x1: 0.988, y0: 0.012, y1: 0.988 };
+  const boxes = [];
+  hud.panel = (x, y, w, h) => boxes.push({ x, y, w, h });
+  for (const [width, height] of [[320, 568], [390, 844], [568, 320], [844, 390]]) {
+    for (const lines of [320, 480, 720]) {
+      hud.resize(Math.ceil(width * lines / height), lines, height / lines);
+      hud.n = 0;
+      hud.drawWalking(0.1);
+      hud.clearToasts();
+      hud.toast('Sound on', 1.8);
+      hud.toast('Three places. Somebody has painted out the names. Each of them is seven miles.');
+      boxes.length = 0;
+      hud.drawWalking(0.02);
+      const first = boxes.length;
+      hud.drawToasts(0.02);
+      assert.ok(boxes.length > first);
+      for (let i = first; i < boxes.length; i++) {
+        const a = boxes[i];
+        assert.ok(a.x >= 0 && a.x + a.w <= hud.w && a.y + a.h < hud.h);
+        for (const b of boxes.slice(0, i)) {
+          assert.ok(a.x >= b.x + b.w || a.y >= b.y + b.h || a.x + a.w <= b.x || a.y + a.h <= b.y,
+            'overlap at ' + [width, height, lines] + ' ' + JSON.stringify([a, b]));
+        }
+      }
+      hud.clearToasts();
+    }
+  }
+  hud.dispose();
+});
