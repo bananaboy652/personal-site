@@ -50,6 +50,7 @@ import { WORLDS } from '../../engine/worlds';
 import { Afield } from './afield';
 import { Forest } from '../../engine/forest';
 import { slate } from '../../engine/strata';
+import { seaStacks } from './stacks';
 import { bracken, hillTrail } from './trail';
 import { Shade } from '../../engine/shade';
 import { charts } from '../../engine/spruce';
@@ -335,6 +336,7 @@ export default class Overlook implements Level {
     this.buildCamp();
     this.buildValley();
     hillTrail(this.root, engine.shared, this.solid, this.shade, this.tex, this.slate, this.fern);
+    seaStacks(this.root, engine.shared, this.solid, this.shade, this.slate);
     this.buildArch();
     this.buildTower();
     this.buildBirds();

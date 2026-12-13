@@ -71,8 +71,42 @@ export const MOTOR_PATH: [number, number][] = [
   [18, -3.2], [15, 0.8], [11, 3.2], [4, 4], [-1, 2.1], [-5.3, 4],
 ];
 
+// East of the jetty, a low wooded arm shelters the mooring from
+// the swell. Its last ribs continue out under the sea. The old shore
+// behind it is still the reference for the piles and the approach.
+function coast(x: number, z: number, y: number) {
+  if (x < 49 || z > 63 || z < -590) return y;
+  const lip = smooth(49, 79, x) * smooth(-43, -22, z) * (1 - smooth(-4, 21, z));
+  if (lip > 0) {
+    const b = noise2(x * 0.104, z * 0.051, 193);
+    const k = noise2(x * 0.034, z * 0.081, 874);
+    y += (b * 11 + k * 18 - 13.4) * lip;
+  }
+  if (x < 113 || x > 1800) return y;
+  const tail = smooth(113, 158, x) * (1 - smooth(197, 246, x));
+  const p = Math.min(1, Math.max(0, (-z - 28) / 143));
+  const cut = Math.abs(x - 148 - p * (43 - 21 * p) - 5 * Math.sin(0.09 * z));
+  const point = (1 - smooth(9 + (1 - p) * 14, 31 + (1 - p) * 22, cut)) * (1 - smooth(0.79, 1, p));
+  const c = fbm(x / 37, z / 45, 31, 3);
+  const rib = point * (1 - smooth(0.48, 1, p) * 0.46);
+  const toe = (1 - smooth(9, 57, z)) * smooth(-176, -143, z);
+  if (rib > 0) {
+    const level = SEA - 7 + rib * (11 + 34 * c + 10 * tail) * smooth(113, 128, x);
+    y = Math.max(y, level * toe + y * (1 - toe));
+  }
+  // Distant ravines meet the water at different depths. The land
+  // still runs well past them, wherever one takes the plane.
+  if (x > 217) {
+    const n = ridged(x / 142, z / 164, 301, 4);
+    const reach = smooth(217, 370, x) * smooth(-555, -398, z) * (1 - smooth(1360, 1800, x));
+    const d = smooth(-321, 9, z + c * 124 + 66 * Math.sin(x * 0.03));
+    y = Math.max(y, SEA - 15 + d * reach * (41 + n * 64) * (1 - smooth(17, 63, z)));
+  }
+  return y;
+}
+
 export function heightAt(x: number, z: number) {
-  let y = heightWith(x, z, brinkZ);
+  let y = coast(x, z, heightWith(x, z, brinkZ));
   if (z < 5) return y;
   // Ice rounded the back of the hill, leaving a pair of long rock ribs
   // and a shallow hanging valley between them. The line climbs the gap.
@@ -522,6 +556,18 @@ export function plantPines(): Tree[] {
     if (y > 81 || noise2(x * 0.03, z * 0.03, 541) < 0.12 + 0.41 * p()) continue;
     if (z < 71 && out.some((t) => Math.abs(t.x - x) < 3 && Math.abs(t.z - z) < 3)) continue;
     add(x, z, (7 + 13 * p()) * (1 - smooth(31, 92, y) * 0.58));
+  }
+
+  // Stunted spruce clinging to the ridge above the floatplane cove.
+  const east = rng(376);
+  for (let i = 0; i < 567; i++) {
+    const x = i < 248 ? 66 + east() * 160 : 165 + east() * 780;
+    const z = i < 248 ? 2 - east() * 157 : 29 - east() * 296;
+    const y = heightNow(x, z);
+    if (y < SEA + 5.6 || (x < 115 && z < -32)) continue;
+    const rise = Math.hypot(heightNow(x + 2, z) - heightNow(x - 2, z), heightNow(x, z + 2) - heightNow(x, z - 2));
+    if (rise > 4.86 || noise2(x * 0.049, z * 0.051, 561) < 0.32) continue;
+    add(x, z, 5.1 + 6.76 * east());
   }
 
   // No pine stands in the road, or in the way to the rope. (They were all planted first and these taken

@@ -30,6 +30,10 @@ export interface Ledge {
   h: number;                  // depth down to the foot
   yaw: number;                // face normal, round from +z
   lean?: number;
+  /** Dip across the exposed face, metres down per metre across. */
+  dip?: number;
+  /** The steepest cliffs continue down to a common stratum. */
+  footY?: number;
   color?: RGB;
   snow?: number;
 }
@@ -42,7 +46,7 @@ export function ledge(b: Builder, cap: Builder | null, opts: Ledge, seed: number
   const { w, h, d, yaw, at, lean = 0.12, color = SHALE, snow = 0 } = opts;
   const r = rng(732 + seed * 13);
   const n = 6 + Math.floor(r() * 3);
-  const skew = (r() - 0.5) * 0.19;
+  const skew = (r() - 0.5) * 0.19 + (opts.dip ?? 0);
   const fall = r() * 0.18 + 0.063;
   const joint = lerp(0.154, 0.473, r()) * h;
   const inset = Math.min(0.081 * h, 0.091);
@@ -78,6 +82,13 @@ export function ledge(b: Builder, cap: Builder | null, opts: Ledge, seed: number
       const l = tones[k - 1], m = tones[k];
       (k === 6 && cap ? cap : b).quad(a[k - 1], f[k - 1], f[k], a[k], [0, v, u, v + dy], l, l, m, m);
       v += dy;
+    }
+    if (opts.footY !== undefined) {
+      const y = opts.footY - at[1];
+      if (y < a[0][1] || y < f[0][1]) {
+        const foot = (v: V3): V3 => [v[0] * 1.046, Math.min(y, v[1]), v[2] * 1.046];
+        b.quad(foot(a[0]), foot(f[0]), f[0], a[0], [0, 0, 1, (a[0][1] - y) * 0.27], vein, vein, base, base);
+      }
     }
     const top = (face: Builder, p: V3, q: V3, lift: number, c: RGB) => {
       face.tri([centre[0], centre[1] + lift, 0], p, q, [0, 0], [p[0] * 0.4, p[2] * 0.4], [q[0] * 0.4, q[2] * 0.4], c);
