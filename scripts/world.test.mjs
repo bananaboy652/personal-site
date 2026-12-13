@@ -828,14 +828,19 @@ test('The buggy clears the gate, the three turns and the crown of the hill road'
 test('The cattle fence stops before the next road and the signs leave the passing places clear', async () => {
   const { Mesh } = await import('three');
   const { Solid } = await world('engine/solid');
+  const { Shade } = await world('engine/shade');
+  const { scarps } = await world('levels/relay/bank');
   const { Builder } = await world('engine/builder');
   const { makeBuilders } = await world('levels/relay/station');
   const { hillRoad, vergeAt } = await world('levels/relay/hillRoad');
   const { GRID, ROAD, PASSING, turnout, groundKind } = await world('levels/relay/land');
   const b = makeBuilders(), tar = new Builder(), bank = new Builder();
   hillRoad(b, tar, bank, ground);
+  const shade = new Shade(-267, -149, 512, 448);
+  const rock = scarps(ground, shade);
+  shade.dispose();
   const solid = new Solid();
-  for (const g of [tar, bank, b.gravel, b.conc, b.wood, b.rock, b.paint]) {
+  for (const g of [tar, bank, rock, b.gravel, b.conc, b.wood, b.rock, b.paint]) {
     if (g.triangles) solid.add(new Mesh(g.build()));
   }
   assert.equal(groundKind(GRID.x, GRID.z, GRID.y), 'metal');

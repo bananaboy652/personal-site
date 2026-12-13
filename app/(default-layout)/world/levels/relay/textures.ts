@@ -1,6 +1,6 @@
 // Surfaces for the Relay: what a transmitter station on a moor is made of.
 // All generated, all 64 pixels or under, all from short palettes.
-import { type DataTexture, LinearFilter } from 'three';
+import { type DataTexture, LinearFilter, LinearMipmapLinearFilter } from 'three';
 import { CELL, COLS, advance, cellXY, fontAtlas, glyphSize, runeRows, shift } from '../../engine/font';
 import { type RGB, fbm, hash2, hex, rng, smooth } from '../../engine/math';
 import { makeTexture, ramp } from '../../engine/textures';
@@ -9,23 +9,26 @@ const pal = (...c: string[]) => c.map(hex);
 type Px = [number, number, number, number];
 const px = (c: RGB, a = 1): Px => [c[0], c[1], c[2], a];
 
-/** Crushed stone, in greys so a vertex colour can warm or cool it. */
-function gravel() {
-  const p = pal('#56585c', '#6a6c70', '#808286', '#98999c', '#b3b3b4', '#cfcdca');
-  return makeTexture(32, 32, (x, y) => {
-    const stone = hash2(x >> 1, y >> 1, 3) * 0.55 + hash2(x, y, 5) * 0.3 + fbm(x / 8, y / 8, 11, 2, 4) * 0.3;
-    return px(ramp(p, stone - 0.08, x, y));
+function metalled(p: RGB[], asphalt: boolean) {
+  const t = makeTexture(96, 96, (x, y) => {
+    const wear = fbm(x / 24, y / 24, 318, 3, 4);
+    const grit = hash2(x, y, 5) * 0.3 + hash2(x >> 1, y >> 1, 311) * 0.33;
+    const chip = hash2(x >> 2, y >> 2, 128);
+    if (asphalt) {
+      const patch = smooth(0.574, 0.617, wear);
+      return px(ramp(p, 0.226 + grit * 0.84 + chip * 0.16 - patch * 0.141, x, y));
+    }
+    return px(ramp(p, 0.021 + grit + chip * 0.16 + wear * 0.287, x, y));
   });
+  // Preserve the aggregate at your feet without every fleck flashing
+  // as the road tilts away from the camera.
+  t.generateMipmaps = true;
+  t.minFilter = LinearMipmapLinearFilter;
+  return t;
 }
 
-/** Old tarmac: fine, dark, patched. */
-function tarmac() {
-  const p = pal('#3b3d42', '#46484d', '#515359', '#5e6066', '#6d6f74');
-  return makeTexture(32, 32, (x, y) => {
-    const patch = smooth(0.58, 0.62, fbm(x / 16, y / 16, 23, 2, 2)) * 0.22;
-    return px(ramp(p, 0.3 + hash2(x, y, 7) * 0.5 + fbm(x / 6, y / 6, 13, 2, 16 / 3) * 0.25 - patch, x, y));
-  });
-}
+const gravel = () => metalled(pal('#56585c', '#6a6c70', '#808286', '#98999c', '#b3b3b4', '#cfcdca'), false);
+const tarmac = () => metalled(pal('#30323a', '#3b3d42', '#46484d', '#515359', '#666870', '#80818c'), true);
 
 /** Cast concrete: formwork seams, tie holes, rain streaks. */
 function concrete() {

@@ -81,6 +81,9 @@ import { powerLine } from './feeders';
 import { Stays, inspectionPath } from './stays';
 import { Kettle } from './kettle';
 import { Grid, hillRoad } from './hillRoad';
+import { Shade } from '../../engine/shade';
+import { slate } from '../../engine/strata';
+import { LENGTH as STRETCH, coverByRoad, scarps } from './bank';
 import { Monitor } from './monitor';
 import { Breakers, circuits, lever } from './breakers';
 import { Receiver, STATIONS, detent, speaker, switchSound } from './receiver';
@@ -486,6 +489,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
 
   // materials
   private groundMat!: ShaderMaterial;
+  private shade = this.own(new Shade(-267, -149, 512, 448));
   mistLayer: NonNullable<Level['mistLayer']>;
   private cloudMat!: ShaderMaterial;
   private stays = new Stays();
@@ -625,7 +629,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.night.setLamp(MAST[0] - BESIDE[0], YARD + BEACON_Y + 0.2, MAST[1] - BESIDE[1]);
 
     // the hill
-    this.groundMat = psxMaterial(shared, { roadShade: true, map: this.tex.ground, vertexColors: true, texFade: [60, 240] });
+    this.groundMat = psxMaterial(shared, { roadShade: true, shade: this.shade, map: this.tex.ground, vertexColors: true, texFade: [60, 240] });
     const terrain = new Mesh(this.land.geometry(), this.groundMat);
     terrain.frustumCulled = false;
     this.root.add(terrain);
@@ -1057,7 +1061,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       paint: psxMaterial(s, { map: r.paint, vertexColors: true, texFade: [60, 200] }),
       wood: psxMaterial(s, { map: t.wood, vertexColors: true, texFade: [60, 200] }),
       stone: psxMaterial(s, { map: r.drystone, vertexColors: true, texFade: [90, 260] }),
-      gravel: psxMaterial(s, { roadShade: true, map: r.gravel, vertexColors: true, texFade: [70, 240] }),
+      gravel: psxMaterial(s, { roadShade: true, shade: this.shade, map: r.gravel, vertexColors: true, texFade: [70, 240] }),
       link: psxMaterial(s, { map: r.chainlink, vertexColors: true, cut: true, twoSided: true }),
       grate: psxMaterial(s, { map: r.grate, vertexColors: true, cut: true, twoSided: true }),
       sign: psxMaterial(s, { map: r.signs, vertexColors: true, cut: true, twoSided: true }),
@@ -1262,13 +1266,16 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     const tar = new Builder();
     const verge = new Builder();
     hillRoad(b, tar, verge, ground);
+    const bank = scarps(ground, this.shade);
+    const face = this.mesh(bank, psxMaterial(shared, { map: this.own(slate()), vertexColors: true, texFade: [68, 224] }));
+    if (face) this.solid.add(face);
     // the airstrip behind the yard: mown turf laid along the back of the nose, and what marks it out
     stripGround(verge);
     stripMarkers(b);
     pathStones(b, ground);
     // (the airstrip's fingerpost: just outside the back gate, where the way down to it starts)
     fingerpost(b, BACKGATE[0] - 0.55, ground(BACKGATE[0] - 0.55, z0 - 0.6), z0 - 0.6);
-    const tarMat = psxMaterial(shared, { roadShade: true, map: this.rt.tarmac, vertexColors: true, texFade: [70, 220] });
+    const tarMat = psxMaterial(shared, { roadShade: true, shade: this.shade, map: this.rt.tarmac, vertexColors: true, texFade: [70, 220] });
     for (const m of [this.mesh(tar, tarMat), this.mesh(verge, this.groundMat)]) if (m) this.solid.add(m);
 
     // Bent grass, then drifts of heather that follow the gullies. A
@@ -1311,6 +1318,22 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     }
     const grass = this.mesh(tufts, psxMaterial(shared, { map: this.rt.bents, vertexColors: true, cut: true, twoSided: true, wind: [0.06, 1.02, 1], windUv: true }));
     if (grass) grass.userData.noHook = true;
+    for (let first = STRETCH; first < ROAD.length; first += STRETCH) {
+      const q = ROAD[Math.min(first + Math.floor(STRETCH / 2), ROAD.length - 1)];
+      this.detail.add({
+        at: [q.x, q.y, q.z], within: 115,
+        build: () => {
+          const patch = coverByRoad(first, (x, z) => {
+            const y = ground(x, z);
+            return Math.max(y, this.solid.floor(x, z, y + 0.89));
+          });
+          if (!patch.triangles || !grass) return;
+          const cover = this.mesh(patch, grass.material as ShaderMaterial)!;
+          cover.userData.noHook = true;
+          return cover;
+        },
+      });
+    }
 
     // the footpath from the tor down to the road: trodden earth, a stride wide
     const trod = new Builder();
