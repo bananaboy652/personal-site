@@ -12,6 +12,7 @@ export class Steps {
   private wasGround = true;
   private fall = 0;
   private stroke = 0;
+  private glide = 0;
   private left = false;
   /** how fast they were going up at the last look */
   private vy = 0;
@@ -29,6 +30,18 @@ export class Steps {
     }
     const speed = Math.hypot(pl.vx, pl.vz);
     const at = (): Surface => on ?? walk.surface?.(pl.x, pl.z, pl.y) ?? 'dirt';
+    if (!pl.gliding) this.glide = 0;
+    else if ((this.glide -= dt) <= 0) {
+      this.glide = 0.097 + Math.random() * 0.054;
+      const k = Math.min(speed / 23, 1);
+      play(audio, 'edge', 0.362, m => {
+        m.noise(0, 1746, 0.9, 0.36, 0.44, 0.44);
+        m.noise(0, 6170, 0.72, 0.36, 0.26, 0.54);
+        m.noise(0, 474, 1.79, 0.36, 0.64, 0.55);
+        m.grit(0.05, 0.208, 27, 3820, 0.35, 0.011);
+        m.ring(0.015, 978 + m.r() * 255, 0.081, 0.37, 0.19, 0.106);
+      }, 0.028 + 0.067 * k, Math.random() * 0.45 - 0.225, 0.29, 0.81 + 0.34 * k);
+    }
     if (!pl.onGround && !pl.swimming) this.fall = Math.min(this.fall, pl.vy);
 
     if (pl.swimming) {
@@ -192,7 +205,7 @@ export function crash(a: AudioEngine, s: Surface, k: number) {
     m.noise(0.01, 520, 1.36, 0.239, 0.44);
     m.grit(0.012, 0.16, 26, pitch, 0.36, 0.04);
     m.grit(0.096, 0.47, 36, pitch * 1.66, 0.27, 0.026);
-  }, 0.205 + k * 0.167, 0, 0.64, 1.07 - 0.16 * k, 0.024);
+  }, 0.153 + k * 0.151, 0, 0.49, 1.07 - 0.16 * k, 0.024);
   a.noise({ dur: 0.58, gain: 0.049, type: 'bandpass', f: [520, 190], q: 0.5, attack: 0.04, at: 0.082, send: 0.88 });
 }
 

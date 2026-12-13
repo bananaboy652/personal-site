@@ -97,6 +97,9 @@ export function inside(x: number, z: number) {
   return 9;
 }
 
+/** Middle of the drainage run, w metres uphill from the ditch. */
+export const rillAt = (w: number) => 1.85 - 0.308 * w + Math.sin(w * 0.127) * 1.71;
+
 /** The mountain behind the road: a ditch, a cutting, then the slope going up. */
 function cut(w: number, x: number, z: number) {
   const ditch = -0.35 * smooth(0, 0.5, w) * (1 - smooth(0.7, 1.4, w));
@@ -109,7 +112,19 @@ function cut(w: number, x: number, z: number) {
   const saddle = 0.31 + 0.69 * smooth(0.1, 0.63, Math.abs(Math.sin(tongue)));
   const jag = ridged(x * 0.0021, z * 0.0021, 17, 4);
   const high = (74 + 267 * jag) * saddle * smooth(76, 517, w) * (1 - smooth(630, 1680, w));
-  return Math.min(ditch + wall + slope + rough, 482) + high;
+  const pass = Math.min(ditch + wall + slope + rough, 482) + high;
+  // Water draining off the back ridge has cut through the rock
+  // just upstream of the bend. The road crosses the foot of this
+  // gully. Leave the old steep face under the shrine's three flights.
+  const t = tOf(x, z);
+  const axis = rillAt(w);
+  const span = Math.abs(t - axis);
+  const throat = (1 - smooth(3.6 + w * 0.2, 20 + w * 0.65, span)) * (1 - smooth(300, 833, w));
+  const rill = smooth(0, 1, w) * (1 - smooth(0.7, 2.3 + w * 0.09, span));
+  const sides = 1.7 * smooth(0.7, 6.4, w) * smooth(1.8, 7.9, span);
+  const floor = ditch + 0.16 * w + sides + rough * 0.57 - 0.68 * rill
+    + 0.08 * Math.max(0, w - 32) + 0.6 * high;
+  return lerp(pass, floor, throat);
 }
 
 /** The ground as it would be with no road cut into it, in front of you. */
@@ -253,6 +268,20 @@ export function buildTerrain(): BufferGeometry {
       const k = i * NA + a;
       px[k] = Math.sin(ang) * r;
       pz[k] = -Math.cos(ang) * r;
+      // At the mouth of the summit tunnel the rings are five
+      // metres across. Give the road fixed columns of its own so
+      // no long triangle spans the ditch and lifts a whole lane.
+      if (a >= 51 && a <= 64 && radii[i] > 59 && radii[i] < 218) {
+        const u = radii[i];
+        const k0 = smooth(59, 88, u) * (1 - smooth(173, 218, u));
+        const road = [-0.92, -2.86, -5.47, -7.54, -9.15, -11.82];
+        const n = a < 55 ? road[0] + (55 - a) * u * TAU / NA
+          : a <= 60 ? road[a - 55] : road[5] - (a - 60) * u * TAU / NA * 0.73;
+        const edge = k0 * smooth(51, 54, a) * (1 - smooth(60, 64, a));
+        const [x, z] = at(Math.sqrt(u * u - n * n), n);
+        px[k] = lerp(px[k], x, edge);
+        pz[k] = lerp(pz[k], z, edge);
+      }
       py[k] = heightAt(px[k], pz[k]);
     }
   }

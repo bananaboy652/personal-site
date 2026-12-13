@@ -920,12 +920,17 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
 
     const snowline = drawnLand(land, ...at(105, 862), 400);
     const shoulder = drawnLand(land, ...at(145, 117), 133);
-    const pines = plantPines().filter((_, i) => !FELLED.includes(i));
+    const uphill = drawnLand(land, ...at(23, -38), 102);
+    const pines = plantPines().filter((tree, i) => {
+      const t = tOf(tree.x, tree.z), w = -7.6 - nOf(tree.x, tree.z);
+      return !FELLED.includes(i) && !(w > 1 && Math.abs(t - 1.85 + 0.308 * w) < 3.85 + w * 0.118);
+    });
     for (const t of pines) {
       const n = nOf(t.x, t.z), u = tOf(t.x, t.z);
       // Trees stand on the triangles the traveller sees. The difference
       // from the survey can be several metres on the steep shoulder.
-      if (n < 249 && u > 48 && u < 254) t.y = shoulder(t.x, t.z) - 0.375;
+      if (n < -9 && u > -53 && u < 68 && n > -86) t.y = uphill(t.x, t.z) - 0.5;
+      else if (n < 249 && u > 48 && u < 254) t.y = shoulder(t.x, t.z) - 0.375;
       else if (n < 210 && n > -6 && u > -69 && u < 51) t.y = this.drawn(t.x, t.z) - 0.375;
     }
     const trees = [

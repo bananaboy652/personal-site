@@ -561,3 +561,41 @@ test('Trees behind the camera still catch the line immediately after a turn', as
   stand.select(camera.projectionMatrix);
   assert.equal(stand.count, 2);
 });
+
+test('The summit road has two clear lanes right up to the tunnel apron', async () => {
+  const { at, buildTerrain, shelfY } = await world('levels/switchback/terrain');
+  const { Solid } = await world('engine/solid');
+  const { Mesh } = await import('three');
+  const land = new Solid();
+  land.add(new Mesh(buildTerrain()));
+  for (let t = -20; t < 151.9; t += 0.25) {
+    const y = shelfY(t);
+    for (const n of [-6.3, -5.95, -4.2, -2.57, -2.31]) {
+      const [x, z] = at(t, n);
+      assert.ok(Math.abs(land.floor(x, z, y + 0.42) - y) < 0.28, 'lane at ' + [t, n]);
+    }
+  }
+});
+
+test('A dash carries over the ice. Sloping ice adds speed and letting go still stops it', () => {
+  for (const hz of [15, 30, 60, 144]) {
+    const coast = (ice, slope = 0) => {
+      const p = new Player();
+      p.place(0, 0, 0, 0);
+      p.onGround = true;
+      const c = { ...keys(), f: 1, run: true };
+      p.vz = -18;
+      const rink = { floor: (_, z) => slope * z, push: () => false };
+      for (let i = 0; i < hz; i++) p.update(1 / hz, c, rink, null, ice);
+      assert.equal(p.gliding, ice);
+      const speed = -p.vz;
+      c.f = 0;
+      for (let i = 0; i < hz / 2; i++) p.update(1 / hz, c, rink, null, ice);
+      assert.equal(Math.abs(p.vz), 0);
+      return speed;
+    };
+    assert.ok(coast(false) < 10);
+    assert.ok(coast(true) > 16);
+    assert.ok(coast(true, 0.18) > 20);
+  }
+});

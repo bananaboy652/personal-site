@@ -1,4 +1,5 @@
 import { scarp } from './scarp';
+import { cutting } from './cutting';
 import { passWalk } from './passWalk';
 import { onTrace } from './traverse';
 // THE SWITCHBACK, FURTHER AFIELD
@@ -33,7 +34,7 @@ import { type Wreck, buildWreck } from './finds';
 import { type Ground, Hull, LOOP_GATE_AZ, type P3, ROAD, ROAD_W, across, banks, benchPath, descentPath, inGap, loopEnds, loopPath, loopWorks, nearest, poles, ribbon } from './road';
 import { Rail } from './ride';
 import { Passage, type Shrine, buildShrine } from './shrine';
-import { D, FLOOR, at, biome, nOf, polar, railLine, riverN, tOf, springGlade } from './terrain';
+import { D, FLOOR, at, biome, nOf, polar, railLine, riverN, rillAt, tOf, springGlade } from './terrain';
 import type { LocalTextures } from './textures';
 import { BRIDGE, ICE_Y, MAIN_T, RIVER_HALF, type Spark, type Town, buildLevees } from './town';
 import { Wayside, heapSites, ridgeBy } from './wayside';
@@ -340,6 +341,7 @@ export class Afield {
     this.garden = new Garden(c, this.bath.level.t);
     passWalk(c);
     scarp(c, this.bath.level.t);
+    cutting(c);
     this.interactables.push(...this.garden.interactables);
     lights.push(...this.bath.lights);
     this.wreck = buildWreck(kit);
@@ -542,6 +544,8 @@ export class Afield {
     const own = this.garden.surface(x, z, y) ?? this.rail.surfaceAt(x, z, y);
     if (onTrace(tOf(x, z), nOf(x, z), 1.13, y)) return 'wood';
     if (own) return own;
+    const up = -7.6 - nOf(x, z);
+    if (up > 0.67 && up < 35 && Math.abs(tOf(x, z) - rillAt(up)) < 0.727 + up * 0.051) return 'ice';
     if (y < FLOOR + 12) {
       const t = tOf(x, z);
       const n = nOf(x, z);
