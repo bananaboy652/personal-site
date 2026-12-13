@@ -1,5 +1,6 @@
 // Textures that only this world needs. Like the shared ones they are drawn
 // here in code, small and from short palettes, and sampled without filtering.
+import { slate } from '../../engine/strata';
 import type { DataTexture } from 'three';
 import { fontAtlas } from '../../engine/font';
 import { type RGB, clamp, fbm, hash2, hex, noise2 } from '../../engine/math';
@@ -246,6 +247,6 @@ function panes() {
 }
 
 export function createLocalTextures() {
-  return { snow: snow(), siding: siding(), enamel: enamel(), foot: foot(), grit: grit(), ...charts(true), panel: panel(), vending: vending(), mirror: mirror(), chevron: chevron(), concrete: concrete(), rail: rail(), house: house(), lacquer: lacquer(), cloth: cloth(), shoji: shoji(), shutter: shutter(), panes: panes(), font: fontAtlas() };
+  return { snow: snow(), slate: slate(), siding: siding(), enamel: enamel(), foot: foot(), grit: grit(), ...charts(true), panel: panel(), vending: vending(), mirror: mirror(), chevron: chevron(), concrete: concrete(), rail: rail(), house: house(), lacquer: lacquer(), cloth: cloth(), shoji: shoji(), shutter: shutter(), panes: panes(), font: fontAtlas() };
 }
 export type LocalTextures = { [K in keyof ReturnType<typeof createLocalTextures>]: DataTexture };

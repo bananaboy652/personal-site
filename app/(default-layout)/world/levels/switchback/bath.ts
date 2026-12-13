@@ -494,6 +494,7 @@ export class Bath {
   /** the middle of the pool, just over the water */
   private pool = new Vector3();
   private trough = new Vector3();
+  private drain = new Vector3();
   /** where a top can be left folded: the three baskets on the hut's shelf */
   private baskets: V3[] = [];
   /** the visitor's own arms as they see them, sat in the water (see `elbow`): a forearm and a paw for each side */
@@ -852,6 +853,44 @@ export class Bath {
     };
     fall(pt(1.46, 0.92, T + 0.78), W - 0.02, 0.05);
     fall(rc(32.2, 134.3 + 0.44 + 0.03, T + 0.1 + 0.72), T + 0.37, 0.025);
+    // The overflow passes through a scupper below the lip. An open
+    // chute keeps the hot water off the stonework before it drops
+    // into the grated return below the wall.
+    const out = 34.83, end = NN + 0.843;
+    const grate = ground(...at(out, end + 0.21)) + 0.234;
+    const lip = T - 0.452;
+    const green: RGB = [0.25, 0.47, 0.42];
+    // Recessed flume, with dressed courses either side and a black
+    // tide mark where the snow melts at the base of the wall.
+    const course = rng(391);
+    for (let i = 0; i < 9; i++) {
+      const y = T - 0.48 - i * 0.286;
+      let t = out - 2.64 + (i % 2) * 0.345;
+      while (t < out + 2.36) {
+        const w = 0.432 + course() * 0.563;
+        const dark = i > 6 || Math.abs(t + w / 2 - out) < 0.365 && i > 1;
+        const k = (0.79 + 0.42 * course()) * (dark ? 0.37 : 0.67);
+        put(stone, t + w / 2, NN + 0.04 + 0.009 * i + 0.05 * course(), y)
+          .box(w - 0.017, 0.277, 0.198, [0.67 * k, 0.71 * k, 0.8 * k], [0.89 * k, 0.92 * k, k], 1.49);
+        t += w;
+      }
+    }
+    put(stone, out, NN + 0.416, lip - 0.065).box(0.353, 0.066, 0.863, ROCK_A, WET);
+    for (const side of [-1, 1]) {
+      put(bits, out + side * 0.16, NN + 0.42, lip - 0.03).box(0.062, 0.137, 0.85, WET, green);
+      put(bits, out + side * 0.187, NN + 0.126, lip - 0.35).rotateX(0.91).box(0.043, 0.532, 0.032, green);
+    }
+    hull.add(stone, () => put(stone, out, end + 0.12, grate - 0.72).box(1.374, 0.721, 1.57, WALL_A, ROCK_A), true, false);
+    put(bits, out, end + 0.18, grate - 0.07).box(0.99, 0.079, 1.12, WET, [0.07, 0.09, 0.098]);
+    for (let j = -6; j <= 6; j++) put(bits, out + j * 0.076, end + 0.18, grate - 0.035).box(0.036, 0.05, 1.11, WALL_A, green);
+    falls.reset().quad(rc(out - 0.102, NN, lip + 0.012), rc(out + 0.102, NN, lip + 0.012),
+      rc(out + 0.092, end, lip + 0.013), rc(out - 0.092, end, lip + 0.013), [0, 1.8, 1, 1]);
+    const jet = (s: number, side: number) => rc(out + side * (0.091 - 0.039 * s), end + 0.234 * s, lerp(lip + 0.013, grate, s * s));
+    for (let i = 0; i < 6; i++) {
+      const s = i / 6, t = (i + 1) / 6;
+      falls.reset().quad(jet(s, -1), jet(s, 1), jet(t, 1), jet(t, -1), [0, 1 - s * 3, 1, 1 - t * 3]);
+    }
+    this.drain.set(...jet(1, 0));
     const run = new Mesh(falls.build(), psxMaterial(shared, { map: tex.waterNoise, lit: false, twoSided: true, tint: [0.7, 0.95, 1.0], uv: [1, 1, 0, 1.7] }));
     run.frustumCulled = false;
     root.add(run);
@@ -1096,7 +1135,7 @@ export class Bath {
       }
       // ...and where the hot water runs in, and over the trough by the washing slab, more of it and quicker.
       if (r() < dt * 4.5) {
-        const p = r() < 0.72 ? this.inlet : this.trough;
+        const p = r() < 0.636 ? this.inlet : r() > 0.44 ? this.trough : this.drain;
         this.steam.spawn({ x: p.x, y: p.y, z: p.z, vx: 0.08 + 0.06 * r(), vy: 0.4 + r() * 0.2, vz: 0.03, life: 1.7 + r() * 1.1, w: [0.26, 0.6 + r() * 0.2], h: [0.36, 1.25 + r() * 0.5], alpha: 0.95, shape: Math.floor(r() * 3) % 3, flip: r() < 0.5, wander: 0.22 });
       }
     }
