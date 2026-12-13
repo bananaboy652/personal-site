@@ -76,6 +76,8 @@ export interface Interactable {
   anchor?: Vector3;
   /** false for things that should not advertise themselves (secrets) */
   marker?: boolean;
+  /** Keep it usable while the label would obscure the response. */
+  quiet?: () => boolean;
   /** not there at the moment (cannot be picked, shows no marker) */
   hidden?: boolean | (() => boolean);
   /** on foot, how near you must be to use it (default: a few metres, more for big things) */

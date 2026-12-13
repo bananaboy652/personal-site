@@ -2,7 +2,7 @@
 // All generated, all 64 pixels or under, all from short palettes.
 import type { DataTexture } from 'three';
 import { CELL, COLS, advance, cellXY, fontAtlas, glyphSize, runeRows, shift } from '../../engine/font';
-import { type RGB, fbm, hash2, hex, smooth } from '../../engine/math';
+import { type RGB, fbm, hash2, hex, rng, smooth } from '../../engine/math';
 import { makeTexture, ramp } from '../../engine/textures';
 
 const pal = (...c: string[]) => c.map(hex);
@@ -128,7 +128,7 @@ function glazing() {
 
 /* ---- things with writing on --------------------------------------------- */
 
-function stamp(mask: Uint8Array, w: number, atlas: Uint8Array, text: string, x0: number, y0: number, value = 1) {
+export function stamp(mask: Uint8Array, w: number, atlas: Uint8Array, text: string, x0: number, y0: number, value = 1) {
   let cx = x0;
   for (const ch of text.toUpperCase()) {
     if (ch !== ' ') {
@@ -161,11 +161,15 @@ interface Board {
 }
 
 /** The sheet of notices is this big; where each one is on it, and what it says: */
-const SHEET_W = 128;
-const SHEET_H = 128;
+const SHEET_W = 256;
+const SHEET_H = 256;
+const PLATES: Board[] = Array.from({ length: 18 }, (_, i) => ({
+  x: 128 + (i % 3) * 42, y: 32 * Math.floor(i / 3), w: 40, h: 30, lines: ['RELAY', 'NO ' + (i + 1)],
+  ink: hex('#e8e6de'), ground: hex('#274a66'), border: hex('#e8e6de'),
+}));
 const BOARDS = {
   // the plate on the lamp's post
-  plate: { x: 0, y: 0, w: 48, h: 30, lines: ['LIGHT', 'ANSWERS', 'LIGHT'], ink: hex('#e0cf9c'), ground: hex('#1c2026'), border: hex('#8f8363') },
+  plate: { x: 0, y: 0, w: 48, h: 30, lines: ['SIGNAL', 'SL 07', '24 V'], ink: hex('#e0cf9c'), ground: hex('#1c2026'), border: hex('#8f8363') },
   // on the fence
   danger: { x: 48, y: 0, w: 40, h: 30, lines: ['DANGER', 'KEEP', 'OUT'], ink: hex('#1a1a1c'), ground: hex('#d8b23a'), border: hex('#1a1a1c') },
   // on the hut door
@@ -198,7 +202,7 @@ function signs() {
   const H = SHEET_H;
   const font = fontAtlas();
   const atlas = (font.image as { data: Uint8Array }).data;
-  const boards: Board[] = Object.values(BOARDS);
+  const boards: Board[] = [...Object.values(BOARDS), ...PLATES];
   const ink = new Uint8Array(W * H);
   const which = new Int16Array(W * H).fill(-1);
   boards.forEach((b, n) => {
@@ -222,6 +226,7 @@ function signs() {
 
 /** Where each notice is on the sheet: [u0, v0, u1, v1]. */
 const place = (b: Board): [number, number, number, number] => [b.x / SHEET_W, (SHEET_H - b.y - b.h) / SHEET_H, (b.x + b.w) / SHEET_W, (SHEET_H - b.y) / SHEET_H];
+export const NUMBER = PLATES.map(place);
 export const SIGN = Object.fromEntries(Object.entries(BOARDS).map(([name, b]) => [name, place(b)])) as Record<keyof typeof BOARDS, [number, number, number, number]>;
 
 /** The chart on the hut wall: the tower in the middle, the three stations round
@@ -304,8 +309,51 @@ function setFace() {
   }, false);
 }
 
+// Four small patches of moor. In the last two, pairs of heather bells
+// hang off the top of each stem. The base of a patch is in the shade
+// of the one in front. The pale ends catch the sky.
+function bents() {
+  const w = 56, h = 48, channels = 4;
+  const pixels = new Uint8Array(w * h * channels);
+  const r = rng(6451);
+  const colours = pal('#101a20', '#263431', '#374434', '#536043', '#798459', '#c1ad82',
+    '#ded2a5', '#653861', '#ad5d9a', '#d884b9', '#eea6cd', '#f4cdd8');
+  for (let tile = 0; tile < channels; tile++) {
+    const draw = (u: number, v: number, shade: number) => {
+      const x = Math.round(u), y = Math.round(v);
+      if (x >= 0 && x < w && y >= 0 && y < h) pixels[y * w * channels + x + w * tile] = shade + 1;
+    };
+    const bloom = tile >= 2;
+    for (let j = 0; j < (bloom ? 43 : 36); j++) {
+      const x = 5 + r() * (w - 12);
+      const lean = (x / w - 0.44) * 15 + r() * 11 - 4;
+      const high = (h - 3) * (1 - Math.abs(x / w - 0.5) * 1.15) * (0.47 + 0.53 * r());
+      const shade = r() + (tile % 2) * 0.7;
+      const seed = j % 4 === 1;
+      for (let y = 0; y < high; y++) {
+        const t = y / high;
+        const u = x + lean * (bloom ? t : t * t);
+        const k = Math.floor((shade + 2.9 * t) * (bloom ? 0.87 : 1));
+        draw(u, y, k);
+        if (t < 0.37) draw(u + 1, y, k);
+        if (bloom && y > 1 && y % 2 === 0) draw(u + (y % 4 ? 1 : -1), y + 1, k + 1);
+        if (bloom && !seed && t > 0.65 && y > 9 && r() > 0.17) {
+          const s = Math.floor(7 + (t - 0.65) * 6 + shade + r());
+          draw(u + (y % 2 ? 1 : -1), y, s);
+          draw(u, y + 1, s - 1);
+        } else if (!bloom && seed && tile && t > 0.82) draw(u + 1, y, 5 + (y % 2));
+      }
+    }
+  }
+  return makeTexture(w * channels, h, (x, y) => {
+    const p = pixels[y * w * channels + x];
+    return p ? px(colours[p - 1]) : [0, 0, 0, 0];
+  }, false);
+}
+
 export function relayTextures() {
   return {
+    bents: bents(),
     gravel: gravel(),
     tarmac: tarmac(),
     concrete: concrete(),

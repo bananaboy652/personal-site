@@ -473,6 +473,8 @@ export const ISLANDS: Island[] = (() => {
  *  a shoulder to one side. */
 export function islandHeight(o: Island, x: number, z: number) {
   const d = Math.hypot(x - o.x, z - o.z);
+  // A level hardstanding for the steelwork, cabinet and feed ducts.
+  if (o.mast && d <= 6) return CLOUD + o.top;
   const pw = 1.15 + ((o.seed * 7) % 5) * 0.32;
   const main = 1 - Math.pow(d / o.r, pw);
   // the shoulder: a lower top, off to one side
@@ -481,7 +483,8 @@ export function islandHeight(o: Island, x: number, z: number) {
   const d2 = Math.hypot(x - o.x - Math.sin(a) * o.r * 0.45, z - o.z - Math.cos(a) * o.r * 0.45);
   const side = 0.62 * (1 - Math.pow(d2 / sr, 1.4)) - 0.08;
   const lump = (noise2(x / (o.r * 0.3) + o.seed * 7, z / (o.r * 0.3), 91) - 0.5) * o.top * 0.34 * Math.max(0, 1 - d / (o.r * 1.6));
-  return CLOUD + o.top * Math.max(main, side) + lump * (d < 1 ? 0 : 1) - (d > o.r ? (d - o.r) * 0.35 : 0);
+  const hill = CLOUD + o.top * Math.max(main, side) + lump * (d < 1 ? 0 : 1) - (d > o.r ? (d - o.r) * 0.35 : 0);
+  return o.mast ? lerp(CLOUD + o.top, hill, smooth(6, 16, d)) : hill;
 }
 
 /** the crag the tower stands on, far to the north-east */

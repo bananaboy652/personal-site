@@ -1,0 +1,159 @@
+// Run the same geometry and movement code as the game, without a GPU.
+// Resolve the world's extensionless imports just for this test process.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import { test } from 'node:test';
+import ts from 'typescript';
+
+const root = new URL('../app/(default-layout)/world/', import.meta.url);
+registerHooks({
+  resolve(name, context, next) {
+    if (context.parentURL?.startsWith(root.href) && name.startsWith('.') && !name.endsWith('.ts')) name += '.ts';
+    return next(name, context);
+  },
+  load(url, context, next) {
+    if (!url.startsWith(root.href) || !url.endsWith('.ts')) return next(url, context);
+    const { outputText } = ts.transpileModule(readFileSync(new URL(url), 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+    });
+    return { format: 'module', source: outputText, shortCircuit: true };
+  },
+});
+
+const world = (name) => import(new URL(name + '.ts', root));
+const { Player } = await world('engine/player');
+const { ISLANDS, CRAG, Land, islandHeight, nearRoad, ROAD_HALF } = await world('levels/relay/land');
+const { HUB, LINKS, spread } = await world('levels/relay/links');
+const { span } = await world('levels/relay/stays');
+const { poleRoute } = await world('levels/relay/feeders');
+
+const field = new Land();
+const ground = (x, z) => field.ground(x, z);
+const delta = (a, b) => a.map((x, i) => x - b[i]);
+const dot = (a, b) => a.reduce((sum, x, i) => sum + x * b[i], 0);
+const length = (a) => Math.hypot(...a);
+const between = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t);
+
+test('A call from any signal box reaches every mast. Each site has a return route.', () => {
+  const all = [HUB, ...ISLANDS.filter((o) => o.mast).map((o) => o.seed)];
+  for (const id of all) {
+    const heard = spread(id);
+    assert.equal(heard[0], id);
+    assert.equal(heard.length, all.length);
+    assert.deepEqual(new Set(heard), new Set(all));
+    assert.ok(LINKS.filter(({ first, second }) => first.site === id || second.site === id).length >= 2);
+    for (const site of heard.slice(1)) {
+      const before = new Set(heard.slice(0, heard.indexOf(site)));
+      assert.ok(LINKS.some(({ first: a, second: b }) =>
+        (a.site === site && before.has(b.site)) || (b.site === site && before.has(a.site))));
+    }
+  }
+});
+
+test('Opposing dishes face each other, clear of the hills and guy wires', () => {
+  const hills = ISLANDS.concat(CRAG);
+  for (const { first, second, length: distance } of LINKS) {
+    const context = 'link ' + first.site + ' to ' + second.site;
+    for (const [a, b] of [[first, second], [second, first]]) {
+      const h = Math.cos(a.el);
+      const axis = [Math.sin(a.az) * h, Math.sin(a.el), -Math.cos(a.az) * h];
+      const line = delta(b.at, a.at);
+      assert.ok(dot(line, axis) / length(line) > 1 - 1e-10, context);
+      if (a.site !== HUB) continue;
+      for (let i = 0; i < 4; i++) for (let n = 0; n < 3; n++) {
+        const stay = span(ground, i, n);
+        for (let j = 0; j <= 300; j++) {
+          const to = delta(stay.at(j / 300), a.at);
+          const along = dot(axis, to);
+          if (along < 0) continue;
+          const clearance = Math.sqrt(dot(to, to) - along * along);
+          assert.ok(clearance > a.r + 0.3, context + ' passes too close to stay ' + i);
+        }
+      }
+    }
+    for (let metres = 0; metres <= distance; metres += 2) {
+      const t = metres / distance;
+      const [x, y, z] = between(first.at, second.at, t);
+      let top = Math.abs(x) < 400 && Math.abs(z) < 400 ? ground(x, z) : -150;
+      for (const o of hills) if (Math.hypot(o.x - x, o.z - z) < o.r * 2) top = Math.max(top, islandHeight(o, x, z));
+      // A 3 cm wavelength for the clearance estimate.
+      const zone = Math.sqrt(0.03 * distance * t * (1 - t));
+      assert.ok(y - top > 0.6 * zone, context + ' obstructed at ' + metres + ' m');
+    }
+  }
+});
+
+test('The lines have headroom over the service road and keep their order on the bends', () => {
+  function check([x, y, z]) {
+    const { d, p } = nearRoad(x, z);
+    if (d <= ROAD_HALF + 0.45) assert.ok(y - p.y > 5, 'Only ' + (y - p.y) + ' m at ' + [x, z]);
+  }
+  for (let i = 0; i < 4; i++) for (let n = 0; n < 3; n++) {
+    const stay = span(ground, i, n);
+    for (let j = 0; j <= 200; j++) check(stay.at(j / 200));
+  }
+  const route = poleRoute(ground);
+  for (let i = 1; i < route.length; i++) {
+    const a = route[i - 1].wires, b = route[i].wires;
+    for (let j = 0; j <= 48; j++) {
+      const t = j / 48;
+      const points = a.map((p, n) => {
+        const q = between(p, b[n], t);
+        q[1] -= 0.7 * 4 * t * (1 - t);
+        check(q);
+        return q;
+      });
+      assert.ok(length(delta(points[0], points[2])) > 0.8);
+    }
+  }
+});
+
+const floor = { floor: (x, z, y) => y < 0 ? -100 : 0, push: () => false };
+const keys = () => ({ f: 0, r: 0, jump: false, run: false, up: 0 });
+function run(hz, jump, swing) {
+  const p = new Player();
+  p.place(0, 0, 0, 0);
+  p.onGround = true;
+  const c = { ...keys(), dash: !swing, jump };
+  if (swing) {
+    p.vx = 18;
+    p.y = 6;
+    p.onGround = false;
+    c.r = 1;
+    p.motion.catch(p, 0, 20, -19);
+  }
+  let height = p.y;
+  for (let i = 0; i < hz * 2; i++) {
+    if (swing && i === Math.round(hz * 0.51)) c.dash = true;
+    if (swing && i === Math.round(hz * 0.85)) {
+      const speed = [p.vx, p.vy, p.vz];
+      p.motion.release();
+      assert.deepEqual([p.vx, p.vy, p.vz], speed);
+      c.r = 0;
+    }
+    p.update(1 / hz, c, floor, null);
+    height = Math.max(height, p.y);
+    assert.ok(Number.isFinite(p.x + p.y + p.z) && p.y >= 0);
+  }
+  return { forward: -p.z, height };
+}
+
+for (const hz of [15, 60, 144]) {
+  test('Dash can carry into a hop or out of a swing at ' + hz + ' Hz', () => {
+    const dash = run(hz, false, false);
+    assert.ok(dash.forward > 5 && dash.forward < 9);
+    assert.ok(run(hz, true, false).forward > 42);
+    assert.ok(run(hz, false, true).height > 12);
+  });
+}
+
+test('A moving anchor transmits velocity. A vehicle reset lets go of the line.', () => {
+  const p = new Player();
+  p.place(0, 0, 0, 0);
+  p.motion.catch(p, 0, 10, -25);
+  p.motion.move(0.5, 10, -25, 0.025);
+  assert.equal(p.motion.pin.vx, 20);
+  p.motion.move(250, 10, -25, 0.025);
+  assert.equal(p.motion.attached, false);
+});

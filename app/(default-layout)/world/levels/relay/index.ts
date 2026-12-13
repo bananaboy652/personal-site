@@ -13,11 +13,9 @@
 // the cloud: under the pointer a mast's lamp burns a little brighter and
 // steadier, and pressing it sends it a light. The signal lamp on the hut's
 // roof turns to it by itself, as a thing on a motor does, and gives one long
-// flash; the mast answers, and the answer is passed on down the chain to the
-// tower, which replies last. (Press the tower itself and the lamp holds its
-// light on it: three seconds, and the tower answers.) The horn carries, and
-// the chain answers that too, one mast at a time. The plate under the lamp
-// says what the station is for: light answers light.
+// flash. The answer works its way out along the actual links. Holding
+// the beam by hand for longer, up on the roof, gets the tower's attention.
+// The horn carries too. In the hut the test set shows who is answering.
 //
 // From the air the aeroplane does by hand what the lamp does from the roof:
 // fly close past a mast and it wakes, with a note of its own, and stays awake
@@ -53,8 +51,7 @@ import { Builder, type V3 } from '../../engine/builder';
 import { Deck, DeckShape } from '../../engine/deck';
 import { Detail } from '../../engine/detail';
 import type { Engine, Interactable, IntroKind, Level, Shot, Spot, Walk } from '../../engine/engine';
-import { G } from '../../engine/font';
-import { EMBER as HUD_EMBER, type Hud } from '../../engine/hud';
+import type { Hud } from '../../engine/hud';
 import { FarTower, Gate, Radio } from '../../engine/kit';
 import { type RGB, TAU, clamp, hex, lerp, noise2, rad, rng, scaleRGB, smooth } from '../../engine/math';
 import { Plane } from '../../engine/plane';
@@ -62,6 +59,7 @@ import { type Player, Vehicle } from '../../engine/player';
 import { customMaterial, psxMaterial } from '../../engine/shaders';
 import { Sky } from '../../engine/sky';
 import { store } from '../../engine/store';
+import { pluck } from '../../engine/steel';
 import { Timeline, easeOut } from '../../engine/timeline';
 import { type Below, buildBelow } from './below';
 import { Cat } from './cat';
@@ -72,11 +70,15 @@ import {
   cloudGeometry, groundKind, islandHeight, nearPath, nearRoad,
 } from './land';
 import {
-  ANCHOR_R, BEACON_Y, BUGGY_EYE, BUGGY_WHEEL, BULB, type Builders, DECKS, DECK_R, GUY_AT, HORN, HUT_WIN, INSIDE, LAMP_PIVOT, MAST_HW, MAST_LADDER, PLINTH, ROOF_LADDER, ROOF_Y, ROOM,
-  anchors, bench, bicycle, buggy, crates, fence, hang, hutInside, hutShell, lampPost, makeBuilders, mastDetail, mastFaces, mastFittings, oldWall, picnicTable,
-  pole, rocks, signalLamp, smallMast, strut, trigPoint, yardGround,
+  BEACON_Y, BUGGY_EYE, BUGGY_WHEEL, BULB, type Builders, DECKS, DECK_R, GUY_AT, HORN, HUT_WIN, INSIDE, LAMP_PIVOT, MAST_HW, MAST_LADDER, PLINTH, ROOF_LADDER, ROOF_Y, ROOM,
+  bench, bicycle, buggy, crates, fence, hutInside, hutShell, lampPost, makeBuilders, mastDetail, mastFaces, mastFittings, oldWall, picnicTable,
+  rocks, signalLamp, smallMast, strut, trigPoint, yardGround,
 } from './station';
-import { CAGE, CRATE_AT, DISHES, DOOR_LAMP, MAST_DOOR, mastCage, mastWalls } from './station';
+import { CAGE, CRATE_AT, DOOR_LAMP, MAST_DOOR, mastCage, mastWalls } from './station';
+import { DISHES, HUB, spread } from './links';
+import { powerLine } from './feeders';
+import { Stays, inspectionPath } from './stays';
+import { Monitor } from './monitor';
 import { BACKGATE } from './land';
 import { BAY, backWay, makeHull, onBackWay, wayLamps, yardLamps, yardWays, yardWorks } from './yard';
 import {
@@ -470,11 +472,14 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   private later: { t: number; fn: () => void }[] = [];
   private tmp = new Vector3();
   private tmp2 = new Vector3();
-  private at = { x: 0, y: 0 };
+  private monitor?: Monitor;
+  private channel = -1;
+  private lastTest = -Infinity;
 
   // materials
   private groundMat!: ShaderMaterial;
   private cloudMat!: ShaderMaterial;
+  private stays = new Stays();
   private wireMat!: ShaderMaterial;
   private latticeMesh: Mesh | null = null;
   private innerMat!: ShaderMaterial;
@@ -556,9 +561,6 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   /** hand over hand up the mast: how far through the reach for the next rung, 0..1, and how many have been taken */
   private rideBeat = 0;
   private rideGrips = 0;
-  /** the words over the mast's door: how much longer they are up, and whether they have been said */
-  private shoutT = 0;
-  private toldClimb = false;
   private inGate = false;
   /** when the station next passes a light down the chain without being asked */
   private nextRound = 1e9;
@@ -641,7 +643,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       this.gate.interactable,
       // (the horn is the page's to sound: on foot it is not something to use)
       { id: 'horn', label: 'Sound the horn', center: new Vector3(HORN[0], HORN[1], HORN[2]), radius: 2.4, reach: 26, frameOnly: true, hidden: () => this.inside, onClick: () => this.horn() },
-      { id: 'beacon', label: 'The beacon', center: new Vector3(MAST[0], YARD + BEACON_Y, MAST[1]), radius: 3.2, reach: 95, hidden: () => this.inside, onClick: () => this.ripple(0) },
+      { id: 'beacon', label: 'The beacon', center: new Vector3(MAST[0], YARD + BEACON_Y, MAST[1]), radius: 3.2, reach: 7, hidden: () => this.inside, onClick: () => this.ripple(0) },
       // The masts of the chain, the tower and this station's own lamp are the things to touch. A mast is
       // given room round its lamp generous enough for a thumb. (Pressing the lamp itself sends a light to
       // the nearest of them: the whole way down the chain.)
@@ -650,12 +652,12 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
         label: `Relay ${rl.num}`,
         center: rl.top,
         radius: Math.max(12, rl.top.length() * 0.03),
-        reach: 1e5,
+        frameOnly: true,
         marker: false,
         hidden: () => this.inside || this.under > 0.3 || rl.far > this.now.reach + 0.05,
         onClick: () => this.send(rl),
       })),
-      { id: 'tower', label: 'The tower', center: this.tower.mid, radius: 190, reach: 1e5, marker: false, hidden: () => this.inside || this.under > 0.3, onClick: () => this.send(null) },
+      { id: 'tower', label: 'The tower', center: this.tower.mid, radius: 190, frameOnly: true, marker: false, hidden: () => this.inside || this.under > 0.3, onClick: () => this.send(null) },
       { id: 'lamp', label: 'The signal lamp', center: this.pivot, radius: 0.9, marker: false, frameOnly: true, onClick: () => this.send(this.relays[0]) },
       this.buggy.interactable,
       this.plane.interactable,
@@ -816,15 +818,22 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     audio.tone({ f: f * 1.498, dur, type: 'sawtooth', gain: gain * 0.55, attack: 0.22, lp, at, pan, send: 0.85 });
   }
 
-  /** A light runs down the chain: each relay flares in turn, nearest first, with a note of its own.
+  /** The hop nearest the call answers next, even when the first
+   *  light is all the way out on another hill. */
+  private chain(source: number) {
+    const pending = spread(source);
+    return pending.filter((id) => id !== HUB).map((id) => this.relays.find((rl) => rl.island.seed === id)!);
+  }
+
+  /** A light runs down the chain. Each relay flares in turn with a note of its own.
    *  When it has gone the whole way (further than can be seen, most evenings) the tower, which is
    *  the end of the chain, replies: unless `last` says it has spoken already. */
   ripple(delay = 0, soft = false, horns = false, last = true) {
     const audio = this.engine.audio;
     if (last) this.after(delay + 0.35 + this.relays.length * 0.42 + 2.2, () => this.towerReplies(soft));
-    const list = this.relays.filter((rl) => rl.far <= this.now.reach + 0.05 || !this.engine.settings.motion);
+    const list = this.chain(HUB).filter((rl) => rl.far <= this.now.reach + 0.05 || !this.engine.settings.motion);
     list.forEach((rl, i) => {
-      const at = delay + 0.35 + i * 0.42 + rl.far * 0.6;
+      const at = delay + 0.35 + i * 0.42;
       this.after(at, () => {
         rl.flare = 1;
         const pan = clamp(rl.top.x / 2500, -0.8, 0.8);
@@ -839,8 +848,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   /** Send a light. The lamp on the hut's roof turns to a mast of the chain (or, with none given, to the
    *  tower) by itself, as a thing on a motor does: about a second, starting and stopping gently. Then
    *  its shutter opens for one long flash. A mast answers that, and its answer is passed on down the
-   *  chain (see answer). The tower wants the light held on it, and the lamp holds it: three seconds
-   *  (watchTower counts them, as it does for somebody working the lamp by hand). */
+   *  chain (see answer). Somebody on the roof can hold the shutter open. */
   send(rl: Relay | null) {
     const e = this.engine;
     if (!this.power.signal) {
@@ -856,7 +864,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       // (a still picture: it is simply done)
       this.beamDir.copy(to);
       if (rl) this.answer(rl);
-      else this.solve();
+      else this.towerReplies(true);
       return;
     }
     const turn = clamp(0.55 + this.beamDir.angleTo(to) * 0.5, 0.8, 1.7);
@@ -876,29 +884,33 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
 
   /** A mast has had a light: it answers, and the answer goes on from it down the chain, mast to mast,
    *  further and further off, out to the tower, which is the last to reply. */
-  private answer(first: Relay) {
+  private answer(first: Relay, test = false) {
     const audio = this.engine.audio;
-    const from = this.relays.indexOf(first);
-    const list = this.relays.slice(from).filter((rl) => rl === first || rl.far <= this.now.reach + 0.05 || !this.engine.settings.motion);
+    const sent = this.lastTest;
+    const list = this.chain(first.island.seed).filter((rl) => test || rl === first || rl.far <= this.now.reach + 0.05 || !this.engine.settings.motion);
     list.forEach((rl, i) =>
-      this.after(i === 0 ? 0 : 0.55 + i * 0.42 + (rl.far - first.far) * 0.6, () => {
+      this.after(i === 0 ? 0 : 0.3 + i * 0.42, () => {
+        if (test && (this.lastTest !== sent || !this.power.hut)) return;
         rl.flare = 1;
         audio.chime(rl.note, { gain: (i === 0 ? 0.18 : 0.13) * (1 - rl.far * 0.6), decay: i === 0 ? 4 : 3.6, octave: 1 });
       }),
     );
-    this.after(0.55 + (this.relays.length - from) * 0.42 + 2.2, () => this.towerReplies(false));
+    if (!test) this.after(0.55 + list.length * 0.42 + 2.2, () => this.towerReplies(false));
   }
 
   /** From the air. The aeroplane does by hand what the lamp does from the roof: flown close past a mast
    *  of the chain (within a hundred and fifty metres of its lamp) it wakes it. Every pass gets the
    *  mast's own note and a flare that holds, so that flying down the chain plays a slow phrase; the
-   *  first pass wakes it for good, and says which it was and how many are awake. */
+   *  first pass leaves a steady glow there on this and later visits. */
   private flyPast() {
     const pl = this.plane;
     const flying = this.engine.explore.vehicle === pl && !pl.grounded;
+    const p = this.engine.player;
+    const walking = this.engine.exploring && !this.engine.explore.vehicle;
     for (const rl of this.relays) {
       // (it is by a mast until it is well clear of it again: circling one does not ring it over and over)
-      const by = flying && Math.hypot(pl.x - rl.top.x, pl.y - rl.top.y, pl.z - rl.top.z) < (rl.by ? 280 : 150);
+      const by = (flying && Math.hypot(pl.x - rl.top.x, pl.y - rl.top.y, pl.z - rl.top.z) < (rl.by ? 280 : 150))
+        || (walking && Math.hypot(p.x - rl.top.x, p.y - rl.top.y, p.z - rl.top.z) < (rl.by ? 19 : 8));
       if (by && !rl.by) this.wake(rl);
       rl.by = by;
     }
@@ -912,7 +924,6 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     rl.woken = true;
     store.note(this.id, `woke-${rl.num}`);
     const n = this.relays.filter((o) => o.woken).length;
-    this.engine.hud.toast(`Relay ${rl.num} answers   ${n} / ${this.relays.length}`, 4.5);
     if (n === this.relays.length) this.after(2.8, () => this.chainAwake());
   }
 
@@ -939,7 +950,6 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.tower.awake = 1;
     this.tower.flash();
     audio.tone({ f: [audio.hz(-24), audio.hz(-12)], dur: 3.2, type: 'sine', gain: 0.17, attack: 1, send: 0.95 });
-    e.hud.toast('The tower answers', 4);
     e.people.towerAnswers();
     this.relays.forEach((rl, i) =>
       this.after(3.2 + i * 0.56, () => {
@@ -986,7 +996,6 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.tower.flash();
     const audio = this.engine.audio;
     audio.tone({ f: [audio.hz(-24), audio.hz(-12)], dur: 2.6, type: 'sine', gain: 0.16, attack: 0.9, send: 0.9 });
-    this.engine.hud.toast('The tower answers', 3);
     this.engine.people.towerAnswers();
     [0, 7, 12, 14].forEach((s, i) => audio.chime(s, { at: 0.3 + i * 0.18, gain: 0.12, decay: 3.4 }));
     this.ripple(1.2, true, false, false);
@@ -1130,6 +1139,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     });
     const sheet = new Mesh(cloudGeometry(), this.cloudMat);
     sheet.frustumCulled = false;
+    sheet.userData.noHook = true;
     sheet.renderOrder = -2;
     this.root.add(sheet);
   }
@@ -1140,7 +1150,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     const b = new Builder();
     const hill = (o: Island) => {
       const SEG = 18;
-      const rings = [0, 0.14, 0.3, 0.46, 0.62, 0.8, 1, 1.4, 2.1];
+      const rings = [0, ...(o.mast ? [6 / o.r, 16 / o.r] : []), 0.14, 0.3, 0.46, 0.62, 0.8, 1, 1.4, 2.1];
       const P = (j: number, i: number): V3 => {
         const a = (i / SEG) * TAU + o.seed;
         const d = rings[j] * o.r;
@@ -1210,14 +1220,14 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     // (the road brought in through the gate, and the ways the yard is worked by: laid on its gravel)
     yardWays(b.gravel);
     fence(b);
-    mastFittings(b, DISHES);
+    mastFittings(b);
     mastCage(b);
     const faces = new Builder();
     mastFaces(faces);
     this.latticeMesh = this.mesh(faces, psxMaterial(shared, { map: this.rt.latticeFar, vertexColors: true, cut: true, twoSided: true }));
     hutShell(b);
     this.lampAt = lampPost(b, mx - 6.2, YARD, mz + 8.6, 0.5);
-    const made = anchors(b, ground);
+    inspectionPath(b, ground);
     picnicTable(b, mx + 3.6, YARD, mz + 8.9, 0.25);
     bicycle(b, BIKE[0], YARD - 0.02, BIKE[1], 0);
     const door = oldWall(b, ground);
@@ -1258,39 +1268,46 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     const tarMat = psxMaterial(shared, { map: this.rt.tarmac, vertexColors: true, texFade: [70, 220] });
     for (const m of [this.mesh(tar, tarMat), this.mesh(verge, this.groundMat)]) if (m) this.solid.add(m);
 
-    // heather and bent grass: thick on the tor and along the path, thinner everywhere else
+    // Bent grass, then drifts of heather that follow the gullies. A
+    // clump is low and wide. Leave a bare place in the lee of the rocks.
     const tufts = new Builder();
-    const heath = new Builder();
     const r = rng(1213);
-    const keep = (x: number, z: number) => !(x > x0 - 1 && x < x1 + 1 && z > z0 - 1 && z < z1 + 1) && nearRoad(x, z).d > ROAD_HALF + 1.2 && nearPath(x, z) > 0.9;
-    for (let i = 0; i < 1060; i++) {
-      const near = i < 420;
-      // (the last of them are sown where the page's camera looks: down the slope in front of the tor)
-      const front = i >= 900;
-      const a = front ? Math.PI - rad(-34 + r() * 50) : r() * TAU;
-      const d = front ? 3.5 + r() * 20 : near ? 3 + r() * 30 : 12 + r() * 110;
-      const x = Math.sin(a) * d + (near || front ? 0 : -2 + (r() - 0.5) * 40);
-      const z = Math.cos(a) * d + (front ? 0 : near ? -6 : -60);
+    const keep = (x: number, z: number) => !(x > x0 - 1 && x < x1 + 1 && z > z0 - 1 && z < z1 + 1)
+      && !lain(x, z) && !onBackWay(x, z) && nearRoad(x, z).d > ROAD_HALF + 1 && nearPath(x, z) > 0.86;
+    const clump = (x: number, y: number, z: number, size: number, bloom: boolean) => {
+      const c: RGB = bloom ? [1.12, 0.96, 1.15] : [0.87, 0.93, 0.75];
+      for (let i = 0; i < 2; i++) {
+        const w = size * (0.68 + r() * 0.46), u = (Number(bloom) * 2 + (r() > 0.46 ? 1 : 0)) * 0.25;
+        tufts.reset().translate(x, y - 0.075, z).rotateY(r() * 1.2 + i * 1.57);
+        tufts.quad([-w, 0, 0], [w, 0, 0], [w + 0.04, size, 0], [-w + 0.04, size, 0], [u, 0, u + 0.25, 1], c);
+      }
+    };
+    for (let i = 0; i < 1270; i++) {
+      const near = i < 520;
+      const a = r() * TAU, d = near ? 2.7 + r() * 26 : 12 + r() * 107;
+      const x = Math.sin(a) * d + (near ? 0 : (r() - 0.5) * 35);
+      const z = Math.cos(a) * d - (near ? 4 : 61);
       if (!keep(x, z)) continue;
       const y = ground(x, z);
       if (y < CLOUD + 12) continue;
-      const s = 0.45 + r() * 0.6;
-      const pale = r();
-      const c: RGB = pale > 0.6 ? [0.95, 0.9, 0.62] : [0.62, 0.72, 0.5];
-      const yaws = [r() * 3.1, r() * 3.1 + 1.4];
-      const bush = r() < 0.2 ? 0.5 + r() * 0.5 : 0;
-      // (nothing grows where somebody lies. The dice are thrown all the same, so every other tuft is where it was.)
-      // (nor on the beaten way out of the back gate)
-      if (!lain(x, z) && !onBackWay(x, z)) {
-        for (const yaw of yaws) {
-          tufts.reset().translate(x, y - 0.04, z).rotateY(yaw);
-          tufts.quad([-s * 0.6, 0, 0], [s * 0.6, 0, 0], [s * 0.6, s, 0], [-s * 0.6, s, 0], [0, 0, 1, 1], c);
-        }
-      }
-      if (bush && !lain(x + 0.7, z + 0.4) && !lain(x + 0.2, z + 0.4) && !lain(x + 1.2, z + 0.4) && !onBackWay(x + 0.7, z + 0.4)) heath.reset().translate(x + 0.7, y + 0.05, z + 0.4).blob(bush, { seed: i, detail: 0, jitter: 0.3, squash: [1.3, 0.45, 1.1], color: [0.36, 0.26, 0.36], colorTop: [0.6, 0.42, 0.56], uvScale: 0.6 });
+      const bloom = noise2(x / 6, z / 4, 711) + r() * 0.17 > 0.81;
+      clump(x, y, z, 0.32 + r() * (near ? 0.55 : 0.89), bloom);
     }
-    this.mesh(tufts, psxMaterial(shared, { map: this.tex.tuft, vertexColors: true, cut: true, twoSided: true, wind: [0.07, 1.2, 1], windUv: true, texFade: [50, 140] }));
-    this.mesh(heath, this.groundMat);
+    for (let i = 0; i < 147; i++) {
+      const near = i < 68;
+      const x = near ? r() * 32 - 21 : r() * 78 - 39;
+      const z = near ? -r() * 23 - 1.2 : -r() * 135 - 9;
+      const bloom = noise2(x / 5, z / 3, 501) > 0.39;
+      const n = 5 + Math.floor(r() * 11);
+      for (let j = 0; j < n; j++) {
+        const X = x + (r() - 0.5) * 5, Z = z + (r() - 0.5) * 2.1;
+        if (!keep(X, Z)) continue;
+        const y = ground(X, Z);
+        if (y > CLOUD + 8) clump(X, y, Z, 0.41 + r() * 0.45, bloom && r() > 0.13);
+      }
+    }
+    const grass = this.mesh(tufts, psxMaterial(shared, { map: this.rt.bents, vertexColors: true, cut: true, twoSided: true, wind: [0.06, 1.02, 1], windUv: true }));
+    if (grass) grass.userData.noHook = true;
 
     // the footpath from the tor down to the road: trodden earth, a stride wide
     const trod = new Builder();
@@ -1318,33 +1335,16 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     }
     this.mesh(trod, this.mats.gravel);
 
-    // poles down the road, with the line on them; and the wire across from the last one to the hut
     const wires: number[] = [];
-    let last: [V3, V3] | null = null;
-    for (let s = 14; s < ROAD[ROAD.length - 1].s - 8; s += 31) {
-      const p = ROAD.find((o) => o.s >= s);
-      if (!p) break;
-      const x = p.x + p.dz * 4.4, z = p.z - p.dx * 4.4;
-      const arms = pole(b, x, ground(x, z), z, p.dz, -p.dx);
-      if (last) for (const n of [0, 1]) hang(wires, last[n], arms[n], 0.7);
-      else for (const n of [0, 1]) hang(wires, [HUT.x - HUT.hw + 0.6 + n * 0.5, ROOF_Y - 0.1, HUT.z + HUT.hd], arms[n], 0.5, 6);
-      last = arms;
-    }
+    powerLine(b, ground, wires);
     // the guys: three sets, four ways, each set made off to one block
-    made.forEach((a, i) => {
-      const ang = (i / 4) * TAU + Math.PI / 4;
-      const cx = mx + Math.sin(ang) * MAST_HW * 1.2, cz = mz + Math.cos(ang) * MAST_HW * 1.2;
-      GUY_AT.forEach((h, n) => {
-        const topP: V3 = [cx, YARD + PLINTH + h, cz];
-        hang(wires, a, topP, 0.35 + n * 0.25, 10);
-        // marker balls on the top set
-        if (n === 2) for (const t of [0.3, 0.5, 0.7]) b.paint.reset().translate(lerp(a[0], topP[0], t), lerp(a[1], topP[1], t) - 0.35, lerp(a[2], topP[2], t)).blob(0.34, { seed: i, detail: 0, jitter: 0, color: t === 0.5 ? [1.5, 1.5, 1.5] : [1.6, 0.6, 0.2] });
-      });
-    });
+    this.stays.build(b, ground, wires);
     // the masts of the chain: one stroke each
     for (const rl of this.relays) wires.push(rl.top.x, rl.top.y - rl.island.mast, rl.top.z, rl.top.x, rl.top.y, rl.top.z);
     const wg = new BufferGeometry();
-    wg.setAttribute('position', new Float32BufferAttribute(wires, 3));
+    const positions = new Float32BufferAttribute(wires, 3);
+    this.stays.attach(positions);
+    wg.setAttribute('position', positions);
     this.wireMat = customMaterial(shared, {
       uniforms: { uLine: { value: new Vector3() } },
       vertex: /* glsl */ `
@@ -1618,6 +1618,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     } else this.rustleT = 4;
 
     this.flyPast();
+    this.stays.update(time);
     this.beat(dt, time, w);
     this.aimLamp(dt, time);
     this.watchTower(dt);
@@ -1672,6 +1673,11 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       const on = this.lit.tiers > s.tier ? mastOn : 0;
       this.glows.setColor(s.id, 2.1 * on * s.k, 0.16 * on * s.k, 0.11 * on * s.k);
     }
+    const monitor = this.inside ? this.monitor : null;
+    if (monitor) {
+      monitor.light(HUB, this.power.hut && mastOn ? 0.27 + 0.66 * this.pulse : 0);
+      for (let i = 0; i < DISHES.length; i++) monitor.light(-i - 1, this.power.hut && i === this.channel ? 1 : 0);
+    }
     // the chain: each on its own time, all a little out of step. With this one dark they hurry, as if asking.
     this.darkFor = mastOn ? 0 : this.darkFor + dt;
     const hurry = this.darkFor > 4 ? 2.6 : 1;
@@ -1695,6 +1701,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       const v = Math.min(1.6, level * seen * (1 + 0.3 * rl.hot) + rl.flare * 1.3 * Math.max(seen, 0.5));
       this.glows.setColor(rl.glow, 2.6 * v, 0.2 * v + 0.6 * rl.flare * rl.flare, 0.14 * v + 0.45 * rl.flare * rl.flare);
       this.glows.setSize(rl.glow, rl.size * (1 + 0.22 * rl.hot));
+      monitor?.light(rl.island.seed, this.power.hut ? Math.max(rl.flare, rl.woken ? 0.26 : own * 0.11) : 0);
     }
   }
 
@@ -1839,9 +1846,9 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       const sn = Math.sin(ang);
       if (sn > 1e-3) this.beamDir.copy(s.from).multiplyScalar(Math.sin((1 - k) * ang) / sn).addScaledVector(to, Math.sin(k * ang) / sn).normalize();
       else this.beamDir.copy(to);
-      // then the shutter: one long flash at a mast; on the tower, held until it has had its three seconds
+      // then a single flash, just long enough to catch a reply
       const after = s.t - s.turn;
-      const long = s.rl ? 1.5 : 3.7;
+      const long = 1.5;
       if (after >= 0) {
         lit = after < long ? 1 : 0;
         snap = lit ? 16 : 8;
@@ -1909,7 +1916,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     }
     // (left alone it burns as it always does, a little brighter under the pointer, and now and then the
     // station sends a light round to it)
-    this.tower.awake += ((e.hovered?.id === 'tower' ? 1.3 : 1) - this.tower.awake) * (1 - Math.exp(-dt * 2.5));
+    this.tower.awake += (1 + 0.34 * this.hold + (e.hovered?.id === 'tower' ? 0.3 : 0) - this.tower.awake) * (1 - Math.exp(-dt * 2.5));
     if (this.time > this.nextRound) {
       this.nextRound = this.time + 150 + this.r() * 190;
       if (this.power.mast) this.round();
@@ -2040,9 +2047,11 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
         const g = new Group();
         const b = makeBuilders();
         hutInside(b);
+        this.monitor = new Monitor(b, this.relays);
+        this.mesh(this.monitor.face, psxMaterial(e.shared, { map: this.monitor.texture, emissive: [2.25, 1.05, 0.32] }), g);
         this.bakeAll(b, g, ['wood']);
         // the set on the desk, and the chart on the wall
-        const [dx, dy, dz] = INSIDE.desk;
+        const [, dy, dz] = INSIDE.desk;
         const set = new Builder();
         set.translate(INSIDE.set[0], dy, dz + 0.02).rotateY(Math.PI);
         set.quad([-0.34, 0, 0.14], [0.34, 0, 0.14], [0.34, 0.34, 0.14], [-0.34, 0.34, 0.14], [0, 0, 1, 1]);
@@ -2051,9 +2060,8 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
         set.quad([-0.34, 0.34, 0.14], [0.34, 0.34, 0.14], [0.34, 0.34, -0.14], [-0.34, 0.34, -0.14], [0, 0, 0.1, 0.1], [0.6, 0.6, 0.6]);
         this.mesh(set, psxMaterial(e.shared, { map: this.rt.setFace, vertexColors: true, emissive: [1.3, 0.8, 0.35] }), g);
         const ch = new Builder();
-        const [cx, cy, cz] = INSIDE.chart;
-        void dx;
-        ch.translate(cx, cy - 0.3, cz).quad([-0.5, 0, 0], [0.5, 0, 0], [0.5, 0.62, 0], [-0.5, 0.62, 0], [0, 0, 1, 1]);
+        ch.translate(ROOM.x1 - 1.38, ROOM.y + 1.18, ROOM.z1 - 0.025).rotateY(Math.PI)
+          .quad([-0.5, 0, 0], [0.5, 0, 0], [0.5, 0.62, 0], [-0.5, 0.62, 0], [0, 0, 1, 1]);
         this.mesh(ch, psxMaterial(e.shared, { map: this.rt.chart }), g);
         this.root.add(g);
         return g;
@@ -2091,7 +2099,12 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
           const g = new Group();
           const b = makeBuilders();
           const base = rl.top.y - o.mast;
-          smallMast(b, o.x, base, o.z, o.mast);
+          smallMast(b, o.x, base, o.z, o.mast, o.seed, rl.num);
+          this.solid.circle(o.x + 2.6, o.z + 0.4, 0.62, base, base + 1.8);
+          this.solid.slab(o.x + 1.94, o.z, o.x + 3.26, o.z + 0.8, base + 1.83);
+          this.solid.slab(o.x - 0.93, o.z + 1.18, o.x + 0.93, o.z + 1.75, base + o.mast - 2.25);
+          for (const x of [-0.6, 0.6]) for (const z of [-0.6, 0.6])
+            this.solid.circle(o.x + x, o.z + z, 0.11, base, base + o.mast);
           this.bakeAll(b, g, ['conc']);
           this.root.add(g);
           return g;
@@ -2259,8 +2272,8 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     const foot = (id: string, label: string | (() => string), center: Vector3, radius: number, onClick: () => void, o: Partial<Interactable> = {}): Interactable => ({ id, label, center, radius, walkOnly: true, marker: false, onClick, ...o });
     const [mx, mz] = MAST;
     const out: Interactable[] = [
-      foot('plate', 'Light answers light', v(LAMP_PIVOT, -0.95), 0.4, () => this.tap(), { reach: 3 }),
-      foot('man', () => (this.manned ? 'Let go of the lamp' : 'Take hold of the lamp'), this.pivot, 0.7, () => this.man(!this.manned), { reach: 3.2 }),
+      foot('plate', 'Tap plate', v(LAMP_PIVOT, -0.95), 0.4, () => this.tap(), { reach: 3 }),
+      foot('man', () => (this.manned ? 'Let go of the lamp' : 'Take hold of the lamp'), this.pivot, 0.7, () => this.man(!this.manned), { reach: 3.2, quiet: () => this.manned && this.hold > 0.06 }),
       foot('bench', () => (this.sitting ? 'Get up' : 'Sit a while'), new Vector3(BENCH[0] - 0.58, this.land.ground(BENCH[0], BENCH[1]) + 0.5, BENCH[1]), 0.55, () => this.sit(BENCH[0] - 0.56, BENCH[1] + 0.05, 0), { reach: 3 }),
       foot('brow', () => (this.sitting ? 'Get up' : 'Sit a while'), new Vector3(BROW[0], this.land.ground(BROW[0], BROW[1]) + 0.5, BROW[1]), 0.9, () => this.sit(BROW[0], BROW[1], BROW_YAW), { reach: 3 }),
       foot('bell', 'Ring the bell', new Vector3(BIKE[0] + 0.3, YARD + 0.95, BIKE[1]), 0.5, () => this.bell(), { reach: 2.6 }),
@@ -2270,14 +2283,13 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       foot('log', 'The station log', v(INSIDE.log), 0.28, () => this.readLog(), { reach: 2.4 }),
       foot('kettle', () => (this.kettle < 0 ? 'Put the kettle on' : this.kettle < 14 ? 'The kettle is on' : 'Make the tea'), v(INSIDE.kettle), 0.3, () => this.tea(), { reach: 2.4 }),
       foot('breakers', 'The breakers', v(INSIDE.breakers), 0.42, () => this.breakers(), { reach: 2.6 }),
-      foot('chart', 'The chart', v(INSIDE.chart), 0.45, () => this.readChart(), { reach: 2.8 }),
+      foot('lines', 'Test line', v(INSIDE.chart), 0.83, () => this.testLine(), { reach: 2.8, quiet: () => this.time - this.lastTest < 10 }),
       foot('bunk', 'Lie down', v(INSIDE.bunk), 0.55, () => this.sleep(), { reach: 2.4 }),
     ];
-    // the four blocks: a guy is a string, if you are big enough
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * TAU + Math.PI / 4;
-      const x = mx + Math.sin(a) * ANCHOR_R, z = mz + Math.cos(a) * ANCHOR_R;
-      out.push(foot(`stay-${i}`, 'Pluck the stay', new Vector3(x, this.land.ground(x, z) + 1.3, z), 0.9, () => this.twang(i), { reach: 3.4 }));
+    // Each attachment sounds its own length of steel.
+    for (let i = 0; i < 4; i++) for (let n = 0; n < 3; n++) {
+      const p = this.stays.point(i, n);
+      out.push(foot('stay-' + i + '-' + n, 'Pluck the stay', v(p), 0.275, () => this.twang(i, n), { reach: 3.6 }));
     }
     // The mast's ladder is taken hold of at its foot, to go up, or at its head, to come down: nowhere between.
     // At the foot it is only there for somebody who has come in by the cage's door: not through the lattice.
@@ -2404,7 +2416,6 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   private tap() {
     this.engine.audio.noise({ dur: 0.03, gain: 0.3, f: 2400, q: 3 });
     this.engine.audio.tone({ f: 620, dur: 0.06, gain: 0.14 });
-    this.engine.hud.toast('LIGHT ANSWERS LIGHT', 3);
   }
 
   private man(on: boolean) {
@@ -2419,7 +2430,6 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.mannedAt = [e.player.x, e.player.z];
     e.audio.noise({ dur: 0.06, gain: 0.36, type: 'lowpass', f: 420, attack: 0.002, send: 0.3 });
     e.audio.tone({ f: on ? [150, 300] : [300, 150], dur: 0.25, type: 'triangle', gain: 0.14, lp: 1200, send: 0.3 });
-    if (on) e.hud.toast('It follows your eye.', 3.5);
   }
 
   /** Take hold of a ladder at a height. From then on forward and back are up and down. */
@@ -2486,12 +2496,11 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     }
   }
 
-  private twang(i: number) {
+  private twang(i: number, n: number) {
+    this.stays.pluck(i, n, this.time);
     const a = this.engine.audio;
-    const f = a.hz([-12, -7, -5, -2][i], 0);
-    a.tone({ f: [f * 1.04, f], dur: 3.8, type: 'triangle', gain: 0.17, attack: 0.004, vib: [6, 18], lp: 900, send: 0.8 });
-    a.tone({ f: f * 2.01, dur: 2.2, type: 'sine', gain: 0.08, attack: 0.004, vib: [6, 12], send: 0.8 });
-    a.noise({ dur: 0.05, gain: 0.14, f: 900, q: 2 });
+    const f = a.hz([-12, -7, -5, -2][i] + [7, 3, 0][n], 0);
+    pluck(a, f, n);
   }
 
   private readCrates() {
@@ -2521,10 +2530,9 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       '19:40  Cloud at the gate again. Road shut below the grid.',
       '21:15  Relay 4 slow to answer. Told them.',
       '23:50  Signal from the crag. Not one of ours.',
-      '00:10  Tried the roof lamp on it. Held it three seconds. It answered.',
-      '00:12  Light answers light. Put that on a plate.',
+      '00:49  Picking up a train again on B.',
+      '03:10  Five sets of footprints at the gate. Counted twice.',
       '04:30  All of them in step for a minute, then not. Nobody asked them to.',
-      '05:10  Sent a light round. The tower was last to answer, as ever.',
       '06:20  Mowed the strip. Sock says north-west. Lamps left on for whoever is coming.',
     ];
     this.engine.hud.toast(pages[this.logPage % pages.length], 7);
@@ -2532,9 +2540,17 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.engine.audio.noise({ dur: 0.12, gain: 0.22, type: 'highpass', f: 2600, attack: 0.03 });
   }
 
-  private readChart() {
-    this.engine.hud.toast('Three stations round a tower. The way round goes one way: the bay, the pass, here.', 7);
-    this.engine.audio.noise({ dur: 0.1, gain: 0.18, type: 'highpass', f: 2600, attack: 0.03 });
+  private testLine() {
+    const a = this.engine.audio;
+    if (this.time - this.lastTest < 0.19) return;
+    a.noise({ dur: 0.048, gain: 0.14, f: [810, 330], q: 1.6, pan: 0.16 });
+    a.noise({ dur: 0.033, gain: 0.063, at: 0.084, f: 2120, q: 2.7 });
+    if (!this.power.hut) return;
+    this.channel = (this.channel + 1) % DISHES.length;
+    this.lastTest = this.time;
+    const next = this.relays.find((r) => r.island.seed === DISHES[this.channel].other)!;
+    a.tone({ f: [243, 191], at: 0.05, dur: 0.103, gain: 0.076, type: 'triangle', send: 0.3 });
+    this.answer(next, true);
   }
 
   private tea() {
@@ -2627,15 +2643,6 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       }
     }
 
-    // the first time anybody comes up to the mast's door on foot, they are told what it is for
-    this.shoutT = Math.max(0, this.shoutT - dt);
-    if (!v && !this.toldClimb && !this.ride && !pl.flying && Math.abs(pl.y - YARD) < 1.2 && Math.hypot(pl.x - MAST_DOOR[0], pl.z - MAST_DOOR[2] - 1.5) < 5.5) {
-      this.toldClimb = true;
-      this.shoutT = 2.4;
-      a.tone({ f: 660, dur: 0.05, type: 'square', gain: 0.05, lp: 2400 });
-      a.tone({ f: 990, dur: 0.07, type: 'square', gain: 0.05, lp: 2400, at: 0.055 });
-    }
-
     // sat on the bench: you stay put until you move
     const s = this.sitting;
     if (s) {
@@ -2711,8 +2718,6 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     // stepped back out to the page: the place is put back as the page shows it
     this.climbing = null;
     this.ride = null;
-    this.shoutT = 0;
-    this.toldClimb = false;
     this.manned = false;
     this.sitting = null;
     this.inGate = false;
@@ -2724,6 +2729,8 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.inside = false;
     this.power = { lamp: true, hut: true, mast: true, signal: true };
     this.darkFor = 0;
+    this.channel = -1;
+    this.lastTest = -Infinity;
     this.kettle = -1;
     this.station = 0;
     this.sync = 0;
@@ -2745,18 +2752,11 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   }
 
   hud(hud: Hud) {
-    // (the frame's loud type, see Hud.shout: there at once and gone at once)
-    if (this.shoutT > 0 && this.engine.exploring && !this.engine.inScope) hud.shout('CLIMB THE TOWER');
     this.low.hud(hud);
     // (the radio's own sign is for people near it, not for somebody in the hut a hundred metres off)
     const cam = this.engine.camera.position;
     if (!this.inside && this.under < 0.2 && Math.hypot(cam.x - this.radio.pos.x, cam.z - this.radio.pos.z) < 40) this.radio.hud(hud);
-    // three pips over the tower fill as the light is held on it
-    if (this.hold > 0.12 && hud.place(this.tower.top, this.at)) {
-      const un = hud.unit;
-      const n = Math.floor(this.hold) + 1;
-      for (let i = 0; i < 3; i++) hud.text(i < n ? G.dot : G.ring, Math.round(this.at.x) + (i - 1) * 8 * un - 2 * un, Math.round(this.at.y) - 14 * un, HUD_EMBER);
-    }
+
   }
 
   dispose() {
@@ -2764,5 +2764,6 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.low.dispose();
     this.radio.dispose();
     this.night.dispose();
+    this.monitor?.texture.dispose();
   }
 }

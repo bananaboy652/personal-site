@@ -10,6 +10,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
+    "test:world": "node --test scripts/world.test.mjs",
     "materials": "node scripts/build-materials.mjs",
     "notes": "node scripts/world-notes.mjs"
   },

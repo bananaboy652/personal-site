@@ -385,7 +385,7 @@ export class Hud {
         this.rect(cx + 3 * u, cy, len, u, EMBER);
       }
     }
-    if (hover) {
+    if (hover && !hover.quiet?.()) {
       const label = `${typeof hover.label === 'function' ? hover.label() : hover.label}`;
       const key = e.touch ? 'Tap' : 'E';
       const kw = this.measure(key);
