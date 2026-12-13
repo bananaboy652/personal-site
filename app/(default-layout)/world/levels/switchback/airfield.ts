@@ -130,6 +130,7 @@ export interface Airfield {
   interactables: Interactable[];
   /** the aeroplane, once it has been made: her covers are hung on her */
   attach(plane: Plane): void;
+  dispose(): void;
   update(dt: number, time: number, shown: boolean): void;
   tick(dt: number, pl: Player, v: Vehicle | null): void;
   explore(on: boolean): void;
@@ -598,6 +599,7 @@ export function buildAirfield(kit: AirfieldKit): Airfield {
     board: old.board,
     smoke,
     interactables,
+    dispose: () => pilot.dispose(),
     attach(p) {
       craft = p;
       // (in her own space: nose down -Z, the left wing at -X)

@@ -912,6 +912,12 @@ export class Afield {
     this.c.glows.setColor(this.plough.beacon, 0, 0, 0);
   }
 
+  dispose() {
+    this.airfield.dispose();
+    this.bath.dispose();
+    this.garden.pond.dispose();
+  }
+
   hud(hud: Hud) {
     this.rail.hud(hud);
     this.passage.hud(hud);

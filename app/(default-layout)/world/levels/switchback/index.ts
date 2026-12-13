@@ -2034,7 +2034,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     super.dispose();
     this.radio.dispose();
     this.mirror.dispose();
-    this.afield?.garden.pond.dispose();
+    this.afield?.dispose();
     this.lift?.dispose();
   }
 }

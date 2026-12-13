@@ -352,6 +352,7 @@ interface Wisp {
  *  the moment it is all there it thins, until nothing is left. What lights it is what lights the bath:
  *  the cold of the night everywhere, and near either lantern the lantern, more on the side toward it. */
 class Steam {
+  readonly sheet = wispSheet();
   readonly mesh: Mesh;
   private mat: ShaderMaterial;
   /** each wisp: x y z, vx vy vz, age, life, width (first, last), height (first, last), alpha, shape (and a half if turned about), wander, a number of its own */
@@ -374,7 +375,7 @@ class Steam {
     g.setAttribute('aCard', new BufferAttribute(this.card, 4).setUsage(DynamicDrawUsage));
     g.setAttribute('aLook', new BufferAttribute(this.look, 4).setUsage(DynamicDrawUsage));
     this.mat = customMaterial(shared, {
-      uniforms: { map: { value: wispSheet() }, uLampA: { value: new Vector4() }, uLampB: { value: new Vector4() } },
+      uniforms: { map: { value: this.sheet }, uLampA: { value: new Vector4() }, uLampB: { value: new Vector4() } },
       blend: 'alpha',
       twoSided: true,
       vertex: /* glsl */ `
@@ -1178,6 +1179,10 @@ export class Bath {
       m.position.y -= (1 - k) * 0.26;
       m.rotation.set(0, turnOf(side * splay), 0);
     });
+  }
+
+  dispose() {
+    this.steam.sheet.dispose();
   }
 
   /** Somebody stepped in, or back out: on the way out everything is as it was found. */
