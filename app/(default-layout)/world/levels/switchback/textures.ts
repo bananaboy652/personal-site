@@ -34,47 +34,77 @@ function panel() {
   });
 }
 
-/** The front of the vending machine. It is drawn unlit, so these are the
- *  colours that reach the screen when it is switched on. */
+/** A cold fluorescent cabinet with three rows of samples. The
+ * selections have little illuminated buttons in the rail below.
+ * Shadows, price lamps and the reflection of a tube in the glass
+ * are part of the one texture, even on the machines at the station. */
 function vending() {
-  const cans = pal('#c8463a', '#e8793f', '#3fa7a0', '#f2f2f2', '#2c3e66', '#e8b83f');
-  return makeTexture(32, 64, (x, y) => {
-    const fy = 63 - y;                                   // 0 at the top
-    if (x === 0 || x === 31 || fy < 2 || fy > 61) return [0.08, 0.1, 0.14, 1];
-    if (fy < 8) {
-      // the name board: an ember band with pale lettering blocks
-      const letter = fy >= 4 && fy <= 5 && x > 4 && x < 27 && x % 4 !== 0;
-      return letter ? [1, 0.95, 0.85, 1] : [0.91, 0.47, 0.25, 1];
+  const colour = pal('#c93b34', '#f19022', '#19958b', '#f4efcb', '#223976', '#703622', '#407ec9', '#e9bd13');
+  const stock = [[0, 0, 1, 3, 5, 5, 3], [6, 4, 4, 7, 2, 2, 3], [0, 2, 3, 6, 6, 1, 4]];
+  const chrome: RGB = [0.59, 0.69, 0.76];
+  const black: RGB = [0.043, 0.06, 0.092];
+  const white: RGB = [0.927, 0.968, 1];
+  const paint = (x: number, y: number): RGB => {
+    const edge = Math.min(x, 95 - x);
+    if (edge < 2 || y < 2 || y >= 190) return black;
+    if (y < 21) {
+      const peak = Math.min(7 + Math.abs(x - 38) * 0.67, 4 + Math.abs(x - 53) * 0.58);
+      const ridge = y - peak;
+      if (ridge > 0 && ridge < 3 || (x - 60) ** 2 + (y - 7) ** 2 < 8) return white;
+      if (y > 17) return y === 18 ? white : chrome;
+      return [0.89 - y * 0.009, 0.31 + x * 0.002, 0.118];
     }
-    if (fy < 41) {
-      // the lit window: four shelves of cans, each with its button under it
-      const sy = (fy - 9) % 8;
-      const sx = (x - 2) % 5;
-      const row = Math.floor((fy - 9) / 8);
-      const colN = Math.floor((x - 2) / 5);
-      if (x < 2 || x > 29) return [0.55, 0.7, 0.8, 1];
-      if (sy === 7) return [0.3, 0.42, 0.52, 1];                               // shelf
-      if (sy === 6) return sx === 2 ? (row < 2 ? [1, 0.3, 0.25, 1] : [0.3, 0.6, 1, 1]) : [0.62, 0.78, 0.88, 1];   // hot above, cold below
-      if (sx >= 1 && sx <= 3 && sy >= 1 && sy <= 5) {
-        const c = cans[(colN * 3 + row * 5) % cans.length];
-        const shade = sx === 3 ? 0.78 : sy === 1 ? 1.12 : 1;
-        return [c[0] * shade, c[1] * shade, c[2] * shade, 1];
+    if (y < 117) {
+      const row = Math.floor((y - 21) / 32), v = (y - 21) % 32;
+      const col = Math.floor((x - 6) / 12), u = (x - 6) % 12;
+      if (edge < 5 || v === 31) return edge === 3 ? chrome : [0.153, 0.217, 0.269];
+      if (v >= 22) {
+        if (v === 22) return black;
+        if (v < 25) return row === 0 ? [0.98, 0.31, 0.16] : [0.11, 0.5, 1];
+        if (u < 2 || u > 9) return chrome;
+        if (v < 27 || v > 29 || u === 2 || u === 9) return [0.11, 0.16, 0.235];
+        return v === 28 ? [0.1, 0.54, 0.4] : white;
       }
-      return [0.86, 0.95, 1, 1];
+      if (u < 2 || u > 9 || col < 0 || col > 6) return v < 3 ? chrome : white;
+      const kind = stock[row][col];
+      const bottle = kind === 2 || kind === 6;
+      const h = 21 - v;
+      if (bottle) {
+        if (h >= 20 || h >= 16 && (u < 4 || u > 7) || h === 15 && (u < 3 || u > 8)) return white;
+        if (h === 17) return chrome;
+      } else if (h > 13 + kind % 2) return white;
+      if (h === 0 || !bottle && h === 13 + kind % 2) return chrome;
+      const stripe = (kind + 1) % 3;
+      const logo = stripe === 0 ? Math.abs(h - 6) + Math.abs(u - 5.5) < 3 : stripe === 1 ? Math.abs(h - 4 - u * 0.68) < 1 : (h === 7 || h === 9) && u > 3 && u < 9;
+      const c = logo ? (kind === 3 ? colour[0] : white) : colour[kind];
+      const light = u === 2 ? 0.68 : u === 4 ? 1.32 : u >= 8 ? 0.58 : 0.99;
+      return [c[0] * light, c[1] * light, c[2] * light];
     }
-    if (fy < 47) {
-      // coins, notes, a small green display
-      if (x >= 4 && x <= 7 && fy >= 43 && fy <= 44) return [0.03, 0.03, 0.05, 1];
-      if (x >= 11 && x <= 17 && fy === 44) return [0.03, 0.03, 0.05, 1];
-      if (x >= 21 && x <= 27 && fy >= 42 && fy <= 45) return [0.35, 0.95, 0.55, 1];
-      return [0.3, 0.36, 0.46, 1];
+    if (y < 143) {
+      if (x > 59 && x < 85 && y > 121 && y < 135) {
+        const i = x - 73, j = y - 128;
+        const led = (Math.abs(i) === 6 || Math.abs(i) === 1) && Math.abs(j) <= 3 || Math.abs(j) === 3 && Math.abs(i) < 6 || i === -10 && Math.abs(j) < 4;
+        return led ? [0.37, 1, 0.56] : black;
+      }
+      if (x > 30 && x < 55 && y > 127 && y < 131) return black;
+      if ((x - 18) ** 2 + (y - 129) ** 2 < 33) return y === 129 ? black : chrome;
+      return [0.219, 0.286, 0.356];
     }
-    if (fy < 57) {
-      const logo = x >= 9 && x <= 22 && fy >= 49 && fy <= 54 && (x + fy) % 3 !== 0;
-      return logo ? [0.75, 0.86, 0.95, 1] : [0.16, 0.24, 0.4, 1];
+    if (y < 166) {
+      const ridge = Math.min(148 + Math.abs(x - 25) * 0.47, 145 + Math.abs(x - 52) * 0.77, 151 + Math.abs(x - 84) * 0.47);
+      if (y - ridge > 2) return [0.095, 0.195, 0.288];
+      if (y >= ridge || (x - 68) ** 2 + (y - 150) ** 2 < 15) return chrome;
+      return [0.26, 0.488, 0.606];
     }
-    // where the can drops
-    return x >= 6 && x <= 25 && fy >= 58 && fy <= 60 ? [0.02, 0.02, 0.03, 1] : [0.2, 0.25, 0.34, 1];
+    if (x > 15 && x < 78 && y < 187 && y > 169) return y < 173 ? chrome : black;
+    return [0.114, 0.178, 0.256];
+  };
+  return makeTexture(96, 192, (x, y) => {
+    const v = 191 - y;
+    const c = paint(x, v);
+    const glare = v > 20 && v < 116 && (x + v * 0.28) % 46 < 4 ? 0.12 : 0;
+    const k = 0.92 + 0.08 * hash2(x, v, 44);
+    return [c[0] * k + glare, c[1] * k + glare, c[2] * k + glare, 1];
   }, false);
 }
 

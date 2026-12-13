@@ -481,9 +481,29 @@ export function buildSnowman(snow: Builder, bits: Builder, facing: number, x = 0
 /** The drinks machine: a steel box with snow on its head. Its lit front is a
  *  separate, unlit sheet so that it can be switched off. Faces +z. */
 export function buildVending(body: Builder, front: Builder, snow: Builder, x: number, y: number, z: number, yaw: number) {
-  const steel: RGB = [0.46, 0.52, 0.64];
-  body.reset().translate(x, y, z).rotateY(yaw).box(0.96, 1.86, 0.74, steel, [0.62, 0.68, 0.8], 1);
-  snow.reset().translate(x, y + 1.86, z).rotateY(yaw).box(0.9, 0.1, 0.68, SNOW);
+  const steel: RGB = [0.435, 0.54, 0.643];
+  const gasket: RGB = [0.075, 0.112, 0.168];
+  const trim: RGB = [0.742, 0.827, 0.904];
+  const at = (b: Builder) => b.reset().translate(x, y, z).rotateY(yaw);
+  at(body).translate(0, 0.076, 0).box(0.96, 1.79, 0.74, steel, [0.69, 0.725, 0.83], 1);
+  at(body).box(0.914, 0.105, 0.664, gasket);
+  at(body).translate(0, 1.842, 0).box(1.016, 0.047, 0.796, gasket, trim);
+  at(snow).translate(0, 1.889, 0).box(1.008, 0.083, 0.792, SNOW);
+  for (const s of [-1, 1]) {
+    // The compressor breathes through the low slots at the back.
+    at(body).translate(s * 0.427, 0.188, -0.087).box(0.124, 0.338, 0.467, gasket, steel);
+    for (let i = 0; i < 6; i++) at(body).translate(s * 0.493, 0.19 + i * 0.058, -0.087).box(0.025, 0.024, 0.466, steel);
+    at(body).translate(s * 0.483, 0.086, 0.269).box(0.024, 1.757, 0.021, gasket);
+    at(body).translate(s * 0.484, 1.575, -0.048).box(0.021, 0.153, 0.593, EMBER);
+    at(body).translate(s * 0.476, 0.065, 0.382).box(0.046, 1.777, 0.067, steel, trim);
+    at(body).translate(s * 0.47, 0.046, -0.351).box(0.05, 1.804, 0.05, steel);
+  }
+  at(body).translate(0, 0.045, 0.416).box(0.655, 0.054, 0.08, gasket, steel);
+  at(body).translate(0, 0.717, 0.394).box(0.924, 0.021, 0.065, steel, trim);
+  at(body).translate(0, 0.14, -0.38).box(0.363, 0.253, 0.061, steel);
+  for (let i = 0; i < 4; i++) at(body).translate(0, 0.17 + i * 0.049, -0.41).box(0.286, 0.017, 0.024, gasket);
+  at(body).translate(-0.228, 1.331, -0.377).box(0.223, 0.162, 0.018, trim);
+  for (let i = 0; i < 4; i++) at(body).translate(-0.214, 1.353 + i * 0.038, -0.387).box(0.145, 0.011, 0.012, gasket);
   front.reset().translate(x, y, z).rotateY(yaw);
   // well clear of the steel behind it: on the coarse vertex grid, faces that nearly touch fight
   front.quad([-0.45, 0.05, 0.4], [0.45, 0.05, 0.4], [0.45, 1.82, 0.4], [-0.45, 1.82, 0.4], [0, 0, 1, 1]);
