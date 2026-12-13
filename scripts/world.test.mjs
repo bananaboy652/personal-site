@@ -340,3 +340,63 @@ test('There is a way on foot from the shoulder to the head platform, both ways',
   }
   lift.dispose();
 });
+
+test('The boat can ride out of the swell, stay still on the hoist and back out again', async () => {
+  const { Group, Texture } = await import('three');
+  const { Solid } = await world('engine/solid');
+  const { Vehicle } = await world('engine/vehicle');
+  const { createShared } = await world('engine/shaders');
+  const { Shed, SLIP } = await world('levels/overlook/shed');
+  const { SEA } = await world('levels/overlook/terrain');
+  const solid = new Solid();
+  const engine = { shared: createShared(), camera: new Group(), audio: { graph: () => null }, explore: {} };
+  let flip;
+  const shed = new Shed({
+    engine, root: new Group(), solid, tex: { metal: new Texture(), wood: new Texture(), white: new Texture() }, boards: [], rand: () => 0.5, spray: { spawn() {} }, lamp() {},
+    thing(id, label, at, size, click) { if (id === 'hoist') flip = click; return {}; },
+  });
+  let t = 0;
+  const boat = new Vehicle(engine, {
+    object: new Group(), kind: 'boat', half: [1.25, 2.95], draft: 0.22, maxSpeed: 13,
+    swell: (x, z) => SEA + Math.sin(t * 2.7 + x * 0.8 - z) * 0.15,
+  });
+  boat.cradle = shed.deck;
+  const run = (secs, throttle) => {
+    for (let i = 0; i < secs * 60; i++) {
+      t += 1 / 60;
+      shed.update(1 / 60);
+      boat.update(1 / 60, 0, throttle, false, solid, SEA);
+    }
+  };
+  const start = () => {
+    boat.place(SLIP.x + 0.613, SEA, SLIP.z - 18, 180);
+    boat.occupied = true;
+    run(6, 0.61);
+  };
+  start();
+  assert.ok(Math.abs(boat.z - SLIP.z) < 1.3);
+  boat.occupied = false;
+  flip();
+  run(6, 0);
+  const up = boat.y;
+  assert.ok(up > SLIP.y + 0.25);
+  assert.ok(Math.abs(boat.roll) < 1e-7);
+  run(2, 0);
+  assert.equal(boat.y, up);
+  flip();
+  run(1, 0);
+  assert.ok(boat.y < up - 0.4);
+  flip();
+  run(3, 0);
+  assert.equal(boat.y, up);
+  flip();
+  run(5, 0);
+  assert.ok(boat.y < SEA);
+  boat.occupied = true;
+  run(10, -1);
+  assert.ok(boat.z < SLIP.z - 11);
+  flip();
+  run(6, 0);
+  start();
+  assert.ok(boat.z < SLIP.z - 6, 'the raised lip catches the bow');
+});

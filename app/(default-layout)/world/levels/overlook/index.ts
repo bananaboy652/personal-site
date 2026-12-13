@@ -427,6 +427,9 @@ export default class Overlook implements Level {
     // the floatplane, kept round the point under the cliff (see dock.ts)
     this.interactables.push(this.extra.dock.plane.interactable);
     // what the far places look like from close to: built when somebody comes near, and not before
+    const shed = this.extra.dock.shed;
+    this.boatV.cradle = shed.deck;
+    this.reflection.follow(shed.root);
     this.reflection.reflect(this.extra.dock.piles);
     this.reflection.follow(this.extra.dock.plane.o.object);
     this.afield = new Afield({ engine, root: this.root, tex: this.tex, solid: this.solid, fire: FIRE, arch: ARCH, tower: TOWER, quay: this.extra.quay, pierEnd: this.pierEnd, clear: [[PICKUP[0], PICKUP[1], 3.4], [6.9, -11.7, 3.2], [WILL[0], WILL[1], 1.8]], rocks: this.boulders, shoreWay: this.extra.dock.route });
@@ -434,7 +437,11 @@ export default class Overlook implements Level {
       solid: this.solid,
       water: SEA,
       arrivals: { lift: stationStart(BAY_LINE, false) },
-      before: (dt) => this.lift?.update(dt),
+      decks: [shed.deck],
+      before: (dt) => {
+        this.lift?.update(dt);
+        shed.update(dt);
+      },
       surface: (x, z, y) => this.surfaceAt(x, z, y),
       vehicles: [this.boatV, this.pickup.vehicle, this.extra.dock.plane],
       tick: (dt, player, vehicle) => {
@@ -464,6 +471,7 @@ export default class Overlook implements Level {
     this.lift?.show(on);
     this.extra.explore(on);
     if (!on) {
+      this.extra.dock.shed.reset();
       this.pickup.reset();
       this.afield.reset();
     }
@@ -1326,7 +1334,7 @@ export default class Overlook implements Level {
       object: boat,
       kind: 'boat',
       label: 'Sail',
-      half: [1.25, 2.4],
+      half: [1.25, 2.95],
       forward: Math.PI,
       maxSpeed: 13,
       chase: [9, 3.6],

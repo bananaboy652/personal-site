@@ -14,12 +14,14 @@
 import { Mesh, type Object3D, type ShaderMaterial, Vector3 } from 'three';
 import { Builder, type V3 } from '../../engine/builder';
 import type { Engine, Interactable } from '../../engine/engine';
+import type { Particles } from '../../engine/fx';
 import { type RGB, TAU, rng } from '../../engine/math';
 import { Plane } from '../../engine/plane';
 import type { Player } from '../../engine/player';
 import { psxMaterial } from '../../engine/shaders';
 import type { Solid } from '../../engine/solid';
 import type { Textures } from '../../engine/textures';
+import { Shed } from './shed';
 import { SEA, brinkZ, heightAt } from './terrain';
 import { laid, layWay, offWay, rounded, setStone } from './ways';
 
@@ -29,6 +31,7 @@ export interface DockKit {
   root: Object3D;
   tex: Textures;
   solid: Solid;
+  spray: Particles;
   rand(): number;
   /** where the pier leaves the shore */
   pierFoot: { x: number; z: number };
@@ -93,6 +96,7 @@ function face(b: Builder, p: [V3, V3, V3, V3], out: V3, uv: [number, number, num
 
 export class Dock {
   readonly plane: Plane;
+  readonly shed: Shed;
   /** where the raft is: its middle, and half its width and length */
   readonly raft: { x: number; z: number; hw: number; hl: number };
   /** the way to it on foot, from where the path leaves the road at the pier's steps to the middle of the raft: [x, z] points (handy for checking it can be walked) */
@@ -380,6 +384,14 @@ export class Dock {
       fence.reset().quad([X0 + side, GANG - 0.4, ra], [X0 + side, GANG - 0.4, rb], [X0 + side, GANG + 0.9, rb], [X0 + side, GANG + 0.9, ra]);
     }
 
+    // Carry the seaward line round the corner. A runner coming off
+    // the shed's side walk can lean into this turn on the way back.
+    const left = X0 - 1.78, right = X0 - 0.69, along = sq.z0 - 0.12;
+    wood.reset().translate(left, GANG - 0.31, along).box(0.07, 1.21, 0.07, DARK, WOOD_A);
+    cloth.reset().translate((left + right) / 2, GANG + 0.82, along)
+      .box(right - left, 0.035, 0.035, [0.86, 0.76, 0.56], [1, 0.9, 0.7], 2);
+    fence.reset().quad([left, GANG - 0.4, along], [right, GANG - 0.4, along], [right, GANG + 0.9, along], [left, GANG + 0.9, along]);
+
     /* ---- the raft: a deck of planks on oil drums, moored fore and aft ---- */
     const raft = (this.raft = { x: X0 - 0.6, z: shore - 11, hw: 3, hl: 4.5 });
     this.route.push([X0, gz1 - 0.5], [raft.x, raft.z]);
@@ -492,6 +504,7 @@ export class Dock {
     const rails = new Mesh(fence.build());
     k.solid.add(rails, { floor: false });
     rails.geometry.dispose();
+    this.shed = new Shed(k);
   }
 
   /** Somebody stepped into the world, or back out of it. (Everything here is there either way: nothing

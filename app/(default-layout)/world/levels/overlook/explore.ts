@@ -423,6 +423,7 @@ export class Explore {
     this.buildTowerFoot(wood, walk, metal, cloth, runes, glass);
     this.buildFlies();
     this.dock = new Dock({
+      spray: c.spray,
       engine: c.engine,
       root: c.root,
       tex: c.tex,

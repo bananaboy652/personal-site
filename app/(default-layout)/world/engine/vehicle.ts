@@ -271,6 +271,8 @@ export class Vehicle {
   /** What of it somebody on foot can stand on and walk about on, and is carried along by (deck.ts): a
    *  boat's boards, a plane's floats and wings. Whoever builds its model gives it one; most have none. */
   deck: Deck | null = null;
+  /** A movable working surface under a boat. */
+  cradle: Deck | null = null;
 
   private car: Car | null = null;
   private boat: Boat | null = null;
@@ -1321,7 +1323,10 @@ export class Vehicle {
   private sail(dt: number, steer: number, throttle: number, solid: Solid, water: number | null) {
     const b = this.boat as Boat;
     const o = this.o;
-    const t = this.occupied ? throttle : 0;
+    const cradle = this.cradle;
+    const rest = cradle?.floor(this.x, this.z);
+    const hauling = rest !== undefined && rest > (water ?? this.y) - o.draft;
+    const t = this.occupied && !hauling ? throttle : 0;
     // the propeller takes a moment to bite
     this.gas += (t - this.gas) * (1 - Math.exp(-dt / 0.4));
     this.steer += (clamp(steer, -1, 1) - this.steer) * Math.min(1, dt * 5);
@@ -1356,6 +1361,12 @@ export class Vehicle {
     this.load = clamp(Math.abs(this.gas) * (1.15 - Math.abs(u) / top));
     this.slip = clamp(Math.abs(v) / 3);
 
+    if (hauling) {
+      const friction = Math.exp(-dt * 7);
+      this.vx *= friction;
+      this.vz *= friction;
+      this.yawV *= friction;
+    }
     const moved = Math.hypot(this.vx, this.vz) * dt;
     const n = Math.max(1, Math.ceil(moved / 0.35));
     const rr = o.half[0] + 0.06;
@@ -1366,7 +1377,10 @@ export class Vehicle {
       for (let s = 1; s >= -1; s -= 2) {
         const qx = px + fx * reach * s, qz = pz + fz * reach * s;
         const q = { x: qx, z: qz };
-        if (!solid.push(q, this.y, rr, [0.55, 1.2])) continue;
+        const collision = solid.push(q, this.y, rr, [0.55, 1.2]);
+        // A raised cradle stops a second approach at its front edge.
+        const beam = !hauling && cradle?.push(q, this.y, rr, [0.32, 0.51, 0.69, 0.9, 1.09, 1.29, 1.49]);
+        if (!collision && !beam) continue;
         const dx = q.x - qx, dz = q.z - qz;
         const d = Math.hypot(dx, dz);
         if (d < 1e-6) continue;
@@ -1402,7 +1416,16 @@ export class Vehicle {
     // it lifts its bow as it gets going and settles as it planes, leans into its turns, and rides the swell
     const way = clamp(Math.abs(u) / b.top);
     const bow = Math.max(0, this.gas) * 0.085 * (1 - smooth(0.35, 0.9, way)) + way * 0.02 - clamp((before - u) / dt, -4, 4) * 0.006;
+    const pitch = this.pitch, roll = this.roll;
     this.lie(dt, level, bow, clamp(-this.yawV * u * 0.03, -0.3, 0.3), way * 0.05);
+    const support = cradle?.floor(this.x, this.z);
+    if (support !== undefined && support > this.y) {
+      this.y = support;
+      // Once supported, the long bunks take out the roll. Use
+      // the attitude before the wave so she sits dead still when dry.
+      this.pitch = pitch * Math.exp(-dt * 11);
+      this.roll = roll * Math.exp(-dt * 11);
+    }
   }
 
   /** Sit a boat in the water where it is. `bow` and `heel` are what its own way adds to its attitude
