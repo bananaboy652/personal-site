@@ -36,6 +36,10 @@ import type { Engine, Interactable, IntroKind, Level, Shot, Walk } from '../../e
 import { FlameBatch, GlowBatch, Particles } from '../../engine/fx';
 import { hearing } from '../../engine/hearing';
 import { Watch } from './signal';
+import { Detail } from '../../engine/detail';
+import { islet } from './islets';
+import { Haul } from './haul';
+import { underfoot } from './incline';
 import { tender } from './tender';
 import { Wash } from './wash';
 import { G } from '../../engine/font';
@@ -277,6 +281,8 @@ export default class Overlook implements Level {
   walk!: Walk;
   private solid = new Solid();
   private boatV!: Vehicle;
+  private haul: Haul;
+  private isles = new Detail();
   private washes: Wash[];
   private tender: ReturnType<typeof tender>;
   private boatBoards!: Mesh;
@@ -454,6 +460,8 @@ export default class Overlook implements Level {
     this.reflection.reflect(this.extra.dock.piles);
     this.reflection.follow(this.extra.dock.plane.o.object);
     this.afield = new Afield({ engine, root: this.root, tex: this.tex, solid: this.solid, fire: FIRE, arch: ARCH, tower: TOWER, quay: this.extra.quay, pierEnd: this.pierEnd, clear: [[PICKUP[0], PICKUP[1], 3.4], [6.9, -11.7, 3.2], [WILL[0], WILL[1], 1.8]], rocks: this.boulders, shoreWay: this.extra.dock.route });
+    this.haul = new Haul(engine, this.tex, this.interactables);
+    this.root.add(this.haul.root);
     this.walk = {
       solid: this.solid,
       water: SEA,
@@ -464,6 +472,7 @@ export default class Overlook implements Level {
       before: (dt) => {
         this.lift?.update(dt);
         shed.update(dt);
+        this.haul.update(dt, this.walk);
       },
       surface: (x, z, y) => this.surfaceAt(x, z, y),
       vehicles: [this.boatV, launch, this.pickup.vehicle, this.extra.dock.plane],
@@ -478,7 +487,7 @@ export default class Overlook implements Level {
 
   /** What is underfoot (or under a wheel) at a spot: boards, plate, or one of the kinds of land. */
   private surfaceAt(x: number, z: number, y: number): Surface {
-    const built = this.extra.built(x, z, y);
+    const built = this.extra.built(x, z, y) ?? (this.haul?.root.visible && underfoot(TOWER, x, z, y));
     if (built) return built;
     const g = heightAt(x, z);
     // standing well clear of the land, on something that is not boards: a boulder, a sea stack, an island, the arch
@@ -498,8 +507,10 @@ export default class Overlook implements Level {
     this.extra.explore(on);
     if (!on) {
       this.extra.dock.shed.reset();
+      this.haul.reset();
       for (const wash of this.washes) wash.reset();
       this.pickup.reset();
+      this.isles.reset();
       this.afield.reset();
     }
   }
@@ -873,14 +884,14 @@ export default class Overlook implements Level {
         oz += (r() - 0.5) * w * 0.3;
       }
     }
-    // the islands under the arch and under the tower
-    rock.reset().translate(ARCH[0], SEA - 3, ARCH[1]).blob(64, { seed: 5, jitter: 0.2, detail: 2, squash: [1, 0.2, 0.75], color: [0.6, 0.58, 0.68], colorTop: [0.9, 0.9, 0.95], uvScale: 0.24 });
-    rock.reset().translate(TOWER[0], SEA - 10, TOWER[1]).blob(160, { seed: 9, jitter: 0.2, detail: 2, squash: [1, 0.2, 0.8], color: [0.6, 0.58, 0.68], colorTop: [0.9, 0.9, 0.95], uvScale: 0.24 });
     const rocks = new Mesh(rock.build(), psxMaterial(shared, { map: this.tex.rock, vertexColors: true, texFade: [150, 500] }));
     rocks.frustumCulled = false;
     this.root.add(rocks);
     this.solid.add(rocks);
     this.tide.trace(rocks.geometry);
+    const isles = { shared, slate: this.slate, tex: this.tex, solid: this.solid, root: this.root, detail: this.isles };
+    islet({ ...isles, at: ARCH, keep: false });
+    islet({ ...isles, at: TOWER, keep: true });
 
     // grass tufts on the top, thickest near the edge
     const tuft = new Builder();
@@ -2048,6 +2059,7 @@ export default class Overlook implements Level {
     this.updateOwl(dt, time, dark);
     this.updateDeep(dt, time, dark);
     if (this.engine.exploring) {
+      this.isles.update(this.engine.camera.position);
       this.afield.update(this.engine.camera.position);
     }
     this.forest.update(this.engine.camera.position);

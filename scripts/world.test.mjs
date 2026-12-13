@@ -1027,3 +1027,76 @@ test('The speed dial has the same markings on its own as it has beside a second 
     assert.deepEqual(one.image.data.subarray(i * W, i * W + W), pair.image.data.subarray(i * W * 2, i * W * 2 + W));
   }
 });
+
+test('A rider can brake the island trolley, finish the trip and send it back down', async () => {
+  const { Camera, Group, Texture } = await import('three');
+  const { createShared } = await world('engine/shaders');
+  const { Solid } = await world('engine/solid');
+  const { Haul } = await world('levels/overlook/haul');
+  const { islet } = await world('levels/overlook/islets');
+  const { INCLINE, RAIL, shore, underfoot } = await world('levels/overlook/incline');
+  const { TOWER } = await world('levels/overlook/keep');
+  const { top, foot, floor, w } = INCLINE;
+  const player = new Player(), shared = createShared(), root = new Group();
+  const e = { player, shared, camera: new Camera(), audio: {} };
+  const walk = { solid: new Solid(), decks: [] };
+  const tex = new Proxy({}, { get: () => new Texture() });
+  const controls = [];
+  islet({ at: TOWER, keep: true, root, shared, solid: walk.solid, tex, slate: new Texture(), detail: { add: detail => detail.build() } });
+  const board = new Haul(e, tex, controls);
+  const [upper, lower, switchOnCar] = controls;
+  const at = z => shore(TOWER, w, RAIL(z) + floor, z);
+  const low = at(foot), high = at(top);
+  root.add(board.root);
+  const position = () => Math.hypot(player.x - high.x, player.y - high.y, player.z - high.z);
+  for (const hz of [15, 60, 144]) {
+    board.reset();
+    player.place(...low.toArray(), 22.5);
+    board.update(0, walk);
+    assert.equal(walk.decks.length, 1);
+    const deck = walk.decks[0];
+    deck.refresh();
+    const wait = seconds => {
+      for (let i = 0; i < hz * seconds; i++) {
+        deck.hold(player);
+        board.update(1 / hz, walk);
+        deck.refresh();
+        assert.ok(deck.carry(player));
+        assert.ok(Math.abs(deck.floor(player.x, player.z) - player.y) < 1e-6);
+      }
+    };
+    assert.equal(lower.hidden(), true);
+    assert.equal(upper.hidden(), false);
+    switchOnCar.onClick();
+    wait(5);
+    assert.equal(switchOnCar.label(), 'Brake');
+    switchOnCar.onClick();
+    const remaining = position();
+    assert.ok(remaining > 30 && remaining < 60);
+    wait(2);
+    assert.ok(Math.abs(position() - remaining) < 1e-6);
+    switchOnCar.onClick();
+    wait(12);
+    assert.ok(position() < 1e-6);
+    assert.equal(lower.hidden(), false);
+    assert.equal(upper.hidden(), true);
+    lower.onClick();
+    wait(15);
+    assert.ok(Math.hypot(player.x - low.x, player.y - low.y, player.z - low.z) < 1e-6);
+    assert.equal(lower.hidden(), true);
+  }
+  for (const z of [top, foot]) {
+    const p = shore(TOWER, w - 1.27, RAIL(z) + floor, z);
+    assert.ok(Math.abs(walk.solid.floor(p.x, p.z) - p.y) < 1e-4);
+    assert.equal(underfoot(TOWER, p.x, p.z, p.y), 'wood');
+  }
+  // Nobody needs the car. Walk the flights beside it both ways.
+  for (const sign of [-1, 1]) for (const hz of [15, 60, 144]) {
+    const from = sign < 0 ? 121 : 25;
+    const p = shore(TOWER, 0, 0, from);
+    const c = { ...keys(), f: 1 };
+    player.place(p.x, walk.solid.floor(p.x, p.z) + 0.01, p.z, sign < 0 ? 22.5 : -157.5);
+    for (let i = 0; i < hz * 22; i++) player.update(1 / hz, c, walk.solid);
+    assert.ok(Math.hypot(player.x - p.x, player.z - p.z) > 95, 'stairs at ' + hz + ' Hz going ' + sign);
+  }
+});

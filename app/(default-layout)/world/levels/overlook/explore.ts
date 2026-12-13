@@ -1302,7 +1302,7 @@ export class Explore {
     });
   }
 
-  /** At the tower's foot: a jetty with somebody else's boat tied to it, and the
+  /** At the tower's foot: a jetty with the keeper's launch alongside, and the
    *  door (which is keep.ts's business). */
   private buildTowerFoot(wood: Builder, walk: Builder, metal: Builder, runes: Builder, glass: Builder) {
     const c = this.c;
@@ -1340,7 +1340,7 @@ export class Explore {
     walk.reset().translate(jx, SEA + 0.9, jz).rotateY(yaw).box(2.4, 0.25, 16);
     this.boards.push([jx, jz, yaw, 1.3, 8.1, SEA + 0.6, SEA + 2.5]);
     // (and the tower itself, its door, its fins and its collars, are plate)
-    this.plates.push([tx, tz, 0, 40, 40, SEA + 12, SEA + 900]);
+    this.plates.push([tx, tz, yaw, 20.8, 20.9, SEA + 12, SEA + 900]);
     for (const along of [-7, -2, 3, 7.5]) for (const side of [-1.05, 1.05]) wood.reset().translate(jx, SEA - 2.5, jz).rotateY(yaw).translate(side, 0, along).box(0.3, 3.7, 0.3, DARK, WOOD_A, 0.5);
     // a light at the head of the jetty
     const ex = jx + nx * 7.6;
