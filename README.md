@@ -76,7 +76,8 @@ The three lit gates still take you round the original circuit from Overlook to S
 | The distant towers | Fly to the service doors at the snowfield or the moor. Both goods lifts open onto the same works. | A plane can depart from the ground outside either lift. On the island the incline runs down to a launch at the jetty. |
 
 - **Overlook.** The moonlit bay is big enough for a floatplane. Try the opening under the rock, the travelling hoist in the shed, or playing a rhythm across the water. Take the long way back through the trees and look up.
-- **Switchback.** Catch a bus at either stop, pull the bell, get on the roof, slide down the frozen stream or follow the fox uphill. If you stop in the garden for a minute, listen to what happens after the bamboo fills. Take Will along for a drive.
+- **Switchback.** Catch a bus at either stop, pull the bell, get on the roof, slide down the frozen stream or follow the fox uphill. If you stop in the garden for a minute, listen to what happens after the bamboo fills. Take Will along for a drive. The track off the next-to-last hairpin runs to the lower cable station.
+- **The coast.** Stay awake on the train and the second tunnel brings you back to town. You can ride on the roof, jump into the sea or walk the line. At the little pier, pull the handle and wait on the bench under the shelter.
 - **Relay.** Follow a feeder from the poles to the hut. There is a test panel under the monitor, an aerial on the roof, four circuits, a kettle and a return line. The stays themselves make a sound. Lower down, what you hear behind you sometimes comes to a stop when you do.
 
 </details>
@@ -122,9 +123,9 @@ All paths below start in `app/(default-layout)/world/`. The levels, models, text
 | Distance and texture | `engine/engine.ts` sets the pixel budget. `engine/shaders.ts` samples depth to give close subjects larger pixels while keeping the far horizon fine. The HUD uses its own grid. `engine/sky.ts` carries the curtains of light round the observer. |
 | Draw cost | `engine/visibility.ts` selects runs of triangles for each view. `engine/forest.ts` changes tree detail near the eye. `engine/reflection.ts` and `engine/mirror.ts` handle secondary views. The level's walking ground and distant sites can be built on demand. |
 | Momentum | `engine/player.ts`, `momentum.ts` and `line.ts` cover the walker, dash and line. `solid.ts` and `deck.ts` put feet on the drawn surfaces, including moving ones. `vehicle.ts`, `plane.ts` and `airframe.ts` handle driving and flight. |
-| Through journeys | `runtime.ts` takes the destination and passage across a page change. `engine/cable.ts`, `tram.ts` and `ropeway.ts` share one surveyed line. `serviceLift.ts` and `shaft.ts` map the two lift interiors. `levels/switchback/ride.ts` and `levels/relay/halt.ts` meet at the sleeper. |
+| Through journeys | `runtime.ts` takes the destination and passage across a page change. `engine/cable.ts`, `tram.ts` and `ropeway.ts` share one surveyed line. `serviceLift.ts` and `shaft.ts` map the two lift interiors. `levels/switchback/ride.ts` and `levels/relay/halt.ts` meet at the sleeper. `railway.ts` carries it around the coast, `bore.ts` joins both tunnel mouths and `flag.ts` runs the request stop. |
 | The station network | `levels/relay/links.ts` calculates both fittings of each radio link. `feeders.ts`, `breakers.ts`, `monitor.ts`, `receiver.ts` and `stays.ts` cover local power, operation and rigging. |
-| Sound | `engine/audio.ts` runs the Web Audio graph. `foley.ts` makes a small bank of short sounds for `steps.ts` and the machinery. `motor.ts` and `planevoice.ts` follow the vehicles. `tracks.ts`, `sampler.ts` and `stereo.ts` play two original stations over the quieter ambient score. |
+| Sound | `engine/audio.ts` runs the Web Audio graph. `foley.ts` makes a small bank of short sounds for `steps.ts` and the machinery. `motor.ts` and `planevoice.ts` follow the vehicles. `levels/switchback/railSound.ts` keeps the diesel at the head of the train and the wheel beats at the joints in the rails. `tracks.ts`, `sampler.ts` and `stereo.ts` play two original stations over the quieter ambient score. |
 | People and words | `cast/` contains the figures, `talk/` the conversations and `engine/people.ts` their behaviour. [WORLD-TEXT.md](WORLD-TEXT.md) indexes the copy, including signs and prompts. |
 
 ### Trying a view

@@ -333,40 +333,40 @@ Take the launch
 
 ### levels/switchback/afield.ts
 
-<!-- T0310 levels/switchback/afield.ts:96 · PLOUGHMAN · name -->
+<!-- T0310 levels/switchback/afield.ts:91 · PLOUGHMAN · name -->
 The plough driver
 
-<!-- T0311 levels/switchback/afield.ts:431 · label -->
+<!-- T0311 levels/switchback/afield.ts:417 · label -->
 Pilot
 
-<!-- T0312 levels/switchback/afield.ts:590 · things · label -->
+<!-- T0312 levels/switchback/afield.ts:576 · things · label -->
 Say hello
 
-<!-- T0644 levels/switchback/afield.ts:599 · push · label -->
+<!-- T0644 levels/switchback/afield.ts:585 · push · label -->
 Knock
 
-<!-- T0645 levels/switchback/afield.ts:609 · push · label -->
+<!-- T0645 levels/switchback/afield.ts:595 · push · label -->
 Unmoor the lanterns
 
-<!-- T0646 levels/switchback/afield.ts:611 · push · label -->
+<!-- T0646 levels/switchback/afield.ts:597 · push · label -->
 Try the radio
 
-<!-- T0318 levels/switchback/afield.ts:612 · things · label -->
+<!-- T0318 levels/switchback/afield.ts:598 · things · label -->
 Ring the bell
 
-<!-- T0647 levels/switchback/afield.ts:613 · push · label -->
+<!-- T0647 levels/switchback/afield.ts:599 · push · label -->
 Toss a coin
 
-<!-- T0322 levels/switchback/afield.ts:619 · things · label -->
+<!-- T0322 levels/switchback/afield.ts:605 · things · label -->
 Sit and look out
 
-<!-- T0323 levels/switchback/afield.ts:633 · things · label -->
+<!-- T0323 levels/switchback/afield.ts:619 · things · label -->
 Read the board
 
-<!-- T0324 levels/switchback/afield.ts:641 · readBoard · say -->
+<!-- T0324 levels/switchback/afield.ts:627 · readBoard · say -->
 "Road closed for the winter."
 
-<!-- T0325 levels/switchback/afield.ts:641 · readBoard · say -->
+<!-- T0325 levels/switchback/afield.ts:627 · readBoard · say -->
 "Airfield: follow the lamps down."
 
 ### levels/switchback/airfield.ts
@@ -542,6 +542,20 @@ Stuck fast? Sound the horn for a tow (H)
 <!-- T0384 levels/switchback/drive.ts:190 · tow · toast -->
 The plough pulled you out
 
+### levels/switchback/flag.ts
+
+<!-- T0697 levels/switchback/flag.ts:30 · FlagStop · label -->
+Signal the train
+
+<!-- T0698 levels/switchback/flag.ts:45 · FlagStop · label -->
+Sit
+
+<!-- T0699 levels/switchback/flag.ts:130 · build · write -->
+LANDING
+
+<!-- T0700 levels/switchback/flag.ts:141 · build · write -->
+STOP
+
 ### levels/switchback/garden.ts
 
 <!-- T0663 levels/switchback/garden.ts:247 · push · label -->
@@ -549,64 +563,64 @@ Sit
 
 ### levels/switchback/index.ts
 
-<!-- T0387 levels/switchback/index.ts:275 · label -->
+<!-- T0387 levels/switchback/index.ts:276 · label -->
 Sound the horn
 
-<!-- T0385 levels/switchback/index.ts:444 · label -->
+<!-- T0385 levels/switchback/index.ts:445 · label -->
 Switch the lights off
 
-<!-- T0386 levels/switchback/index.ts:444 · label -->
+<!-- T0386 levels/switchback/index.ts:445 · label -->
 Switch the lights on
 
-<!-- T0664 levels/switchback/index.ts:445 · push · label -->
+<!-- T0664 levels/switchback/index.ts:446 · push · label -->
 Sound the horn
 
-<!-- T0665 levels/switchback/index.ts:446 · push · label -->
+<!-- T0665 levels/switchback/index.ts:447 · push · label -->
 Refill from the cooler
 
-<!-- T0389 levels/switchback/index.ts:447 · label -->
+<!-- T0389 levels/switchback/index.ts:448 · label -->
 Buy a hot drink
 
-<!-- T0390 levels/switchback/index.ts:447 · label -->
+<!-- T0390 levels/switchback/index.ts:448 · label -->
 Sold out
 
-<!-- T0391 levels/switchback/index.ts:449 · label -->
+<!-- T0391 levels/switchback/index.ts:450 · label -->
 Drink
 
-<!-- T0392 levels/switchback/index.ts:450 · label -->
+<!-- T0392 levels/switchback/index.ts:451 · label -->
 Put out the lamp
 
-<!-- T0393 levels/switchback/index.ts:450 · label -->
+<!-- T0393 levels/switchback/index.ts:451 · label -->
 Light the lamp
 
-<!-- T0666 levels/switchback/index.ts:451 · push · control -->
+<!-- T0666 levels/switchback/index.ts:452 · push · control -->
 Street lights
 
-<!-- T0667 levels/switchback/index.ts:452 · push · control -->
+<!-- T0667 levels/switchback/index.ts:453 · push · control -->
 Vending
 
-<!-- T0395 levels/switchback/index.ts:456 · label -->
+<!-- T0395 levels/switchback/index.ts:457 · label -->
 Look in the mirror
 
-<!-- T0396 levels/switchback/index.ts:457 · label -->
+<!-- T0396 levels/switchback/index.ts:458 · label -->
 Say hello
 
-<!-- T0397 levels/switchback/index.ts:458 · label -->
+<!-- T0397 levels/switchback/index.ts:459 · label -->
 Wave at the train
 
-<!-- T0398 levels/switchback/index.ts:461 · label -->
+<!-- T0398 levels/switchback/index.ts:462 · label -->
 Hail the tower
 
-<!-- T0401 levels/switchback/index.ts:739 · vend · toast -->
+<!-- T0401 levels/switchback/index.ts:745 · vend · toast -->
 Sold out
 
-<!-- T0668 levels/switchback/index.ts:2023 · hud · text -->
+<!-- T0668 levels/switchback/index.ts:2035 · hud · text -->
 +1
 
-<!-- T0410 levels/switchback/index.ts:2028 · hud · msg -->
+<!-- T0410 levels/switchback/index.ts:2040 · hud · msg -->
 Tap to step back
 
-<!-- T0411 levels/switchback/index.ts:2028 · hud · msg -->
+<!-- T0411 levels/switchback/index.ts:2040 · hud · msg -->
 Click to step back
 
 ### levels/switchback/oldroad.ts
@@ -622,94 +636,94 @@ Sit down
 
 ### levels/switchback/ride.ts
 
-<!-- T0415 levels/switchback/ride.ts:348 · things · MASTER -->
+<!-- T0415 levels/switchback/ride.ts:359 · things · MASTER -->
 "Evening. That is the sleeper, for the Relay."
 
-<!-- T0416 levels/switchback/ride.ts:348 · things · MASTER -->
+<!-- T0416 levels/switchback/ride.ts:359 · things · MASTER -->
 "She is made up. Car three."
 
-<!-- T0417 levels/switchback/ride.ts:349 · things · MASTER -->
-"She does not come back tonight, mind."
+<!-- T0417 levels/switchback/ride.ts:360 · things · MASTER -->
+"Count the tunnels."
 
-<!-- T0418 levels/switchback/ride.ts:349 · things · MASTER -->
-"Once you are aboard, you are away."
+<!-- T0418 levels/switchback/ride.ts:360 · things · MASTER -->
+"Second one brings you back here."
 
-<!-- T0419 levels/switchback/ride.ts:350 · things · MASTER -->
+<!-- T0419 levels/switchback/ride.ts:361 · things · MASTER -->
 "She runs to time."
 
-<!-- T0420 levels/switchback/ride.ts:350 · things · MASTER -->
+<!-- T0420 levels/switchback/ride.ts:361 · things · MASTER -->
 "Not me, without my points heater."
 
-<!-- T0421 levels/switchback/ride.ts:355 · things · GUARD -->
+<!-- T0421 levels/switchback/ride.ts:366 · things · GUARD -->
 "Berths are made up in car three."
 
-<!-- T0422 levels/switchback/ride.ts:355 · things · GUARD -->
+<!-- T0422 levels/switchback/ride.ts:366 · things · GUARD -->
 "We call you at the Relay."
 
-<!-- T0423 levels/switchback/ride.ts:356 · things · GUARD -->
+<!-- T0423 levels/switchback/ride.ts:367 · things · GUARD -->
 "Relay by first light. She keeps her time."
 
-<!-- T0424 levels/switchback/ride.ts:356 · things · GUARD -->
+<!-- T0424 levels/switchback/ride.ts:367 · things · GUARD -->
 "Most sleep through to it."
 
-<!-- T0425 levels/switchback/ride.ts:357 · things · GUARD -->
+<!-- T0425 levels/switchback/ride.ts:368 · things · GUARD -->
 "Dining car is forward of here."
 
-<!-- T0426 levels/switchback/ride.ts:357 · things · GUARD -->
+<!-- T0426 levels/switchback/ride.ts:368 · things · GUARD -->
 "The tail is open, for those who like the cold."
 
-<!-- T0427 levels/switchback/ride.ts:364 · things · label -->
+<!-- T0427 levels/switchback/ride.ts:375 · things · label -->
 Talk to the station master
 
-<!-- T0428 levels/switchback/ride.ts:371 · things · label -->
+<!-- T0428 levels/switchback/ride.ts:383 · things · label -->
 Read the timetable
 
-<!-- T0429 levels/switchback/ride.ts:374 · things · say -->
+<!-- T0429 levels/switchback/ride.ts:386 · things · say -->
 Sleeper for the Relay: when you are aboard
 
-<!-- T0430 levels/switchback/ride.ts:374 · things · say -->
-No train back tonight
+<!-- T0430 levels/switchback/ride.ts:386 · things · say -->
+Via the coast
 
-<!-- T0431 levels/switchback/ride.ts:378 · things · label -->
+<!-- T0431 levels/switchback/ride.ts:390 · things · label -->
 Ring the bell
 
-<!-- T0432 levels/switchback/ride.ts:381 · things · say -->
+<!-- T0432 levels/switchback/ride.ts:393 · things · say -->
 Nobody comes. Nobody needs a ticket tonight
 
-<!-- T0433 levels/switchback/ride.ts:385 · things · label -->
+<!-- T0433 levels/switchback/ride.ts:397 · things · label -->
 Talk to the conductor
 
-<!-- T0434 levels/switchback/ride.ts:388 · things · say -->
+<!-- T0434 levels/switchback/ride.ts:401 · things · say -->
 "Mind the doors."
 
-<!-- T0435 levels/switchback/ride.ts:388 · things · say -->
+<!-- T0435 levels/switchback/ride.ts:401 · things · say -->
 "Away on the minute. Next stop, the Relay."
 
-<!-- T0436 levels/switchback/ride.ts:394 · things · label -->
+<!-- T0436 levels/switchback/ride.ts:405 · things · label -->
 Sleep
 
-<!-- T0437 levels/switchback/ride.ts:397 · things · label -->
+<!-- T0437 levels/switchback/ride.ts:408 · things · label -->
 Turn the crank
 
-<!-- T0438 levels/switchback/ride.ts:402 · things · label -->
+<!-- T0438 levels/switchback/ride.ts:413 · things · label -->
 Watch the screen
 
-<!-- T0439 levels/switchback/ride.ts:410 · things -->
+<!-- T0439 levels/switchback/ride.ts:421 · things -->
 "INSERT COIN"
 
-<!-- T0440 levels/switchback/ride.ts:410 · things -->
+<!-- T0440 levels/switchback/ride.ts:421 · things -->
 You have a truck, and no coins
 
-<!-- T0441 levels/switchback/ride.ts:410 · things -->
+<!-- T0441 levels/switchback/ride.ts:421 · things -->
 "HI SCORE  WIL  999990"
 
-<!-- T0442 levels/switchback/ride.ts:410 · things -->
+<!-- T0442 levels/switchback/ride.ts:421 · things -->
 "PRESS START"
 
-<!-- T0443 levels/switchback/ride.ts:410 · things -->
+<!-- T0443 levels/switchback/ride.ts:421 · things -->
 It is only showing off
 
-<!-- T0444 levels/switchback/ride.ts:417 · things · label -->
+<!-- T0444 levels/switchback/ride.ts:428 · things · label -->
 Sit down
 
 ### levels/switchback/shelter.ts
@@ -739,58 +753,58 @@ This mountain. The fox keeps it
 
 ### levels/switchback/station.ts
 
-<!-- T0672 levels/switchback/station.ts:219 · buildPlatform · write -->
+<!-- T0672 levels/switchback/station.ts:221 · buildPlatform · write -->
 SWITCHBACK
 
-<!-- T0673 levels/switchback/station.ts:222 · buildPlatform · write -->
+<!-- T0673 levels/switchback/station.ts:224 · buildPlatform · write -->
 \x83 RELAY
 
-<!-- T0674 levels/switchback/station.ts:222 · buildPlatform · write -->
+<!-- T0674 levels/switchback/station.ts:224 · buildPlatform · write -->
 RELAY \x84
 
-<!-- T0675 levels/switchback/station.ts:223 · buildPlatform · write -->
+<!-- T0675 levels/switchback/station.ts:225 · buildPlatform · write -->
 OVERLOOK \x84
 
-<!-- T0676 levels/switchback/station.ts:223 · buildPlatform · write -->
+<!-- T0676 levels/switchback/station.ts:225 · buildPlatform · write -->
 \x83 OVERLOOK
 
-<!-- T0472 levels/switchback/station.ts:341 · buildStation · write -->
+<!-- T0472 levels/switchback/station.ts:345 · buildStation · write -->
 SHUT TILL SPRING
 
-<!-- T0677 levels/switchback/station.ts:503 · buildStation · write -->
+<!-- T0677 levels/switchback/station.ts:507 · buildStation · write -->
 SWITCHBACK
 
-<!-- T0473 levels/switchback/station.ts:522 · buildStation · name -->
+<!-- T0473 levels/switchback/station.ts:526 · buildStation · name -->
 The station
 
-<!-- T0475 levels/switchback/station.ts:610 · furnishStation · write -->
+<!-- T0475 levels/switchback/station.ts:614 · furnishStation · write -->
 TO THE TRAIN
 
-<!-- T0678 levels/switchback/station.ts:630 · furnishStation · write -->
+<!-- T0678 levels/switchback/station.ts:634 · furnishStation · write -->
 NOTICES
 
-<!-- T0679 levels/switchback/station.ts:684 · furnishStation · write -->
+<!-- T0679 levels/switchback/station.ts:688 · furnishStation · write -->
 TICKETS
 
-<!-- T0680 levels/switchback/station.ts:688 · furnishStation · write -->
+<!-- T0680 levels/switchback/station.ts:692 · furnishStation · write -->
 OFFICE
 
-<!-- T0681 levels/switchback/station.ts:694 · furnishStation · write -->
+<!-- T0681 levels/switchback/station.ts:698 · furnishStation · write -->
 DEPARTURES
 
-<!-- T0682 levels/switchback/station.ts:695 · furnishStation · write -->
+<!-- T0682 levels/switchback/station.ts:699 · furnishStation · write -->
 SLEEPER
 
-<!-- T0683 levels/switchback/station.ts:696 · furnishStation · write -->
+<!-- T0683 levels/switchback/station.ts:700 · furnishStation · write -->
 RELAY
 
-<!-- T0476 levels/switchback/station.ts:697 · furnishStation · write -->
+<!-- T0476 levels/switchback/station.ts:701 · furnishStation · write -->
 WHEN YOU ARE ABOARD
 
-<!-- T0477 levels/switchback/station.ts:698 · furnishStation · write -->
+<!-- T0477 levels/switchback/station.ts:702 · furnishStation · write -->
 NO TRAIN BACK TONIGHT
 
-<!-- T0684 levels/switchback/station.ts:714 · furnishStation · write -->
+<!-- T0684 levels/switchback/station.ts:718 · furnishStation · write -->
 BUS
 
 ### levels/switchback/town.ts
@@ -812,31 +826,31 @@ The bakery
 
 ### levels/switchback/train.ts
 
-<!-- T0686 levels/switchback/train.ts:216 · forEach · write -->
+<!-- T0686 levels/switchback/train.ts:221 · forEach · write -->
 LOUNGE
 
-<!-- T0687 levels/switchback/train.ts:216 · forEach · write -->
+<!-- T0687 levels/switchback/train.ts:221 · forEach · write -->
 DINING
 
-<!-- T0688 levels/switchback/train.ts:216 · forEach · write -->
+<!-- T0688 levels/switchback/train.ts:221 · forEach · write -->
 SLEEPING
 
-<!-- T0490 levels/switchback/train.ts:332 · buildTrain · write -->
+<!-- T0490 levels/switchback/train.ts:338 · buildTrain · write -->
 NIGHT SLEEPER
 
-<!-- T0689 levels/switchback/train.ts:407 · furnishTrain · write -->
+<!-- T0689 levels/switchback/train.ts:500 · furnishTrain · write -->
 CAR 1
 
-<!-- T0690 levels/switchback/train.ts:441 · furnishTrain · write -->
+<!-- T0690 levels/switchback/train.ts:531 · furnishTrain · write -->
 GALLEY
 
-<!-- T0691 levels/switchback/train.ts:442 · furnishTrain · write -->
+<!-- T0691 levels/switchback/train.ts:532 · furnishTrain · write -->
 CAR 2
 
-<!-- T0692 levels/switchback/train.ts:470 · furnishTrain · write -->
+<!-- T0692 levels/switchback/train.ts:560 · furnishTrain · write -->
 CAR 3
 
-<!-- T0693 levels/switchback/train.ts:472 · furnishTrain · write -->
+<!-- T0693 levels/switchback/train.ts:562 · furnishTrain · write -->
 CREW
 
 ### levels/switchback/tunnel.ts
@@ -846,25 +860,25 @@ SUMMIT   180 M
 
 ### levels/switchback/wayside.ts
 
-<!-- T0491 levels/switchback/wayside.ts:301 · label -->
+<!-- T0491 levels/switchback/wayside.ts:319 · label -->
 Pick up the telephone
 
-<!-- T0492 levels/switchback/wayside.ts:688 · ring -->
+<!-- T0492 levels/switchback/wayside.ts:726 · ring -->
 "Road office."
 
-<!-- T0493 levels/switchback/wayside.ts:688 · ring -->
+<!-- T0493 levels/switchback/wayside.ts:726 · ring -->
 "The pass is open. Mind the heaps on the bends."
 
-<!-- T0494 levels/switchback/wayside.ts:689 · ring -->
+<!-- T0494 levels/switchback/wayside.ts:727 · ring -->
 "Road office. Still open."
 
-<!-- T0495 levels/switchback/wayside.ts:689 · ring -->
+<!-- T0495 levels/switchback/wayside.ts:727 · ring -->
 "Give the plough room: he will not see you."
 
-<!-- T0496 levels/switchback/wayside.ts:690 · ring -->
+<!-- T0496 levels/switchback/wayside.ts:728 · ring -->
 "If it is about the snowmen, we know."
 
-<!-- T0497 levels/switchback/wayside.ts:690 · ring -->
+<!-- T0497 levels/switchback/wayside.ts:728 · ring -->
 "They build them faster than we can clear them."
 
 ## Relay
