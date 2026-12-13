@@ -1938,6 +1938,7 @@ export class Explore {
   }
 
   dispose() {
+    this.keep.dispose();
     this.runeTex.dispose();
     this.edge.dispose();
   }

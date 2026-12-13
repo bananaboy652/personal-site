@@ -1055,6 +1055,10 @@ export class Keep {
     g.commit();
   }
 
+  dispose() {
+    this.desk?.phosphor.dispose();
+  }
+
   /** Somebody stepped into the world, or back out of it: the door is shut, the lift is down, and what was built is put away. */
   explore(on: boolean) {
     if (on) return;
