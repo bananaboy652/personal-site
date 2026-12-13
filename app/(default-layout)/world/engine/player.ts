@@ -305,7 +305,9 @@ export class Player {
         if (!this.swimming && this.vy < -3) this.splashed = true;
         this.swimming = true;
         this.onGround = false;
-        this.vy = 0;
+        // The splash has already taken the fall. Don't land it again
+        // on the first step ashore.
+        this.fell = this.coyote = this.vy = 0;
         this.tread += h * 2;
         this.y += (afloat + Math.sin(this.tread) * 0.05 - this.y) * (1 - Math.exp(-h * 9));
         continue;

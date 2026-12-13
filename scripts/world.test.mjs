@@ -1019,6 +1019,23 @@ test('A swimmer only breaks the surface once, and can grapple or dash out throug
   }
 });
 
+test('The water takes the fall. Walking out on a step makes no second impact', () => {
+  for (const hz of [15, 30, 60, 144]) {
+    const p = new Player(), c = keys();
+    p.place(0, 13, 0, 0);
+    let hits = 0;
+    const shore = { floor: (x, z) => z < -3 ? -1.17 : -10, push: () => false };
+    for (let i = 0; i < hz * 4; i++) {
+      if (i >= hz * 2) c.f = 1;
+      p.update(1 / hz, c, shore, 0);
+      if (p.splashed) hits++;
+      assert.equal(p.landed, 0, 'no hard landing on the step at ' + hz + ' Hz');
+    }
+    assert.equal(hits, 1);
+    assert.ok(p.onGround && !p.swimming && p.z < -3);
+  }
+});
+
 test('The speed dial has the same markings on its own as it has beside a second gauge', async () => {
   const { lettering } = await world('engine/dials');
   const one = lettering([6], 10), pair = lettering([6, 7], 10);
