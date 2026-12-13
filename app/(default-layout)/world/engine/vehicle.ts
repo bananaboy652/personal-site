@@ -261,8 +261,9 @@ export class Vehicle {
   camFov = 0;
   camY = 0;
   jolt = 0;
-  /** degrees of its own attitude that the view takes on: nose up, and right side down. Nothing for a
-   *  car or a boat; a plane's camera climbs, dives and banks with it. */
+  /** Nose up and right side down, in degrees. A car follows the grade,
+   * a plane climbs, dives and banks and a boat keeps a level horizon. */
+  private grade = 0;
   camPitch = 0;
   camRoll = 0;
   readonly o: Required<Omit<VehicleOptions, 'object'>> & { object: Object3D };
@@ -539,7 +540,7 @@ export class Vehicle {
 
   /** Everything that moves, stopped. */
   private calm() {
-    Object.assign(this, { vx: 0, vz: 0, vy: 0, yawV: 0, pitchV: 0, rollV: 0, steer: 0, steerAngle: 0, spin: 0, slip: 0, rpm: 0, load: 0, gear: 1, shiftT: 0, pedal: 0, gas: 0, air: 0, airborne: false, jolt: 0, joltV: 0, camBack: 1, camFov: 0, still: 0, backing: 0, asleep: false, fresh: true, over: false, lain: 0, righted: 0, hinted: false });
+    Object.assign(this, { vx: 0, vz: 0, vy: 0, yawV: 0, pitchV: 0, rollV: 0, steer: 0, steerAngle: 0, spin: 0, slip: 0, rpm: 0, load: 0, gear: 1, shiftT: 0, pedal: 0, gas: 0, air: 0, airborne: false, jolt: 0, joltV: 0, grade: 0, camPitch: 0, camRoll: 0, camBack: 1, camFov: 0, still: 0, backing: 0, asleep: false, fresh: true, over: false, lain: 0, righted: 0, hinted: false });
     for (const w of this.wheels) Object.assign(w, { travel: 0, grounded: true, e: 0 });
   }
 
@@ -598,10 +599,14 @@ export class Vehicle {
       this.hinted = true;
       e.hud.toast(e.touch ? 'Off its wheels? The horn sets it back on them' : 'Off its wheels? H sets it back on them', 6);
     }
-    // From the seat, a truck that has gone over takes the view over with it. (On its wheels the view
-    // stays level, as it always did: the cab rocks about it. The camera behind is never tipped.)
-    const tipped = e.explore.vehicle === this && e.explore.seat ? smooth(0.5, 0.95, Math.acos(clamp(Math.cos(this.pitch) * Math.cos(this.roll), -1, 1))) : 0;
-    this.camPitch = deg(this.pitch) * tipped;
+    // Follow the road over a crest. Average out the springs and let
+    // the horizon come level in the air. When the truck tips over,
+    // only someone inside goes round with it.
+    const seat = e.explore.vehicle === this && e.explore.seat;
+    const tipped = seat ? smooth(0.5, 0.95, Math.acos(clamp(Math.cos(this.pitch) * Math.cos(this.roll), -1, 1))) : 0;
+    const road = this.over || this.air > 0.1 ? 0 : clamp(deg(this.slopeP), -22, 19);
+    this.grade += (road - this.grade) * (1 - Math.exp(-dt * (seat ? 7.1 : 4.2)));
+    this.camPitch = lerp(this.grade * (seat ? 0.94 : 0.82), deg(this.pitch), tipped);
     this.camRoll = -deg(this.roll) * tipped;
     // left alone and standing still, it stops being worked out at all
     if (!this.occupied && !this.airborne && Math.hypot(this.vx, this.vz) < 0.05 && Math.abs(this.vy) < 0.1) this.still += dt;

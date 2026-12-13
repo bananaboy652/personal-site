@@ -1604,7 +1604,8 @@ export class Engine {
     const yaw = v.camYaw + ex.orbit;
     const yr = rad(yaw);
     // (tipped up to follow a climb, it also drops below what it follows, so that stays in the picture)
-    const tip = rad(v.camPitch * cs);
+    const grade = v.camPitch * (v.o.kind === 'car' ? Math.cos(yr - rad(v.heading)) : cs);
+    const tip = rad(grade);
     const back = v.o.chase[0] * v.camBack;
     let dist = back * Math.cos(tip) + v.o.chase[1] * Math.sin(tip);
     let height = v.o.chase[1] * Math.cos(tip) - back * Math.sin(tip);
@@ -1632,7 +1633,7 @@ export class Engine {
       }
       if (y < g + 0.5) y = g + 0.5;
     }
-    return { x, y, z, yaw, pitch: deg(rest - lift) - 9 + v.camPitch * cs, fov: 62 + v.camFov, roll: v.camRoll * cs };
+    return { x, y, z, yaw, pitch: deg(rest - lift) - 9 + grade, fov: 62 + v.camFov, roll: v.camRoll * cs };
   }
 
   /* ---- the loop ---- */
