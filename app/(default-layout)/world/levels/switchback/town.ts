@@ -628,8 +628,10 @@ export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
     ghost.reset().quad(wide(MAIN_T - half - 0.8, n0, y0), wide(MAIN_T + half + 0.8, n0, y0), wide(MAIN_T + half + 0.8, n1, y1), wide(MAIN_T - half - 0.8, n1, y1));
     // and a wall down each side, following the slope
     const rise = y1 - y0;
-    const len = Math.hypot(n1 - n0, rise);
     for (const s of [-1, 1]) {
+      // The exit from the station loop opens onto the last two
+      // metres of the ramp, one kerb above the forecourt.
+      const len = Math.hypot(n1 - n0, rise) - (s === 1 && n1 === b3 ? 2.04 : 0);
       const [x, z] = at(MAIN_T + s * (half + 0.18), n0);
       const place = (b: Builder) => b.reset().translate(x, y0, z).rotateY(YAW_N).rotateX(-Math.atan2(rise, n1 - n0));
       hull.add(stone, () => place(stone).translate(0, -0.5, len / 2).box(0.36, 1.35, len, STONE_A, STONE_B, 0.3), false);

@@ -44,9 +44,9 @@ export function lineFrame(): Frame {
 export function busTurn(f: Frame): P3[] {
   const way: P3[] = [];
   const lane = (x: number, z: number) => way.push(f.pt(x, 0.035, z));
-  lane(-86.21, 12.31);
-  lane(-83.1, 12.46);
-  lane(-80.9, 12.96);
+  lane(-86.21, 11.45);
+  lane(-83.1, 11.78);
+  lane(-80.9, 12.44);
   lane(-78.1, 14.43);
   lane(-75.4, 16.04);
   lane(-73, 17);
@@ -62,9 +62,9 @@ export function busTurn(f: Frame): P3[] {
   lane(-71.53, 25.85);
   lane(-74.8, 21.42);
   lane(-77.43, 19.14);
-  lane(-80.7, 17.78);
-  lane(-83.95, 17.16);
-  lane(-86.21, 17.09);
+  lane(-80.7, 15.96);
+  lane(-83.95, 14.87);
+  lane(-86.21, 14.77);
   return way;
 }
 
@@ -743,7 +743,7 @@ export function furnishStation(k: Batch): TownLamp[] {
   }
   // bicycles, left in a rack for the winter and snowed on
   for (let i = 0; i < 4; i++) {
-    const at0 = (b: Builder) => F.at(b).translate(-76.2 + i * 0.62, 0, z1 + 1.6).rotateY(0.12 * (i % 2 ? 1 : -1));
+    const at0 = (b: Builder) => F.at(b).translate(-73.14 + i * 0.62, 0, z1 + 1.4).rotateY(0.12 * (i % 2 ? 1 : -1));
     const c: RGB = [[0.6, 0.2, 0.2], [0.2, 0.36, 0.6], [0.3, 0.5, 0.36], [0.6, 0.55, 0.3]][i] as RGB;
     for (const wz of [-0.52, 0.52]) at0(k.on('panel')).translate(0, 0.34, wz).rotateZ(Math.PI / 2).translate(0, -0.02, 0).prism(0.34, 0.34, 0.04, 8, { color: [0.1, 0.1, 0.12] });
     at0(k.on('panel')).translate(0, 0.34, -0.52).rotateX(0.75).box(0.04, 0.78, 0.04, c);
@@ -752,7 +752,7 @@ export function furnishStation(k: Batch): TownLamp[] {
     at0(k.on('snow')).translate(0, 0.9, 0.3).box(0.5, 0.1, 0.14, SNOW);
     at0(k.on('snow')).translate(0, 0.9, -0.26).box(0.16, 0.1, 0.3, SNOW);
   }
-  F.at(k.on('panel')).translate(-75.3, 0.3, z1 + 2.2).box(2.6, 0.05, 0.05, IRON);
-  F.at(k.fence).translate(-75.3, 0, z1 + 1.6).box(2.7, 1.2, 1.4);
+  F.at(k.on('panel')).translate(-72.24, 0.3, z1 + 2).box(2.6, 0.05, 0.05, IRON);
+  F.at(k.fence).translate(-72.24, 0, z1 + 1.4).box(2.7, 1.2, 1.4);
   return lamps;
 }

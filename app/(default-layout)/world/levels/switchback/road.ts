@@ -214,7 +214,11 @@ export function benchPath(ground: (x: number, z: number) => number, startY: numb
 export function descentPath(ground: (x: number, z: number) => number, streetEnd: number): P3[] {
   // It begins where the bench road ends, heading the way that was heading, and sweeps round onto
   // the old line where the first hairpin's straight began.
-  const nodes = [...ROAD_HEAD, ...DESCENT.slice(2)].map(([t, n]) => at(t, n));
+  // Include the first straight through town so that the bend onto
+  // Main Street gets the same turning circle as the ones above it.
+  const [street, corner] = DESCENT[DESCENT.length - 1];
+  const start = corner + 36;
+  const nodes = [...ROAD_HEAD, ...DESCENT.slice(2), [street, start]].map(([t, n]) => at(t, n));
   const line: [number, number][] = [];
   const CUT = 16;
   const straight = (a: [number, number], b: [number, number]) => {
@@ -231,10 +235,20 @@ export function descentPath(ground: (x: number, z: number) => number, streetEnd:
     const a: [number, number] = [c[0] - ((c[0] - p[0]) / lin) * cut, c[1] - ((c[1] - p[1]) / lin) * cut];
     const b: [number, number] = [c[0] + ((q[0] - c[0]) / lout) * cut, c[1] + ((q[1] - c[1]) / lout) * cut];
     straight(from, a);
-    for (let k = 1; k <= 7; k++) {
-      const u = k / 7;
-      line.push([(1 - u) * (1 - u) * a[0] + 2 * u * (1 - u) * c[0] + u * u * b[0], (1 - u) * (1 - u) * a[1] + 2 * u * (1 - u) * c[1] + u * u * b[1]]);
+    // A quadratic here pinched down to less than a lane's width at
+    // the apex. Set out a circular bend tangent to both straights.
+    // Even at the sharpest the centre line has a radius of 6.53 m.
+    const tx = (c[0] - p[0]) / lin, tz = (c[1] - p[1]) / lin;
+    const ux = (q[0] - c[0]) / lout, uz = (q[1] - c[1]) / lout;
+    const turn = Math.atan2(tx * uz - tz * ux, tx * ux + tz * uz);
+    const count = Math.max(7, Math.ceil(Math.abs(turn) / rad(12)));
+    const r = cut / Math.tan(turn / 2);
+    for (let k = 1; k < count; k++) {
+      const d = turn * k / count;
+      const along = r * Math.sin(d), over = r * (1 - Math.cos(d));
+      line.push([a[0] + tx * along - tz * over, a[1] + tz * along + tx * over]);
     }
+    line.push(b);
     from = b;
   }
   straight(from, nodes[nodes.length - 1]);
@@ -296,11 +310,10 @@ export function descentPath(ground: (x: number, z: number) => number, streetEnd:
   for (let i = 2; i < pts.length - 2; i++) pts[i + 1].y = Math.max(pts[i + 1].y, pts[i].y - gap(i) * STEEP);
   for (let i = pts.length - 2; i > 2; i--) pts[i].y = Math.max(pts[i].y, pts[i + 1].y - gap(i) * STEEP);
   // and straight on down the town's main street, lying on the ground
-  const last = DESCENT[DESCENT.length - 1];
   const end = pts[pts.length - 1];
-  for (let n = last[1] + 9; n < streetEnd + 9; n += 9) {
-    const [x, z] = at(last[0], Math.min(n, streetEnd));
-    pts.push({ x, z, y: lerp(end.y, ground(x, z) + 0.14, clamp((n - last[1]) / 40)) });
+  for (let n = start + 9; n < streetEnd + 9; n += 9) {
+    const [x, z] = at(street, Math.min(n, streetEnd));
+    pts.push({ x, z, y: lerp(end.y, ground(x, z) + 0.14, clamp((n - start) / 40)) });
   }
   return pts;
 }
