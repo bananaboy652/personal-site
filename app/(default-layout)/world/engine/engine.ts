@@ -5,6 +5,7 @@
 import {
   Camera,
   ColorManagement,
+  DepthTexture,
   LinearSRGBColorSpace,
   Mesh,
   NearestFilter,
@@ -226,7 +227,7 @@ export interface Settings {
   motion: boolean;
 }
 
-export const DEFAULTS: Settings = { lines: 480, snap: 1, affine: 1, dither: 1, levels: 32, motion: true };
+export const DEFAULTS: Settings = { lines: 720, snap: 1, affine: 1, dither: 1, levels: 32, motion: true };
 
 interface Pose {
   x: number;
@@ -396,11 +397,15 @@ export class Engine {
     // Colours are authored as the values that reach the screen. Lighting is
     // done in that same space, the way the old hardware did it.
     ColorManagement.enabled = false;
-    this.renderer = new WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' });
+    this.renderer = new WebGLRenderer({ canvas, antialias: false, alpha: false, depth: true, stencil: false, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = LinearSRGBColorSpace;
     this.renderer.setPixelRatio(1);
     this.target = new WebGLRenderTarget(4, 4, { minFilter: NearestFilter, magFilter: NearestFilter, depthBuffer: true, stencilBuffer: false, generateMipmaps: false });
+    // Use the depth we already draw to give the far shore finer pixels.
+    // No second camera or extra pass through the world.
+    this.target.depthTexture = new DepthTexture(4, 4);
     this.postMat = postMaterial();
+    this.postMat.uniforms.tDepth.value = this.target.depthTexture;
     this.postMat.uniforms.tScene.value = this.target.texture;
     const quad = new Mesh(new PlaneGeometry(2, 2), this.postMat);
     quad.frustumCulled = false;
@@ -467,6 +472,8 @@ export class Engine {
     this.hud.dispose();
     this.knife.dispose();
     this.target.dispose();
+    this.postMat.dispose();
+    (this.postScene.children[0] as Mesh).geometry.dispose();
     this.renderer.dispose();
   }
 
@@ -494,8 +501,8 @@ export class Engine {
 
   /* ---- sizing ---- */
 
-  /** The frame is drawn small and scaled up by a whole number of device
-   *  pixels, so every picture element lands on the screen as a clean square. */
+  /** Budget for the distant view first. The film pass groups neighbouring pixels
+   *  on near surfaces. Keep the same budget on wide and high density displays. */
   resize() {
     const cw = this.host.clientWidth;
     const ch = this.host.clientHeight;
@@ -511,7 +518,7 @@ export class Engine {
     const dpr = window.devicePixelRatio || 1;
     const devW = Math.max(1, Math.round(cw * dpr));
     const devH = Math.max(1, Math.round(effH * dpr));
-    const scale = Math.max(1, Math.round(devH / this.settings.lines));
+    const scale = Math.max(1, devH / this.settings.lines, Math.sqrt(devW * devH / 1_200_000));
     const w = Math.ceil(devW / scale);
     const h = Math.ceil(devH / scale);
     if (w === this.stats.w && h === this.stats.h && scale === this.stats.scale) return;
@@ -522,6 +529,7 @@ export class Engine {
     this.canvas.style.height = `${(h * scale) / dpr}px`;
     this.camera.aspect = w / h;
     this.postMat.uniforms.uAspect.value = w / h;
+    this.postMat.uniforms.uFrame.value.set(w, h);
     this.hud.resize(w, h, scale / dpr);
     const portrait = w / h < UPRIGHT;
     if (portrait !== this.portrait) {
@@ -537,16 +545,24 @@ export class Engine {
 
   /** Synchronously re-renders the current camera/scene into the resized buffer without advancing simulation time. */
   private repaint() {
-    const r = this.renderer;
     this.camera.updateProjectionMatrix();
+    this.paint();
+  }
+
+  private paint() {
+    const r = this.renderer;
     r.setRenderTarget(this.target);
     r.render(this.scene, this.camera);
-    r.autoClear = false;
-    this.knife.draw(r);
-    r.render(this.hud.scene, this.hud.camera);
-    r.autoClear = true;
+    this.stats.calls = r.info.render.calls;
+    this.stats.tris = r.info.render.triangles;
+    this.postMat.uniforms.uClip.value.set(this.camera.near, this.camera.far);
     r.setRenderTarget(null);
     r.render(this.postScene, this.postCam);
+    // Screen lettering and touch controls keep the same size on every backdrop.
+    r.autoClear = false;
+    if (this.fade.v < 0.5) this.knife.draw(r);
+    r.render(this.hud.scene, this.hud.camera);
+    r.autoClear = true;
   }
 
   applySettings() {
@@ -1569,16 +1585,7 @@ export class Engine {
 
     const r = this.renderer;
     this.mirrors.forEach((m) => m.render(r, this.scene, this.camera, this.last / 1000));
-    r.setRenderTarget(this.target);
-    r.render(this.scene, this.camera);
-    this.stats.calls = r.info.render.calls;
-    this.stats.tris = r.info.render.triangles;
-    r.autoClear = false;
-    this.knife.draw(r);
-    r.render(this.hud.scene, this.hud.camera);
-    r.autoClear = true;
-    r.setRenderTarget(null);
-    r.render(this.postScene, this.postCam);
+    this.paint();
     if (this.frames++ === 1) this.onFirstFrame?.();
   }
 

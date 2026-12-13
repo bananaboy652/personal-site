@@ -124,9 +124,11 @@ vec3 spotLight(vec3 wp, vec3 n) {
 
 // Snap a clip-space position to the coarse vertex grid.
 vec4 psxSnap(vec4 clip) {
-  vec3 ndc = clip.xyz / clip.w;
-  ndc.xy = floor(ndc.xy * uSnap + 0.5) / uSnap;
-  return vec4(ndc * clip.w, clip.w);
+  // Leave thin wires, branches and the far skyline in their proper places.
+  vec2 grid = clip.xy / max(clip.w, 0.001) * uSnap;
+  float wobble = 1.0 - smoothstep(6.0, 105.0, clip.w);
+  clip.xy += (floor(grid + 0.5) - grid) * wobble * max(0.0, clip.w) / uSnap;
+  return clip;
 }
 `;
 
@@ -539,14 +541,15 @@ export function cloudMaterial(shared: Uniforms, map: Texture) {
       varying float vA;
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
-        vec3 d = normalize(wp.xyz - cameraPosition);
+        vec3 d = normalize(wp.xyz);
         vec3 sky = skyColor(d);
         float g = pow(glowAz(d), uGlowWidth * 0.6);
         vLit = mix(sky * 1.12 + uCloudLit * 0.12, uCloudLit, 0.25 + 0.75 * g);
         vShade = mix(sky * 0.7, uCloudShade, 0.45);
         vUv = uv;
         vA = uCloudAmount;
-        gl_Position = projectionMatrix * viewMatrix * wp;
+        vec4 projected = projectionMatrix * vec4(mat3(viewMatrix) * wp.xyz, 1.0);
+        gl_Position = projected.xyww;
       }`,
     fragmentShader: /* glsl */ `
       uniform sampler2D map;
@@ -571,22 +574,25 @@ export function auroraMaterial(shared: Uniforms, map: Texture) {
       ...shared,
       map: { value: map },
       uAurora: { value: 0 },
-      uAurA: { value: v3([0.2, 0.95, 0.62]) },
-      uAurB: { value: v3([0.5, 0.3, 1]) },
+      uAurA: { value: v3([0.115, 0.83, 0.59]) },
+      uAurB: { value: v3([0.31, 0.29, 0.77]) },
     },
     vertexShader: /* glsl */ `
       ${COMMON}
       uniform float uAurora;
+      attribute float aStrength;
       varying vec2 vUv;
       varying float vA;
       void main() {
         vec3 p = position;
-        float ph = uTime * 0.22 + p.x * 0.0011 + p.z * 0.0013;
-        p.x += sin(ph) * 160.0 * uv.y + sin(ph * 2.3 + 1.7) * 70.0;
-        p.z += cos(ph * 0.8) * 120.0;
-        vUv = vec2(uv.x + uTime * 0.006, uv.y);
-        vA = uAurora * sin(3.14159 * fract(uv.x * 0.125));
-        gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+        float phase = uTime * 0.075 + p.x * 0.0011 + p.z * 0.0013;
+        p.x += sin(phase) * 130.0 * uv.y + sin(phase * 2.3 + 1.7) * 90.0;
+        p.z += cos(phase * 0.8) * 140.0;
+        vUv = vec2(uv.x + uTime * 0.008, uv.y);
+        vA = uAurora * aStrength * (0.89 + 0.11 * sin(phase * 3.0));
+        // Like the moon, the lights belong to the sky. A plane cannot pass them.
+        vec4 projected = projectionMatrix * vec4(mat3(viewMatrix) * p, 1.0);
+        gl_Position = projected.xyww;
       }`,
     fragmentShader: /* glsl */ `
       uniform sampler2D map;
@@ -596,7 +602,12 @@ export function auroraMaterial(shared: Uniforms, map: Texture) {
       varying float vA;
       void main() {
         vec4 t = texture2D(map, vUv);
-        gl_FragColor = vec4(mix(uAurA, uAurB, t.g) * t.r * vA, 1.0);
+        float h = vUv.y;
+        float fold = texture2D(map, vec2(vUv.x * 0.4 + 0.23, 0.19)).r;
+        float rim = smoothstep(0.0, 0.13, h) * (1.0 - smoothstep(0.15, 0.95, h));
+        float curtain = (0.13 + 0.24 * fold) * rim + 0.46 * t.r;
+        vec3 tint = mix(uAurA, uAurB, smoothstep(0.08, 0.97, h));
+        gl_FragColor = vec4(tint * curtain * vA, 1.0);
       }`,
     blending: AdditiveBlending,
     transparent: true,
@@ -1025,6 +1036,9 @@ export function postMaterial() {
   return new ShaderMaterial({
     uniforms: {
       tScene: { value: null },
+      tDepth: { value: null },
+      uFrame: { value: new Vector2() },
+      uClip: { value: new Vector2() },
       uDither: { value: 1 },
       uLevels: { value: 32 },
       uVignette: { value: 0.55 },
@@ -1038,6 +1052,9 @@ export function postMaterial() {
       void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
     fragmentShader: /* glsl */ `
       uniform sampler2D tScene;
+      uniform sampler2D tDepth;
+      uniform vec2 uFrame;
+      uniform vec2 uClip;
       uniform float uDither;
       uniform float uLevels;
       uniform float uVignette;
@@ -1048,7 +1065,21 @@ export function postMaterial() {
       varying vec2 vUv;
       const float M[16] = float[16](-4.0, 0.0, -3.0, 1.0, 2.0, -2.0, 3.0, -1.0, -3.0, 1.0, -4.0, 0.0, 3.0, -1.0, 2.0, -2.0);
       void main() {
-        vec3 c = texture2D(tScene, vUv).rgb + uFlash;
+        // Crossfade between two fixed grids. Scaling the grid with distance
+        // directly makes texels slide down the entire road as you drive.
+        float z = texture2D(tDepth, vUv).r;
+        float metres = uClip.x * uClip.y / mix(uClip.y, uClip.x, z);
+        float coarse = smoothstep(410.0, 640.0, uFrame.y) * (1.0 - smoothstep(7.0, 100.0, metres));
+        vec2 cell = floor(gl_FragCoord.xy * 0.5);
+        vec3 c = texture2D(tScene, vUv).rgb;
+        if (coarse > 0.0) {
+          vec2 centre = (2.0 * cell + 1.5) / uFrame;
+          // An edge against the sky or a deeper object keeps its silhouette.
+          float dz = abs(texture2D(tDepth, centre).r - z);
+          float edge = smoothstep(0.12, 0.4, dz * metres / uClip.x);
+          c = mix(c, texture2D(tScene, centre).rgb, coarse * (1.0 - edge));
+        }
+        c += uFlash;
         vec2 q = vUv - 0.5;
         c *= 1.0 - uVignette * dot(q, q);
         if (uScope.w > 0.0) {
@@ -1058,9 +1089,13 @@ export function postMaterial() {
         }
         ivec2 p = ivec2(mod(gl_FragCoord.xy, 4.0));
         float m = M[p.x + p.y * 4];
-        float q8 = 256.0 / uLevels;
-        c = c * (1.0 - uFade * 0.5) * 255.0 + m * uDither * (q8 / 8.0);
-        c = floor(clamp(c, 0.0, 255.0) / q8) / (uLevels - 1.0);
+        ivec2 b = ivec2(mod(cell, 4.0));
+        float grain = mix(m, M[b.x + b.y * 4], coarse);
+        float farView = smoothstep(70.0, 340.0, metres);
+        float levels = mix(uLevels, uLevels * 1.5, farView);
+        float q8 = 256.0 / levels;
+        c = c * (1.0 - uFade * 0.5) * 255.0 + grain * uDither * (q8 / 8.0);
+        c = floor(clamp(c, 0.0, 255.0) / q8) / (levels - 1.0);
         if (uFade >= (m + 4.5) / 8.0) c = vec3(0.0);
         gl_FragColor = vec4(c, 1.0);
       }`,

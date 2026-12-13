@@ -326,7 +326,8 @@ export default class Overlook implements Level {
 
     this.sky = new Sky(shared, this.tex, {
       figure: { stars: FIGURE, links: [[0, 1], [1, 2], [2, 3], [3, 4], [4, 1], [2, 5]] },
-      aurora: [[-34, 46, 5200, 1500, 1500], [-16, 58, 6400, 1900, 1700]],
+      aurora: true,
+      stars: 2350, band: 1250, clouds: 14, cloudBand: [1, 9.5],
     });
     this.figLocal = FIGURE.map(([az, el]) => dirFrom(az, el));
     this.buildUnderStars();

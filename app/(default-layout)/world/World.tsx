@@ -213,7 +213,7 @@ function Panel({ rt, onClose, onBare }: { rt: Runtime; onClose: () => void; onBa
       ))}
       <div className={styles.row}>
         <div className={styles.rowLabel}>Lines</div>
-        {[240, 300, 360, 480, 600].map((n) => (
+        {[240, 360, 480, 600, 720].map((n) => (
           <Opt key={n} on={s.lines === n} label={String(n)} pick={() => set({ lines: n })} />
         ))}
       </div>
