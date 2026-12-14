@@ -6,12 +6,11 @@
 // HOW IT IS LAID OUT (t runs along the valley, n out across it; the river runs
 // along t, the railway beyond it)
 //   The pass road comes down to the valley floor and becomes MAIN STREET
-//   (t = 330), which runs straight out to the river, over the BRIDGE, across
+//   (t = 110), which runs straight out to the river, over the BRIDGE, across
 //   the station forecourt and over the line by a level crossing (station.ts).
 //   Two streets cross it, both following the river as the first houses did:
 //     UPPER STREET, a hundred and twenty metres back from the water, crossing
-//       Main Street at the SQUARE (the post office and parcel depot the truck
-//       belongs to stands there, and people stop to talk);
+//       Main Street at the SQUARE (the post office stands there, and people stop to talk);
 //     RIVER STREET, under the levee, crossing at the foot of the bridge.
 //   Four LANES run between those two, and one of them goes on up the slope to
 //   the last houses. The streets were there first and the houses came after:
@@ -32,13 +31,14 @@ import type { BakedLight } from '../../engine/builder';
 import { Builder } from '../../engine/builder';
 import { type RGB, rng } from '../../engine/math';
 import type { Surface } from '../../engine/surface';
-import { type Batch, type Garb, lantern, person, poleLamp, wires, write } from './make';
+import { type Batch, Frame, type Garb, lantern, person, poleLamp, wires } from './make';
+import { type Front, type House, paddock, pollard, stack, streetHouse, trimRoof, verge, wireStreet } from './village';
 import { EMBER } from './props';
 import { type Hull, type P3, ROAD, banks, nearest, ribbon } from './road';
 import { D, FLOOR, N, at, nOf, riverN, tOf } from './terrain';
 
 /** the main street runs straight out along n at this t */
-export const MAIN_T = 330;
+export const MAIN_T = 110;
 /** the river's ice, and the top of the bridge */
 export const ICE_Y = FLOOR + 1.6;
 export const BRIDGE_Y = ICE_Y + 2.7;
@@ -48,15 +48,18 @@ export const BRIDGE_Y = ICE_Y + 2.7;
 export const RAIL_Y = FLOOR + 2.6;
 export const PLATFORM_Y = RAIL_Y + 1.1;
 /** the bridge, in n: foot of the near ramp, the two ends of the level deck, foot of the far ramp */
-export const BRIDGE: [number, number, number, number] = [2357, 2377, 2433, 2453];
+export const BRIDGE: [number, number, number, number] = [697, 717, 773, 793];
 /** half the river's width */
 export const RIVER_HALF = 26;
 /** where the nose of the train stands when it is in */
-export const STOP_T = 420;
+export const STOP_T = 200;
+// Both ends of the run are inside snow sheds, with a whole train to spare.
+export const RUN_IN = -464;
+export const RUN_OUT = 910;
 /** the platform: from t0 to t1 along the line, between n0 (the town's side) and n1 (its edge) */
-export const PLATFORM = { t0: 340, t1: 424, n0: 2461.5, n1: 2468.4 };
+export const PLATFORM = { t0: 120, t1: 204, n0: 801.5, n1: 808.4 };
 /** the made-up ground the station stands on, from the river wall to the line: t0 to t1 */
-export const YARD = { t0: 306, t1: 432 };
+export const YARD = { t0: 86, t1: 212 };
 
 /** a box's long (z) side along the mountainside (+t), or straight out across the valley (+n) */
 export const YAW_T = Math.atan2(D[0], D[1]);
@@ -70,16 +73,12 @@ export const TIMBER: RGB = [0.5, 0.36, 0.3];
 const STEEL: RGB = [0.4, 0.42, 0.5];
 /** snow that feet have packed down: a path to a door */
 export const PACKED: RGB = [0.56, 0.61, 0.78];
-const LAMP: RGB = [1.5, 0.9, 0.42];
+const LAMP: RGB = [0.74, 0.74, 0.75];
 
 export interface Address {
   name: string;
-  thanks: string;
-  /** where the truck has to stop: on the road outside */
-  stop: P3;
-  /** where the parcel is left */
   door: P3;
-  /** where its windows are, for the light that comes on when it arrives */
+  /** the light in the windows when someone comes to the door */
   windows: P3[];
 }
 
@@ -107,18 +106,19 @@ export interface Town {
   square: P3;
   /** people you can say hello to, with what they say */
   folk: { at: P3; says: string[]; r: number }[];
-  /** the door of the depot the truck belongs to */
+  /** the door of the sorting office */
   depot: P3;
   /** the streets that are not the road down */
   ways: Way[];
   /** smoke comes out here: the bath-house chimney */
   smoke: P3;
+  houses: House[];
 }
 
 export interface Kit {
   /** walls with windows that glow */
   lit: Builder;
-  /** one for each address: their windows are dark until the parcel comes */
+  /** one for each address: windows to light when someone knocks */
   dark: Builder[];
   wood: Builder;
   stone: Builder;
@@ -144,27 +144,26 @@ export interface Spark {
 export function inCorridor(x: number, z: number) {
   const t = tOf(x, z);
   const n = nOf(x, z);
-  return (Math.abs(t - MAIN_T) < 26 && n > 2176 && n < 2470) || (n > 2440 && t > MAIN_T - 44 && t < MAIN_T + 110);
+  return (Math.abs(t - MAIN_T) < 26 && n > 516 && n < 810) || (n > 780 && t > MAIN_T - 44 && t < MAIN_T + 110);
 }
 
 /** Main Street's own buildings: which side (-1 left), where along it, how wide a front, how deep, how
  *  high, and what it is. Every front stands eight metres back from the middle of the street. */
-type Front = 'house' | 'no3' | 'bakery' | 'post' | 'bath' | 'shut' | 'north' | 'eat';
 const FRONTS: [number, number, number, number, number, Front][] = [
-  [-1, 2212, 8, 7, 4.6, 'house'],
-  [-1, 2246, 8, 7, 4.6, 'no3'],
-  [-1, 2270, 9, 7, 5.2, 'house'],
-  [-1, 2304, 10, 8, 4.8, 'shut'],
+  [-1, 552, 8, 7, 4.6, 'house'],
+  [-1, 586, 8, 7, 4.6, 'no3'],
+  [-1, 610, 9, 7, 5.2, 'house'],
+  [-1, 644, 10, 8, 4.8, 'shut'],
   // (the two blocks the covered lane runs between: arcade.ts)
-  [-1, 2321.25, 10.5, 20, 5.4, 'north'],
-  [-1, 2336.75, 10.5, 20, 5.4, 'eat'],
-  [1, 2222, 7, 7, 4.4, 'house'],
-  [1, 2262, 13, 8, 5.4, 'post'],
-  [1, 2300, 12, 9, 5.2, 'bath'],
-  [1, 2333, 9, 7, 4.8, 'bakery'],
+  [-1, 661.25, 10.5, 20, 5.4, 'north'],
+  [-1, 676.75, 10.5, 20, 5.4, 'eat'],
+  [1, 562, 7, 7, 4.4, 'house'],
+  [1, 602, 13, 8, 5.4, 'post'],
+  [1, 640, 12, 9, 5.2, 'bath'],
+  [1, 673, 9, 7, 4.8, 'bakery'],
 ];
 /** the covered lane: its middle in n, and from where to where in t (the mouth is on Main Street) */
-export const ARCADE = { n: 2329, t0: 302, t1: 322, wide: 5 };
+export const ARCADE = { n: 669, t0: 82, t1: 102, wide: 5 };
 
 type Rect = [number, number, number, number];
 
@@ -230,7 +229,7 @@ function cut(pts: [number, number][], a0: number, a1: number, k = 0): [number, n
 }
 
 export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
-  const { lit, dark, wood, stone, snow, bits, hull, ghost, ground } = kit;
+  const { dark, wood, stone, snow, bits, hull, ghost, ground } = kit;
   const lamps: TownLamp[] = [];
   const lights: BakedLight[] = [];
   const folk: Town['folk'] = [];
@@ -244,6 +243,8 @@ export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
     k.lights.push(l);
   };
 
+  const houses: House[] = [];
+
   /* ---- houses ---- */
 
   /** A roof under snow: ridge along x (the long side of a house built w wide). Boards under it, so
@@ -253,10 +254,13 @@ export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
     const ez = d / 2 + 0.6;
     const rise = d * pitch;
     const drop = -0.6 * pitch * 2 - 0.02;
+    trimRoof(k, new Frame(x, top, z, yaw), ex, ez, rise, drop);
     const eave: RGB = [0.9, 0.95, 1.06];
-    snow.reset().translate(x, top + 0.07, z).rotateY(yaw);
-    snow.quad([-ex, drop, ez], [ex, drop, ez], [ex, rise, 0], [-ex, rise, 0], [0, 0, w / 4, 1], eave, eave, SNOW, SNOW);
-    snow.quad([ex, drop, -ez], [-ex, drop, -ez], [-ex, rise, 0], [ex, rise, 0], [0, 0, w / 4, 1], eave, eave, SNOW, SNOW);
+    for (const skin of [snow, k.col]) {
+      skin.reset().translate(x, top + 0.07, z).rotateY(yaw);
+      skin.quad([-ex, drop, ez], [ex, drop, ez], [ex, rise, 0], [-ex, rise, 0], [0, 0, w / 4, 1], eave, eave, SNOW, SNOW);
+      skin.quad([ex, drop, -ez], [-ex, drop, -ez], [-ex, rise, 0], [ex, rise, 0], [0, 0, w / 4, 1], eave, eave, SNOW, SNOW);
+    }
     // (the boards under it: drawn a hair further off than they are, so that from far off the snow always lies on them)
     const under = k.on('under').reset().translate(x, top, z).rotateY(yaw);
     under.quad([-ex, drop, ez], [ex, drop, ez], [ex, rise, 0], [-ex, rise, 0], [0, 0, w / 2, 2], [1.0, 0.8, 0.66]);
@@ -269,7 +273,9 @@ export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
    *  has a second roof round it half way up, as they do. Returns its floor level. */
   const house = (b: Builder, x: number, z: number, yaw: number, w: number, d: number, h: number, tall = false) => {
     const y = ground(x, z) - 0.4;
-    hull.add(b, () => b.reset().translate(x, y, z).rotateY(yaw).box(w, h + 0.4, d, WALL_A, WALL_B, 0.25));
+    const faded: RGB = h > 5 ? [1.29, 1.26, 1.23] : [0.91, 0.88, 0.84];
+    b.reset().translate(x, y, z).rotateY(yaw).box(w, h + 0.4, d, faded, WALL_A, 0.28);
+    k.col.reset().translate(x, y, z).rotateY(yaw).box(w, h + 0.4, d);
     roof(x, y + h + 0.4, z, yaw, w, d);
     if (tall) {
       // the pent roof: a skirt of boards under snow, all the way round
@@ -308,10 +314,13 @@ export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
   /* ---- the main street: its own buildings down both sides, lamps between ---- */
 
   const fronts = FRONTS.map(([side, n, w, d, h, kind]) => {
-    const b = kind === 'no3' ? dark[0] : kind === 'bakery' ? dark[1] : lit;
+    const b = k.on('siding');
     const [x, z] = at(MAIN_T + side * (8 + d / 2), n);
     const yaw = side < 0 ? YAW_T : YAW_T + Math.PI;
     const y = house(b, x, z, yaw, w, d, h);
+    const building = { x, y, z, w, d, h, yaw, kind };
+    houses.push(building);
+    streetHouse(k, building, kind === 'no3' ? dark[0] : kind === 'bakery' ? dark[1] : undefined);
     const [fx, fz] = [Math.sin(yaw), Math.cos(yaw)];
     /** somewhere on its front: `along` the street from its middle (toward the river on the left side), `up` from its floor, `out` from the wall */
     const face = (bd: Builder, along: number, up: number, out: number) => bd.reset().translate(x + fx * (d / 2 + out), y + up, z + fz * (d / 2 + out)).rotateY(yaw).translate(along, 0, 0);
@@ -329,28 +338,23 @@ export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
     wood.reset().translate(kx, ky - 0.3, kz).box(0.1, 1.3, 0.1, [0.6, 0.55, 0.5]);
     bits.reset().translate(kx, ky + 1.0, kz).rotateY(f.yaw).box(0.3, 0.26, 0.5, [0.75, 0.78, 0.88]);
     bits.reset().translate(kx, ky + 1.1, kz).rotateY(f.yaw).translate(0.18, 0, 0).box(0.04, 0.3, 0.16, EMBER);
-    const [sx, sz] = at(MAIN_T + f.side * 1.4, f.n);
     addresses.push({
       name: f.kind === 'no3' ? 'No. 3' : 'The bakery',
-      thanks: f.kind === 'no3' ? '"Oh! I had given it up."' : '"Flour! You have saved the morning."',
-      stop: { x: sx, y: ground(sx, sz), z: sz },
       door: { x: at0.x, y: at0.y + 0.04, z: at0.z },
       windows: [-1, 1].map((q) => ({ x: f.x + f.fx * (f.d / 2 + 0.3) - f.fz * q * f.w * 0.27, y: f.y + 2.2, z: f.z + f.fz * (f.d / 2 + 0.3) + f.fx * q * f.w * 0.27 })),
     });
   }
-  const sign = (f: (typeof fronts)[number], words: string, along: number, up: number, wide: number, board: RGB, ink: RGB, size = 0.34) => {
-    f.face(k.on('panel'), along, up, 0.07).box(wide, size + 0.26, 0.06, board);
-    write(f.face(k.on('text'), along, up + 0.13, 0.115), words, size, ink);
-  };
-  // The post office, which is also the parcel depot the truck belongs to: the company's stripe, its
+  // The post office, which is also the sorting office: the company's stripe, its
   // sign, a roller door for the trucks, a bench for the drivers, and a pillar box by the kerb.
   const dp = front('post');
-  dp.face(bits, 0, 3.5, 0.06).box(13, 0.5, 0.06, EMBER);
-  sign(dp, 'POST', -3.2, 4.1, 3.2, [0.95, 0.94, 0.85], [0.75, 0.2, 0.16], 0.44);
+  // A weathered enamel plate bearing the two strokes of the postal mark.
+  dp.face(bits, -0.93, 1.63, 0.095).box(0.45, 0.53, 0.055, [0.87, 0.85, 0.78]);
+  for (const y of [1.91, 2.02]) dp.face(bits, -0.93, y, 0.13).box(0.31, 0.053, 0.022, EMBER);
+  dp.face(bits, -0.93, 1.73, 0.13).box(0.053, 0.18, 0.022, EMBER);
   dp.face(k.on('shutter'), 3.6, 0, 0.05).box(3.6, 2.9, 0.08, [0.55, 0.57, 0.66]);
   hull.add(wood, () => dp.face(wood, -5.6, 0, 1.0).box(1.6, 0.5, 0.5, [0.8, 0.7, 0.6]));
   {
-    const [x, z] = at(MAIN_T + 5.0, 2257);
+    const [x, z] = at(MAIN_T + 5.0, 597);
     const y = ground(x, z);
     const red: RGB = [0.95, 0.2, 0.16];
     hull.add(bits, () => bits.reset().translate(x, y - 0.2, z).prism(0.24, 0.24, 1.25, 8, { color: [0.6, 0.12, 0.1], colorTop: red }), false);
@@ -362,23 +366,22 @@ export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
   // The bath-house: a wide front with a curtain in its door and a lamp either side, shut for the
   // night, and behind it the chimney of its boiler, which is never let go out.
   const bath = front('bath');
-  sign(bath, 'BATH', 0, 3.75, 3.0, [0.2, 0.32, 0.62], [1.2, 1.2, 1.1], 0.44);
   for (let i = -1; i <= 1; i++) bath.face(k.on('cloth'), i * 0.42, 1.25, 0.14).box(0.4, 0.8, 0.02, [0.2, 0.32, 0.62], [0.26, 0.4, 0.75]);
   for (const s of [-1.5, 1.5]) {
     lantern(k, (b) => bath.face(b, s, 2.0, 0.3), 0.36);
     bath.face(k.on('panel'), s, 2.36, 0.15).box(0.04, 0.04, 0.3, [0.24, 0.25, 0.3]);
     const p = { x: bath.x + bath.fx * (bath.d / 2 + 0.3) - bath.fz * s, y: bath.y + 2.15, z: bath.z + bath.fz * (bath.d / 2 + 0.3) + bath.fx * s };
-    shine(p, [1.6, 1.0, 0.5], 6);
+    shine(p, [0.71, 0.61, 0.43], 4.2);
     lamps.push({ at: p, color: LAMP, size: 0.6 });
   }
-  const [chx, chz] = at(MAIN_T + 20.2, 2303);
+  const [chx, chz] = at(MAIN_T + 20.2, 643);
   const chy = ground(chx, chz);
+  stack(k, chx, chy, chz);
   hull.add(stone, () => stone.reset().translate(chx, chy - 0.4, chz).prism(0.85, 0.5, 14.4, 8, { color: [0.6, 0.42, 0.4], colorTop: [0.8, 0.6, 0.56], uRepeat: 2, vRepeat: 8 }), false);
   stone.reset().translate(chx, chy + 14, chz).prism(0.62, 0.62, 0.35, 8, { color: [0.36, 0.3, 0.3], capTop: true });
   hull.add(stone, () => stone.reset().translate(chx, chy - 0.4, chz).box(2.4, 2.6, 2.4, [0.6, 0.42, 0.4], [0.8, 0.6, 0.56], 0.4));
   // The shop that is shut, and the two long blocks: shutters down along the street. The corner by the
-  // bridge is the eating place: paper in its windows with the lamp on behind, a short curtain in the
-  // door, a lantern, and tonight's board.
+  // bridge is the eating place with paper screens and a short curtain over the door.
   const shut = (f: (typeof fronts)[number], from: number, to: number) => {
     for (let a = from; a < to - 0.5; a += 3.2) f.face(k.on('shutter'), a + 1.5, 0.05, 0.05).box(2.9, 2.6, 0.06, [0.5, 0.53, 0.62]);
   };
@@ -389,18 +392,17 @@ export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
   eat.face(k.on('paper'), 2.6, 0.2, 0.05).box(1.5, 2.0, 0.05, [1, 1, 1]);
   eat.face(k.on('wood'), 2.6, 2.2, 0.09).box(1.9, 0.12, 0.14, TIMBER);
   for (let i = -1; i <= 1; i++) eat.face(k.on('cloth'), 2.6 + i * 0.5, 1.5, 0.16).box(0.47, 0.72, 0.02, [0.5, 0.16, 0.14], [0.66, 0.2, 0.17]);
-  sign(eat, 'NOODLES', -2.9, 2.75, 3.4, [0.36, 0.26, 0.22], [1.25, 1.1, 0.8], 0.36);
-  lantern(k, (b) => eat.face(b, 4.3, 1.5, 0.34), 0.5, [2.2, 0.9, 0.5]);
+  lantern(k, (b) => eat.face(b, 4.3, 1.5, 0.34), 0.5, [0.82, 0.41, 0.25]);
   eat.face(k.on('panel'), 4.3, 2.0, 0.17).box(0.04, 0.04, 0.34, [0.24, 0.25, 0.3]);
   {
     const p = { x: eat.x + eat.fx * (eat.d / 2 + 0.6) - eat.fz * 1.2, y: eat.y + 1.8, z: eat.z + eat.fz * (eat.d / 2 + 0.6) + eat.fx * 1.2 };
-    shine(p, [1.9, 1.15, 0.55], 9);
-    lamps.push({ at: { x: p.x - eat.fz * 3.1, y: p.y - 0.1, z: p.z + eat.fx * 3.1 }, color: [1.5, 0.6, 0.3], size: 0.8, flame: 0.12 });
+    shine(p, [0.81, 0.68, 0.51], 6.2);
+    lamps.push({ at: { x: p.x - eat.fz * 3.1, y: p.y - 0.1, z: p.z + eat.fx * 3.1 }, color: [0.7, 0.45, 0.27], size: 0.74, flame: 0.12 });
     hull.add(wood, () => eat.face(wood, 0.4, 0, 0.5).box(0.7, 1.0, 0.08, [0.3, 0.24, 0.22]));
-    write(eat.face(k.on('text'), 0.4, 0.62, 0.56), 'HOT', 0.16, [1.2, 1.15, 1.0]);
-    write(eat.face(k.on('text'), 0.4, 0.34, 0.56), 'SOUP', 0.14, [1.2, 1.15, 1.0]);
   }
-  for (const n of [2204, 2238, 2272, 2306, 2340]) {
+  wireStreet(k, MAIN_T, houses);
+  verge(k, MAIN_T);
+  for (const n of [553, 596, 646, 680]) {
     const [x, z] = at(MAIN_T + (n % 4 === 0 ? -5.4 : 5.4), n);
     lampPost(x, z, 4.8, LAMP, true);
   }
@@ -440,8 +442,8 @@ export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
   const along = (u: number, v: number): [number, number] => [u, v];
   const across = (u: number, v: number): [number, number] => [v, u];
   const riverLine = (t: number) => riverN(t) - 47.5 - 7 * Math.exp(-(((t - MAIN_T) / 45) ** 2));
-  const riverSt = route(56, 664, riverLine, along, (t, n) => inPlot(t, n, 3.4), 12, [[MAIN_T, 26]]);
-  const upperSt = route(124, 568, (t) => riverN(t) - 121.6, along, (t, n) => inPlot(t, n, 3.4), 14, [[MAIN_T, 26]]);
+  const riverSt = route(-164, 444, riverLine, along, (t, n) => inPlot(t, n, 3.4), 12, [[MAIN_T, 26]]);
+  const upperSt = route(-96, 348, (t) => riverN(t) - 121.6, along, (t, n) => inPlot(t, n, 3.4), 14, [[MAIN_T, 26]]);
   const lay = (line: [number, number][], half: number, lift: number): Way => {
     const pts = line.map(([t, n]) => {
       const [x, z] = at(t, n);
@@ -456,17 +458,17 @@ export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
   };
   const edge = 3.8;                                           // half the main street
   const streets = [
-    lay(cut(riverSt, 56, MAIN_T - edge), 2.5, 0.11),
-    lay(cut(riverSt, MAIN_T + edge, 664), 2.5, 0.11),
-    lay(cut(upperSt, 124, MAIN_T - edge), 2.5, 0.11),
-    lay(cut(upperSt, MAIN_T + edge, 568), 2.5, 0.11),
+    lay(cut(riverSt, -164, MAIN_T - edge), 2.5, 0.11),
+    lay(cut(riverSt, MAIN_T + edge, 444), 2.5, 0.11),
+    lay(cut(upperSt, -96, MAIN_T - edge), 2.5, 0.11),
+    lay(cut(upperSt, MAIN_T + edge, 348), 2.5, 0.11),
   ];
-  for (const tc of [203, 264, 440, 548]) {
+  for (const tc of [-17, 44, 220, 328]) {
     const up = lineAt(upperSt, tc);
     const down = lineAt(riverSt, tc);
     // (one of them goes on up the slope past the upper street, to the last houses)
-    const lane = route(tc === 440 ? 2206 : up, down, () => tc, across, (t, n) => inPlot(t, n, 2.9), 13);
-    if (tc === 440) streets.push(lay(cut(lane, 2206, lineAt(upperSt, lineAt(lane, up, 1)) - 2.5, 1), 2, 0.1));
+    const lane = route(tc === 220 ? 546 : up, down, () => tc, across, (t, n) => inPlot(t, n, 2.9), 13);
+    if (tc === 220) streets.push(lay(cut(lane, 546, lineAt(upperSt, lineAt(lane, up, 1)) - 2.5, 1), 2, 0.1));
     streets.push(lay(cut(lane, lineAt(upperSt, lineAt(lane, up, 1)) + 2.5, lineAt(riverSt, lineAt(lane, down, 1)) - 2.5, 1), 2, 0.1));
   }
   /** the nearest place on any street (or the main one) to a spot */
@@ -479,7 +481,7 @@ export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
       best = { x: a.x + (b.x - a.x) * q.k, y: q.y, z: a.z + (b.z - a.z) * q.k, d: q.d };
     }
     const [t, n] = [tOf(x, z), nOf(x, z)];
-    if (n > 2190 && n < BRIDGE[0] && Math.abs(t - MAIN_T) < best.d) {
+    if (n > 530 && n < BRIDGE[0] && Math.abs(t - MAIN_T) < best.d) {
       const [mx, mz] = at(MAIN_T + Math.sign(t - MAIN_T) * edge, n);
       best = { x: mx, y: ground(mx, mz) + 0.1, z: mz, d: Math.abs(t - MAIN_T) - edge };
     }
@@ -492,7 +494,10 @@ export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
       loose.push(p.s);
       continue;
     }
-    const y = house(lit, p.x, p.z, p.yaw, p.w, p.d, p.h, p.h > 7.5);
+    const y = house(k.on('siding'), p.x, p.z, p.yaw, p.w, p.d, p.h, p.h > 7.5);
+    const houseAt = { ...p, y, kind: 'outlying' as const };
+    houses.push(houseAt);
+    streetHouse(k, houseAt);
     // its door is in the wall that looks at the nearest street, and a path is trodden from it
     const st = toStreet(p.x, p.z);
     const [c, s] = [Math.cos(p.yaw), Math.sin(p.yaw)];
@@ -559,9 +564,41 @@ export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
     pole(x, z, yaw, s.y - ground(x, z) - 0.16, false);
   }
 
+  // Boundaries of the plots, deliberately interrupted by the lanes
+  // and along the river. Keep the side entrance to the arcade open.
+  const occupied: [number, number, number][] = [];
+  const free = (t: number, n: number, gap: number) => {
+    if (Math.abs(t - MAIN_T) < 9 || inPlot(t, n, gap + 0.87) || n > riverN(t) - 32) return false;
+    if (t < MAIN_T && t > 63 && n > 661 && n < 676) return false;
+    const [x, z] = at(t, n);
+    return !ways.some(w => nearest(w.pts, x, z).d < w.half + gap + 1) &&
+      !occupied.some(([u, v, a]) => Math.hypot(u - t, v - n) < gap + a);
+  };
+  const frame = (t: number, n: number, a: number) => {
+    const [x, z] = at(t, n);
+    return new Frame(x, ground(x, z), z, a);
+  };
+  const rr = rng(663);
+  for (let i = 0; i < 156; i++) {
+    const t = MAIN_T + (rr() + rr() - 1) * 168;
+    const n = 549 + rr() * 162;
+    if (!free(t, n, 1.7)) continue;
+    if (i % 2 === 0) {
+      const len = 4 + Math.floor(rr() * 5);
+      const a = rr() < 0.5 ? Math.PI / 2 : 0;
+      const row = Array.from({ length: len }, (_, j) => [t + (2 * j - len + 1) * 1.05 * Math.cos(a), n + (2 * j - len + 1) * 1.05 * Math.sin(a)] as [number, number]);
+      if (!row.every(([u, v]) => free(u, v, 1.18))) continue;
+      paddock(k, frame(t, n, a + YAW_N + Math.PI), len);
+      for (const [u, v] of row) occupied.push([u, v, 1.2]);
+    } else {
+      pollard(k, frame(t, n, rr() * 6), 3.7 + 4.6 * rr(), i * 621);
+      occupied.push([t, n, 3.8]);
+    }
+  }
+
   /* ---- the square, and who stands about in it ---- */
 
-  const [qx, qz] = at(MAIN_T + 2, 2283);
+  const [qx, qz] = at(MAIN_T + 2, 623);
   const square = { x: qx, y: ground(qx, qz), z: qz };
   const stand = (t: number, n: number, facing: number, garb: Garb, says: string[]) => {
     const [x, z] = at(t, n);
@@ -570,9 +607,9 @@ export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
     const size = garb.size ?? 1;
     folk.push({ at: { x, y: y + 1.45 * size, z }, says, r: 0.45 * size });
   };
-  stand(MAIN_T + 6.4, 2268, YAW_T + Math.PI + 0.4, { coat: [0.3, 0.42, 0.4], legs: [0.2, 0.22, 0.28], scarf: [0.2, 0.62, 0.6], wool: [0.5, 0.2, 0.2] }, ['"You are late."', '"They always wait up, though."']);
-  stand(MAIN_T + 7.3, 2270.3, YAW_T + Math.PI + 0.9, { coat: [0.75, 0.5, 0.2], legs: [0.25, 0.27, 0.36], scarf: [0.85, 0.3, 0.25], wool: [0.9, 0.86, 0.7], size: 0.62 }, ['"Are you the one from the top?"']);
-  stand(MAIN_T - 6.2, 2296, YAW_T - 0.5, { coat: [0.34, 0.34, 0.5], legs: [0.2, 0.2, 0.24], scarf: [0.3, 0.4, 0.85], hair: [0.7, 0.7, 0.74], size: 0.96 }, ['"The tower blinks at us, you know."', '"Go dark up top, and it looks back."']);
+  stand(MAIN_T + 6.4, 608, YAW_T + Math.PI + 0.4, { coat: [0.3, 0.42, 0.4], legs: [0.2, 0.22, 0.28], scarf: [0.2, 0.62, 0.6], wool: [0.5, 0.2, 0.2] }, ['"I can hear the river under the ice."']);
+  stand(MAIN_T + 7.3, 610.3, YAW_T + Math.PI + 0.9, { coat: [0.75, 0.5, 0.2], legs: [0.25, 0.27, 0.36], scarf: [0.85, 0.3, 0.25], wool: [0.9, 0.86, 0.7], size: 0.62 }, ['"Are you the one from the top?"']);
+  stand(MAIN_T - 6.2, 636, YAW_T - 0.5, { coat: [0.34, 0.34, 0.5], legs: [0.2, 0.2, 0.24], scarf: [0.3, 0.4, 0.85], hair: [0.7, 0.7, 0.74], size: 0.96 }, ['"The tower blinks at us, you know."']);
 
   /* ---- the bridge: up, over the ice on its piers, and down onto the station's forecourt ---- */
 
@@ -591,8 +628,10 @@ export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
     ghost.reset().quad(wide(MAIN_T - half - 0.8, n0, y0), wide(MAIN_T + half + 0.8, n0, y0), wide(MAIN_T + half + 0.8, n1, y1), wide(MAIN_T - half - 0.8, n1, y1));
     // and a wall down each side, following the slope
     const rise = y1 - y0;
-    const len = Math.hypot(n1 - n0, rise);
     for (const s of [-1, 1]) {
+      // The exit from the station loop opens onto the last two
+      // metres of the ramp, one kerb above the forecourt.
+      const len = Math.hypot(n1 - n0, rise) - (s === 1 && n1 === b3 ? 2.04 : 0);
       const [x, z] = at(MAIN_T + s * (half + 0.18), n0);
       const place = (b: Builder) => b.reset().translate(x, y0, z).rotateY(YAW_N).rotateX(-Math.atan2(rise, n1 - n0));
       hull.add(stone, () => place(stone).translate(0, -0.5, len / 2).box(0.36, 1.35, len, STONE_A, STONE_B, 0.3), false);
@@ -643,19 +682,19 @@ export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
   }
 
   const dpDoor = { x: dp.x + dp.fx * (dp.d / 2 + 0.8), y: dp.y + 1.2, z: dp.z + dp.fz * (dp.d / 2 + 0.8) };
-  return { addresses, lamps, lights, square, folk, depot: dpDoor, ways, smoke: { x: chx, y: chy + 14.5, z: chz } };
+  return { addresses, lamps, lights, square, folk, houses, depot: dpDoor, ways, smoke: { x: chx, y: chy + 14.5, z: chz } };
 }
 
 /** The night's one train, along the line (`t` is where its nose is). It comes in under the tower, draws
  *  up with its nose at STOP_T, stands there a while with its windows lit, and goes on down the valley.
  *  `held`: somebody is out in the scene, and it waits at the platform for as long as they like. */
-export function runTrain(tr: { t: number; dwell: number }, dt: number, held: boolean) {
-  if (tr.t < STOP_T) {
-    tr.t = Math.min(STOP_T, tr.t + Math.min(58, Math.sqrt(11 * (STOP_T - tr.t)) + 0.6) * dt);
-    if (tr.t >= STOP_T) tr.dwell = 24;
-  } else if (tr.t === STOP_T) {
+export function runTrain(tr: { t: number; dwell: number }, dt: number, held: boolean, station = STOP_T) {
+  if (tr.t < station) {
+    tr.t = Math.min(station, tr.t + Math.min(29, Math.sqrt(2.4 * (station - tr.t)) + 0.21) * dt);
+    if (tr.t >= station) tr.dwell = 24;
+  } else if (tr.t === station) {
     if (!held && (tr.dwell -= dt) <= 0) tr.t += 0.02;
-  } else tr.t += Math.min(58, Math.sqrt(6.4 * (tr.t - STOP_T)) + 1.5) * dt;
+  } else tr.t += Math.min(29, Math.sqrt(1.82 * (tr.t - station)) + 0.41) * dt;
 }
 
 /** Snow banked up to the river's ice along both sides, so that the ice lies in

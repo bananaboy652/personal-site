@@ -5,6 +5,7 @@
 import {
   Camera,
   ColorManagement,
+  DepthTexture,
   LinearSRGBColorSpace,
   Mesh,
   NearestFilter,
@@ -13,6 +14,7 @@ import {
   PlaneGeometry,
   Scene,
   type ShaderMaterial,
+  type Texture,
   Vector3,
   type Vector4,
   WebGLRenderTarget,
@@ -28,12 +30,16 @@ import type { Mirror } from './mirror';
 import { People } from './people';
 import { type Controls, Player, type Vehicle } from './player';
 import { createShared, postMaterial } from './shaders';
+import type { Crossing, Ropeway } from './ropeway';
+import type { LandingName, ServiceLift, Transfer } from './serviceLift';
 import type { Solid } from './solid';
 import { Fall } from './fall';
+import { Line } from './line';
 import { Steps } from './steps';
 import { store } from './store';
 import type { SurfaceAt } from './surface';
 import { Talk } from './talk';
+import { limitToView } from './visibility';
 
 /** The widest shape of window a view is composed for: twice as wide as it is tall. On anything wider the
  *  page keeps to a stage of this shape in the middle, and the world shows more to either side of it. */
@@ -74,6 +80,8 @@ export interface Interactable {
   anchor?: Vector3;
   /** false for things that should not advertise themselves (secrets) */
   marker?: boolean;
+  /** Keep it usable while the label would obscure the response. */
+  quiet?: () => boolean;
   /** not there at the moment (cannot be picked, shows no marker) */
   hidden?: boolean | (() => boolean);
   /** on foot, how near you must be to use it (default: a few metres, more for big things) */
@@ -84,18 +92,35 @@ export interface Interactable {
   onClick: () => void;
 }
 
+export type Passage = 'sleeper' | 'lift' | LandingName;
+export interface Landing {
+  pos: [number, number, number];
+  yaw: number;
+  pitch?: number;
+}
+
 /** What a level gives so that it can be walked around in. */
 export interface Walk {
   /** the ground and the walls (see solid.ts): hand it the level's meshes */
   solid: Solid;
   /** the height of open water, if there is any: below it you swim */
   water?: number;
+  /** A swimmer rides the surface drawn under their head. */
+  swell?(x: number, z: number): number;
+  /** Ground reached on foot or by train. Vehicles left behind still
+   * need the terrain and water level where they were parked. */
+  footing?(): { solid: Solid; water: number } | undefined;
   /** what the ground is made of at a spot (see surface.ts): footsteps, grip and the noise of tyres
    *  follow from it. Without it everything is 'dirt'. */
   surface?: SurfaceAt;
   /** where you step in (your feet) and which way you face. Default: right
    *  under the framed camera, facing what it faces. */
-  spawn?: { pos: [number, number, number]; yaw: number };
+  spawn?: Landing;
+  /** Where the far ends of the railway and the cable are. */
+  arrivals?: Partial<Record<Passage, Landing>>;
+  lift?: Ropeway;
+  /** Paired goods lifts at the tower. */
+  services?: ServiceLift[];
   /** things that can be driven */
   vehicles?: Vehicle[];
   /** Whatever else moves and can be stood on (deck.ts), that is the level's own to move and nobody's
@@ -145,6 +170,8 @@ export interface Shot {
   yaw: number;
   pitch: number;
   fov: number;
+  /** Keep both sides of a narrow view in shot on a tall phone. */
+  minHorizontal?: number;
   look?: [number, number, number];
 }
 
@@ -192,6 +219,8 @@ export interface Level {
   hud?(hud: Hud): void;
   /** present if the world can be walked around in */
   walk?: Walk;
+  /** A bank of drifting fog centred on a fixed height in the world. */
+  mistLayer?: { kind: 'coast' | 'hill'; y: number; tint: Vector3; clouds: Texture };
   /** Who is about. `will` is where the site's owner is to be found, to be talked to (the figure and
    *  the talk are the engine's; a level only says where he is and what he is doing there). */
   cast?: { will?: Spot };
@@ -226,7 +255,7 @@ export interface Settings {
   motion: boolean;
 }
 
-export const DEFAULTS: Settings = { lines: 480, snap: 1, affine: 1, dither: 1, levels: 32, motion: true };
+export const DEFAULTS: Settings = { lines: 720, snap: 1, affine: 1, dither: 1, levels: 32, motion: true };
 
 interface Pose {
   x: number;
@@ -309,7 +338,7 @@ export class Engine {
   /** the name of the view the current page wants ("home", "games", ...) */
   shotName = 'home';
   /** a gate was used: go to another world */
-  onTravel: ((world: string) => void) | null = null;
+  onTravel: ((world: string, via?: Passage) => void) | null = null;
   onCursor: ((pointing: boolean) => void) | null = null;
   /** looking through a telescope began or ended */
   onScope: ((on: boolean) => void) | null = null;
@@ -320,10 +349,11 @@ export class Engine {
   /** the frame has changed size (whoever lays the page's panels over it should measure again) */
   onResize: (() => void) | null = null;
   /** mirrors that work (see mirror.ts): each adds itself, and is drawn into before the frame is */
-  readonly mirrors = new Set<Mirror>();
+  readonly mirrors = new Set<Pick<Mirror, 'render'>>();
   /** whoever is walking about */
   readonly player = new Player();
   private steps = new Steps();
+  private grapple = new Line();
   /** what a long drop looks and sounds like (fall.ts) */
   readonly fall = new Fall();
   /** what somebody who has hopped their way up to the most that hopping gives has in their hand (knife.ts) */
@@ -331,7 +361,8 @@ export class Engine {
   /** what their keys or thumbs are asking for */
   readonly controls: Controls = { f: 0, r: 0, run: false, jump: false, up: 0 };
   /** walking-about state: `t` runs 0..1 as the camera goes from the framed view to the eye */
-  readonly explore = { on: false, t: 0, vehicle: null as Vehicle | null, orbit: 0, seat: false, hint: 0, idle: 0 };
+  private knownControls = new Set<string>();
+  readonly explore = { on: false, t: 0, vehicle: null as Vehicle | null, orbit: 0, seat: false, hint: 0, help: false, idle: 0 };
   /** something has hold of the walker and moves them itself (see hold) */
   private carry: ((dt: number, pl: Player) => boolean) | null = null;
   /** what is under a walker's feet: the level's ground, and whatever of its vehicles can be stood on (deck.ts) */
@@ -341,6 +372,9 @@ export class Engine {
   /** how much of the world's own time this frame is (see Walk.before) */
   private worldDt = 0;
   /** lying on your back somewhere, looking at the sky (see rest), or sat on the ground (see sit): `t` runs 0..1 as you go down */
+  /** On a moving deck, both the seat and the spot in the aisle where
+   *  you stand back up are in the vehicle's own coordinates. */
+  private aboard: { deck: Deck; aisle: Vector3; from: Vector3 } | null = null;
   private lying = { on: false, t: 0, x: 0, y: 0, z: 0, yaw: 0, sit: false, pitch: 0, use: null as (() => void) | null };
   /** Whoever is walking about was lying down (asleep, in a bunk) when this world took the place of the last.
    *  A world that has somewhere for them to wake may lay them down there when they step into it
@@ -392,15 +426,20 @@ export class Engine {
   private pointing = false;
 
   constructor(private canvas: HTMLCanvasElement, private host: HTMLElement, settings: Partial<Settings> = {}) {
+    limitToView(this.scene);
     this.settings = { ...DEFAULTS, ...settings };
     // Colours are authored as the values that reach the screen. Lighting is
     // done in that same space, the way the old hardware did it.
     ColorManagement.enabled = false;
-    this.renderer = new WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' });
+    this.renderer = new WebGLRenderer({ canvas, antialias: false, alpha: false, depth: true, stencil: false, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = LinearSRGBColorSpace;
     this.renderer.setPixelRatio(1);
     this.target = new WebGLRenderTarget(4, 4, { minFilter: NearestFilter, magFilter: NearestFilter, depthBuffer: true, stencilBuffer: false, generateMipmaps: false });
+    // Use the depth we already draw to give the far shore finer pixels.
+    // No second camera or extra pass through the world.
+    this.target.depthTexture = new DepthTexture(4, 4);
     this.postMat = postMaterial();
+    this.postMat.uniforms.tDepth.value = this.target.depthTexture;
     this.postMat.uniforms.tScene.value = this.target.texture;
     const quad = new Mesh(new PlaneGeometry(2, 2), this.postMat);
     quad.frustumCulled = false;
@@ -410,7 +449,7 @@ export class Engine {
     this.talk = new Talk(this);
     this.people = new People(this);
     // (the air going past somebody on a long fall stands in the world, not on the glass: fall.ts)
-    this.scene.add(this.fall.object);
+    this.scene.add(this.fall.object, this.grapple.object);
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(host);
     this.resize();
@@ -419,9 +458,20 @@ export class Engine {
 
   /* ---- lifecycle ---- */
 
+  /** Let go of the departing level, including voices which have their own
+   * audio nodes outside the scene graph. Keep the visitor for the crossing. */
+  releaseLevel() {
+    const level = this.level;
+    this.level = null;
+    this.hovered = null;
+    for (const v of level?.walk?.vehicles ?? []) v.dispose();
+    level?.dispose();
+  }
+
   /** Swap a level in. The one before, if any, should already be disposed. */
   setLevel(level: Level, shot = this.shotName) {
     clearLights(this.shared);
+    this.dropLine();
     this.level = level;
     this.shotName = shot;
     this.hovered = null;
@@ -441,6 +491,7 @@ export class Engine {
     this.asleep = this.lying.on && !this.lying.sit;
     this.lying.on = false;
     this.lying.t = 0;
+    this.aboard = null;
     this.people.setLevel(level);
   }
 
@@ -461,18 +512,22 @@ export class Engine {
     this.observer.disconnect();
     document.removeEventListener('visibilitychange', this.onVisibility);
     this.people.dispose();
-    this.level?.dispose();
-    this.level = null;
+    this.releaseLevel();
     this.audio.dispose();
     this.hud.dispose();
     this.knife.dispose();
+    this.grapple.dispose();
+    this.fall.dispose();
     this.target.dispose();
+    this.postMat.dispose();
+    (this.postScene.children[0] as Mesh).geometry.dispose();
     this.renderer.dispose();
   }
 
   private onVisibility = () => {
-    this.audio.pause(document.hidden);
-    if (document.hidden) this.stop();
+    const pause = document.hidden || this.renderer.getContext().isContextLost();
+    this.audio.pause(pause);
+    if (pause) this.stop();
     else this.start();
   };
 
@@ -494,8 +549,8 @@ export class Engine {
 
   /* ---- sizing ---- */
 
-  /** The frame is drawn small and scaled up by a whole number of device
-   *  pixels, so every picture element lands on the screen as a clean square. */
+  /** Budget for the distant view first. The film pass groups neighbouring pixels
+   *  on near surfaces. Keep the same budget on wide and high density displays. */
   resize() {
     const cw = this.host.clientWidth;
     const ch = this.host.clientHeight;
@@ -511,7 +566,7 @@ export class Engine {
     const dpr = window.devicePixelRatio || 1;
     const devW = Math.max(1, Math.round(cw * dpr));
     const devH = Math.max(1, Math.round(effH * dpr));
-    const scale = Math.max(1, Math.round(devH / this.settings.lines));
+    const scale = Math.max(1, devH / this.settings.lines, Math.sqrt(devW * devH / 1_200_000));
     const w = Math.ceil(devW / scale);
     const h = Math.ceil(devH / scale);
     if (w === this.stats.w && h === this.stats.h && scale === this.stats.scale) return;
@@ -522,6 +577,7 @@ export class Engine {
     this.canvas.style.height = `${(h * scale) / dpr}px`;
     this.camera.aspect = w / h;
     this.postMat.uniforms.uAspect.value = w / h;
+    this.postMat.uniforms.uFrame.value.set(w, h);
     this.hud.resize(w, h, scale / dpr);
     const portrait = w / h < UPRIGHT;
     if (portrait !== this.portrait) {
@@ -537,16 +593,24 @@ export class Engine {
 
   /** Synchronously re-renders the current camera/scene into the resized buffer without advancing simulation time. */
   private repaint() {
-    const r = this.renderer;
     this.camera.updateProjectionMatrix();
+    this.paint();
+  }
+
+  private paint() {
+    const r = this.renderer;
     r.setRenderTarget(this.target);
     r.render(this.scene, this.camera);
-    r.autoClear = false;
-    this.knife.draw(r);
-    r.render(this.hud.scene, this.hud.camera);
-    r.autoClear = true;
+    this.stats.calls = r.info.render.calls;
+    this.stats.tris = r.info.render.triangles;
+    this.postMat.uniforms.uClip.value.set(this.camera.near, this.camera.far);
     r.setRenderTarget(null);
     r.render(this.postScene, this.postCam);
+    // Screen lettering and touch controls keep the same size on every backdrop.
+    r.autoClear = false;
+    if (this.fade.v < 0.5) this.knife.draw(r);
+    r.render(this.hud.scene, this.hud.camera);
+    r.autoClear = true;
   }
 
   applySettings() {
@@ -810,12 +874,18 @@ export class Engine {
     this.pose = this.resolve(shot, this.aimFor(shot));
   }
 
+  private lens(shot: Shot) {
+    if (!shot.minHorizontal) return shot.fov;
+    const half = Math.tan(rad(shot.minHorizontal) / 2);
+    return clamp(2 * deg(Math.atan(half / this.camera.aspect)), shot.fov, 90);
+  }
+
   /** The bearing that puts the level's subject where the page leaves room, for a view of this width. */
   private aimFor(shot: Shot): number {
     const cam = this.camera;
     const usingPortrait = this.portrait && !!this.level?.portraitShots;
     const narrow = usingPortrait || this.scope.t > 0 ? 0 : 1 - smooth(0.7, 1.35, cam.aspect);
-    const tanHalf = Math.tan(rad(shot.fov + narrow * 9) / 2) * cam.aspect;
+    const tanHalf = Math.tan(rad(this.lens(shot) + narrow * 9) / 2) * cam.aspect;
     return (this.level?.focusAz ?? 0) - deg(Math.atan((this.focus.x - 0.5) * 2 * tanHalf));
   }
 
@@ -912,9 +982,9 @@ export class Engine {
       const dx = s.look[0] - s.pos[0];
       const dy = s.look[1] - s.pos[1];
       const dz = s.look[2] - s.pos[2];
-      return { x: s.pos[0], y: s.pos[1], z: s.pos[2], yaw: deg(Math.atan2(dx, -dz)) + s.yaw, pitch: deg(Math.atan2(dy, Math.hypot(dx, dz))) + s.pitch, fov: s.fov };
+      return { x: s.pos[0], y: s.pos[1], z: s.pos[2], yaw: deg(Math.atan2(dx, -dz)) + s.yaw, pitch: deg(Math.atan2(dy, Math.hypot(dx, dz))) + s.pitch, fov: this.lens(s) };
     }
-    return { x: s.pos[0], y: s.pos[1], z: s.pos[2], yaw: aim + s.yaw, pitch: s.pitch, fov: s.fov };
+    return { x: s.pos[0], y: s.pos[1], z: s.pos[2], yaw: aim + s.yaw, pitch: s.pitch, fov: this.lens(s) };
   }
 
   private updateCamera(dt: number, real: number) {
@@ -983,7 +1053,7 @@ export class Engine {
     fo.x += (fo.target - fo.x) * (1 - Math.exp(-dt * 4));
     const usingPortrait = this.portrait && !!this.level?.portraitShots;
     const narrow = usingPortrait || sk.t > 0 ? 0 : 1 - smooth(0.7, 1.35, cam.aspect);
-    const fovGuess = this.to.fov + narrow * 9;
+    const fovGuess = this.lens(this.to) + narrow * 9;
     const tanHalf = Math.tan(rad(fovGuess) / 2) * cam.aspect;
     let aim = (this.level?.focusAz ?? 0) - deg(Math.atan((fo.x - 0.5) * 2 * tanHalf));
     const an = this.level?.anchor;
@@ -1048,10 +1118,10 @@ export class Engine {
       if (dy < -180) dy += 360;
       cam.position.set(lerp(cam.position.x, e.x, k), lerp(cam.position.y, e.y, k), lerp(cam.position.z, e.z, k));
       // (on foot the view rolls a touch into a sideways step and the lens opens a touch at a run)
-      const foot = ex.vehicle ? 0 : k;
+      const foot = ex.vehicle || !this.settings.motion ? 0 : k;
       cam.rotation.order = 'YXZ';
-      cam.rotation.set(rad(lerp(pitch, e.pitch, k)), -rad(yaw + dy * k), -rad(this.player.lean) * foot - rad(e.roll ?? 0) * k);
-      cam.fov = lerp(cam.fov, e.fov, k) + this.player.kick * foot;
+      cam.rotation.set(rad(lerp(pitch, e.pitch, k)), -rad(yaw + dy * k), -rad(this.player.lean + this.player.motion.tilt) * foot - rad(e.roll ?? 0) * k);
+      cam.fov = lerp(cam.fov, e.fov, k) + (this.player.kick + this.player.motion.burst * 26) * foot;
     }
     // On a phone the page's first panel may stand taller than the view was composed for.
     // The picture is slid up the frame to clear it (the lens is shifted; nothing turns).
@@ -1077,7 +1147,16 @@ export class Engine {
     const solid = this.level?.walk?.solid;
     if (!solid || (ex.on ? !ex.vehicle || ex.seat : !this.free.on)) return 0.3;
     const p = this.camera.position;
-    const g = solid.floor(p.x, p.z, p.y + 0.5);
+    let g = solid.floor(p.x, p.z, p.y + 0.5);
+    // Looking back onto a shelf or a bridge, the camera itself
+    // can hang above a long drop. Keep the lip of the road and
+    // the back of the cab in focus right across that edge.
+    if (p.y - g > 3.5) {
+      const f = this.tmp.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
+      for (const d of [2.6, 5.1]) {
+        g = Math.max(g, solid.floor(p.x + d * f.x, p.z + d * f.z, p.y + 0.5));
+      }
+    }
     return clamp((g > -1e8 ? p.y - g : 60) * 0.2 - 0.4, 0.3, 4);
   }
 
@@ -1093,18 +1172,23 @@ export class Engine {
   }
 
   /** Step into the world. Returns false if this world cannot be walked in. */
-  enterExplore(): boolean {
+  enterExplore(via?: Passage, crossing?: Crossing, transit?: Transfer): boolean {
     const level = this.level;
     const w = level?.walk;
     const ex = this.explore;
     if (!level || !w || ex.on) return false;
     level.hurry?.();
     if (this.scope.on) this.exitScope();
+    this.hud.clearToasts();
     this.hud.menu = null;
     const pl = this.player;
     pl.eye = w.eye ?? 1.62;
     pl.flying = false;
-    if (w.spawn) pl.place(w.spawn.pos[0], w.spawn.pos[1], w.spawn.pos[2], w.spawn.yaw);
+    const car = via && w.services?.find(s => s.bay.via === via);
+    const stop = car ? car.landing(transit) : via && w.arrivals?.[via];
+    const start = stop || w.spawn;
+    if (stop) this.asleep = false;
+    if (start) pl.place(...start.pos, start.yaw);
     else {
       // (Where the page's own view of this world is from, not wherever the camera happens to be: somebody
       // who has just come through a gate still has the camera where it was in the world they left, and
@@ -1113,15 +1197,58 @@ export class Engine {
       const g = w.solid.floor(c.x, c.z, c.y + 0.5);
       pl.place(c.x, g > -1e8 ? g : c.y - pl.eye, c.z, this.pose.yaw);
     }
-    pl.pitch = clamp(this.pose.pitch, -25, 25);
-    Object.assign(ex, { on: true, vehicle: null, orbit: 0, seat: false, hint: 10, idle: 0 });
+    pl.pitch = start?.pitch ?? clamp(this.pose.pitch, -25, 25);
+    Object.assign(ex, { on: true, vehicle: null, orbit: 0, seat: false, hint: this.knownControls.has('foot') ? 0 : 6.5, help: false, idle: 0 });
     Object.assign(this.controls, { f: 0, r: 0, run: false, jump: false, up: 0 });
     this.hovered = null;
+    if (stop) {
+      ex.t = 1;
+      ex.hint = 0;
+    }
+    if (!stop) this.knownControls.add('foot');
     level.explore?.(true);
     this.asleep = false;
     this.audio.setInside(true);
+    if (car) {
+      car.receive();
+      this.setFade(1);
+      void this.fadeTo(0, 0.236);
+    } else if (crossing && w.lift) {
+      this.riding = w.lift.join(crossing);
+      this.setFade(0);
+    } else if (stop) {
+      this.setFade(1);
+      void this.fadeTo(0, via === 'sleeper' ? 2.15 : 1.15);
+    }
     this.onExplore?.(true);
     return true;
+  }
+
+  turnLine(about: (x: number, z: number) => [number, number]) {
+    this.grapple.turn(this.player, about);
+  }
+
+  /** Change the origin of a stretch of line under cover of a tunnel.
+   * A seat, the player's feet and a hook on the roof must all arrive
+   * in the same frame. The far end of a rope tied to land stays behind. */
+  crossWith(deck: Deck, dx: number, dy: number, dz: number) {
+    const p = this.player;
+    p.x += dx;
+    p.y += dy;
+    p.z += dz;
+    deck.refresh();
+    if (this.aboard?.deck === deck) {
+      this.lying.x += dx;
+      this.lying.y += dy;
+      this.lying.z += dz;
+      deck.hold(this.lying);
+    } else if (this.riding === deck) deck.hold(p);
+    this.grapple.translate(p, deck.object, dx, dy, dz);
+  }
+
+  dropLine() {
+    this.controls.dash = this.controls.hook = false;
+    this.grapple.clear(this.player);
   }
 
   /** Step back out to the page: the scene is put back as it was framed. */
@@ -1136,8 +1263,11 @@ export class Engine {
     this.riding = null;
     this.lying.on = false;
     this.lying.t = 0;
+    this.aboard = null;
+    this.hud.clearToasts();
     this.hud.menu = null;
     for (const v of this.level?.walk?.vehicles ?? []) v.reset();
+    for (const car of this.level?.walk?.services ?? []) car.reset();
     this.level?.explore?.(false);
     this.audio.setInside(false);
     this.setFade(1);
@@ -1149,6 +1279,7 @@ export class Engine {
 
   /** Get into something that can be driven, or (null) out of what you are in. */
   board(v: Vehicle | null) {
+    this.dropLine();
     const ex = this.explore;
     const pl = this.player;
     const was = ex.vehicle;
@@ -1169,16 +1300,28 @@ export class Engine {
           this.riding = deck;
         }
       }
+      // A jump from a moving cab keeps its velocity. A passenger who
+      // steps onto the deck already travels with it.
+      if (this.riding !== was.deck || !this.riding) {
+        pl.vx = was.vx;
+        pl.vy = was.vy;
+        pl.vz = was.vz;
+      }
     }
     if (v) this.riding = null;
     ex.vehicle = v;
+    this.audio.inCar = v?.o.kind === 'car';
+    this.hud.tuner = this.audio.inCar ? 3.3 : 0;
+    ex.help = false;
+    ex.hint = 0;
     // (nothing an aeroplane's stick or lever was last asked for is carried into the next thing)
     this.controls.stick = 0;
     this.controls.power = undefined;
     if (v) {
       v.occupied = true;
       ex.orbit = 0;
-      ex.hint = 8;
+      ex.hint = this.knownControls.has(v.o.kind) ? 0 : v.o.kind === 'plane' ? 5 : 4.2;
+      this.knownControls.add(v.o.kind);
       pl.pitch = 0;
     }
   }
@@ -1198,10 +1341,12 @@ export class Engine {
    *  move gets them up again. `use` is what E (or a tap) does while they lie there with nothing else
    *  in front of them. A level can tell by `resting`, and make the sky worth it. `already` is for somebody
    *  who wakes there: they are flat out and looking up from the first frame, and get up from that spot. */
-  rest(at: [number, number, number], yaw: number, use?: () => void, already = false) {
+  rest(at: [number, number, number], yaw: number, use?: () => void, already = false, ride?: { deck: Deck; aisle: Vector3 }) {
     const ex = this.explore;
     if (!ex.on || ex.vehicle || this.lying.on || this.carry) return;
+    this.dropLine();
     Object.assign(this.lying, { on: true, x: at[0], y: at[1], z: at[2], yaw, sit: false, use: use ?? null });
+    this.passenger(ride);
     Object.assign(this.controls, { f: 0, r: 0, run: false, jump: false, up: 0 });
     Object.assign(this.player, { vx: 0, vy: 0, vz: 0 });
     ex.hint = 0;
@@ -1215,13 +1360,27 @@ export class Engine {
   /** Somebody walking about sits down on the ground at a place. They are turned to face `yaw` as they go
    *  down, looking `pitch` degrees up (down, if negative): the view the place was chosen for. After that
    *  they can look where they like, and use whatever is in reach; any wish to move gets them up again. */
-  sit(at: [number, number, number], yaw: number, pitch = -6) {
+  sit(at: [number, number, number], yaw: number, pitch = -6, ride?: { deck: Deck; aisle: Vector3 }) {
     const ex = this.explore;
     if (!ex.on || ex.vehicle || this.lying.on || this.carry) return;
+    this.dropLine();
     Object.assign(this.lying, { on: true, x: at[0], y: at[1], z: at[2], yaw, sit: true, pitch, use: null });
+    this.passenger(ride);
     Object.assign(this.controls, { f: 0, r: 0, run: false, jump: false, up: 0 });
     Object.assign(this.player, { vx: 0, vy: 0, vz: 0 });
     ex.hint = 0;
+  }
+
+  /** A seat or bunk can be on something that moves. Keep the
+   * passenger relative to it right through getting up again. */
+  private passenger(ride?: { deck: Deck; aisle: Vector3 }) {
+    this.aboard = null;
+    if (ride) {
+      const p = this.player;
+      const from = ride.deck.object.worldToLocal(new Vector3(p.x, p.y, p.z));
+      this.aboard = { ...ride, from };
+      ride.deck.hold(this.lying);
+    }
   }
 
   /** Get up again. */
@@ -1236,6 +1395,7 @@ export class Engine {
   hold(carry: (dt: number, pl: Player) => boolean): boolean {
     const ex = this.explore;
     if (!ex.on || ex.vehicle || this.lying.on || this.carry) return false;
+    this.dropLine();
     this.carry = carry;
     Object.assign(this.controls, { f: 0, r: 0, run: false, jump: false, up: 0 });
     Object.assign(this.player, { vx: 0, vy: 0, vz: 0 });
@@ -1281,6 +1441,26 @@ export class Engine {
     const pl = this.player;
     if (L.on && (c.f || c.r || c.jump)) this.rise();
     L.t = clamp(L.t + (L.on ? dt / 1.5 : -dt / 0.9));
+    if (this.aboard) {
+      const { deck, from, aisle } = this.aboard;
+      const yaw = L.yaw;
+      if (deck.shown && deck.carry(L)) {
+        pl.yaw += L.yaw - yaw;
+        const p = this.tmp.copy(L.on ? from : aisle).applyMatrix4(deck.object.matrixWorld);
+        pl.x = p.x;
+        pl.y = p.y;
+        pl.z = p.z;
+        if (L.t > 0) deck.hold(L);
+        else {
+          this.riding = deck;
+          deck.hold(pl);
+          this.aboard = null;
+        }
+      } else {
+        L.on = false;
+        this.aboard = null;
+      }
+    }
     if (L.t <= 0) return false;
     if (L.on && L.t < 1) {
       // on the way down the view comes round to lie along the body, and tips back to the sky
@@ -1361,13 +1541,15 @@ export class Engine {
     // what can be stood on that moves (deck.ts): where each of those is now. (Not what is being
     // driven, which its driver is inside; and nothing that is not there to be seen.)
     const ground = this.ground;
-    ground.solid = w.solid;
+    const here = w.footing?.() ?? w;
+    ground.solid = here.solid;
     ground.decks.length = 0;
     for (const each of w.vehicles ?? []) {
       if (!each.deck || each === ex.vehicle || !each.deck.shown) continue;
       each.deck.refresh();
       ground.decks.push(each.deck);
     }
+    for (const car of w.services ?? []) car.tick(this.worldDt, ground.decks);
     for (const deck of w.decks ?? []) {
       if (!deck.shown) continue;
       deck.refresh();
@@ -1384,8 +1566,11 @@ export class Engine {
       if (ex.idle > 1.6 && Math.abs(v.speed) > 1.5) ex.orbit *= Math.exp(-dt * 2.2);
     } else if (this.carry) {
       if (!this.carry(dt, pl)) this.carry = null;
-    } else if (!this.lieAbout(dt, c)) this.afoot(dt, c, water);
-    if (v || this.carry || this.lying.t > 0) this.riding = null;
+    } else if (!this.lieAbout(dt, c)) this.afoot(dt, c, here.water ?? null);
+    if (v || this.carry || this.lying.t > 0) {
+      this.riding = null;
+      this.dropLine();
+    }
     w.tick?.(dt, pl, v);
     // the horn, if the level did not take it for something of its own
     if (c.horn) {
@@ -1412,15 +1597,23 @@ export class Engine {
       vx = (pl.x - x) / dt;
       vz = (pl.z - z) / dt;
     }
-    pl.update(dt, c, ground, water);
+    if (pl.flying || c !== this.controls || this.free.on) this.dropLine();
+    else this.grapple.before(pl, c, dt, this.scene, this.audio);
+    this.people.will?.intercept(this.grapple, dt);
+    const ice = !was && pl.onGround && pl.vx * pl.vx + pl.vz * pl.vz > 51
+      && this.level?.walk?.surface?.(pl.x, pl.z, pl.y) === 'ice';
+    const level = water !== null && pl.y < water + 2 ? this.level?.walk?.swell?.(pl.x, pl.z) ?? water : water;
+    pl.update(dt, c, ground, level, ice);
+    this.grapple.after(pl, dt, this.audio);
     // which deck they are on now, if any: the floor under their feet (or under their jump) is its floor
     const gap = pl.y - ground.floor(pl.x, pl.z, pl.y + 0.3);
     const now = ground.on && !pl.swimming && !pl.flying && gap < (pl.onGround ? 0.3 : 2.5) ? ground.on : null;
     if (now) now.hold(pl);
     else if (was && !pl.onGround && !pl.swimming) {
-      // (as fast as a boat or a taxiing plane goes, and no faster: one that is put somewhere else all at
-      // once has not thrown anybody)
-      const k = Math.min(1, 20 / Math.max(1e-6, Math.hypot(vx, vz)));
+      // Keep even the night train's speed. A change of scene in the
+      // middle of a tunnel, though, is no impulse at all.
+      const speed = Math.hypot(vx, vz);
+      const k = speed > 65 ? 0 : Math.min(1, 32 / Math.max(1e-6, speed));
       pl.vx += vx * k;
       pl.vz += vz * k;
     }
@@ -1468,7 +1661,8 @@ export class Engine {
     const yaw = v.camYaw + ex.orbit;
     const yr = rad(yaw);
     // (tipped up to follow a climb, it also drops below what it follows, so that stays in the picture)
-    const tip = rad(v.camPitch * cs);
+    const grade = v.camPitch * (v.o.kind === 'car' ? Math.cos(yr - rad(v.heading)) : cs);
+    const tip = rad(grade);
     const back = v.o.chase[0] * v.camBack;
     let dist = back * Math.cos(tip) + v.o.chase[1] * Math.sin(tip);
     let height = v.o.chase[1] * Math.cos(tip) - back * Math.sin(tip);
@@ -1496,7 +1690,7 @@ export class Engine {
       }
       if (y < g + 0.5) y = g + 0.5;
     }
-    return { x, y, z, yaw, pitch: deg(rest - lift) - 9 + v.camPitch * cs, fov: 62 + v.camFov, roll: v.camRoll * cs };
+    return { x, y, z, yaw, pitch: deg(rest - lift) - 9 + grade, fov: 62 + v.camFov, roll: v.camRoll * cs };
   }
 
   /* ---- the loop ---- */
@@ -1544,9 +1738,10 @@ export class Engine {
     }
     this.level?.update(dt, this.time);
     this.people.update(real, this.time);
+    this.grapple.draw(this.camera, this.player);
     this.talk.update(real);
     this.updateHover();
-    this.audio.update();
+    this.audio.update(this.camera);
     this.hud.draw(real);
 
     const u = this.postMat.uniforms;
@@ -1561,6 +1756,22 @@ export class Engine {
       }
     }
     u.uFade.value = f.v;
+    u.uCloud.value = ex.on && w?.lift ? w.lift.mist(this.camera, u.uAlong.value) : 0;
+    const mist = this.level?.mistLayer;
+    if (mist && (mist.kind === 'coast' || Math.abs(this.camera.position.y - mist.y) < 48)) {
+      this.camera.updateMatrixWorld();
+      const { x, y, z } = this.camera.position;
+      const m = this.camera.matrixWorld.elements, p = this.camera.projectionMatrix.elements;
+      u.uMistRays.value.set(2 * m[0] / p[0], 2 * m[4] / p[5], -m[8],
+                          2 * m[1] / p[0], 2 * m[5] / p[5], -m[9],
+                          2 * m[2] / p[0], 2 * m[6] / p[5], -m[10]);
+      u.uMistEye.value.set(x, y - mist.y, z, this.time);
+      u.uMistTint.value.set(mist.tint.x, mist.tint.y, mist.tint.z, mist.kind === 'hill' ? 2 : 1);
+      u.tMist.value = mist.clouds;
+    } else {
+      u.uMistTint.value.w = 0;
+      u.tMist.value = null;
+    }
     this.flashV.multiplyScalar(Math.exp(-real * 9));
     (u.uFlash.value as Vector3).copy(this.flashV);
     const sk = this.scope.t;
@@ -1569,16 +1780,7 @@ export class Engine {
 
     const r = this.renderer;
     this.mirrors.forEach((m) => m.render(r, this.scene, this.camera, this.last / 1000));
-    r.setRenderTarget(this.target);
-    r.render(this.scene, this.camera);
-    this.stats.calls = r.info.render.calls;
-    this.stats.tris = r.info.render.triangles;
-    r.autoClear = false;
-    this.knife.draw(r);
-    r.render(this.hud.scene, this.hud.camera);
-    r.autoClear = true;
-    r.setRenderTarget(null);
-    r.render(this.postScene, this.postCam);
+    this.paint();
     if (this.frames++ === 1) this.onFirstFrame?.();
   }
 

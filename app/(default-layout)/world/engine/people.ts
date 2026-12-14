@@ -20,6 +20,8 @@ import { SCRIPTS } from '../talk';
 import type { Engine, Interactable, Level, Spot } from './engine';
 import { Figure, type Look, type Pose } from './figure';
 import { G } from './font';
+import { play } from './foley';
+import type { Line } from './line';
 import { EDGE, type Hud, INK } from './hud';
 import type { Plane } from './plane';
 import type { Player } from './player';
@@ -74,6 +76,9 @@ class Host {
   private clock = 0;
   private trod: number[] = [];
   private sore = 0;
+  private grab = 0;
+  private quick = 0;
+  private palm = new Vector3();
   /** holding whoever kept treading on him up in front of his face (see hoist): how far through, where
    *  they were when he took them, and whether he has winked yet */
   private caught: { t: number; x: number; y: number; z: number; winked: boolean } | null = null;
@@ -283,6 +288,7 @@ class Host {
     const pl = e.player;
     this.clock += dt;
     this.sore -= dt;
+    this.quick -= dt;
     const pose = this.spot.pose;
     if (this.caught || this.sore > 0 || !e.exploring || e.explore.vehicle || e.down || e.carried || e.talk.open || pl.flying) return;
     if (pose !== 'starfish' && pose !== 'lounge') return;
@@ -310,6 +316,54 @@ class Host {
     au.tone({ f: [215, 150], dur: 0.11, type: 'triangle', gain: 0.1, lp: 900, at: 0.03 });
     this.figure.express('surprised', 0.8);
     if (!this.bubble) this.remark('trodden');
+  }
+
+  /** He can catch the end thrown to him. Let go early and it's an
+   * ordinary swing. Keep hold and he'll send you over his head, or
+   * back the way you came if you lean away. No steering the camera. */
+  intercept(line: Line, dt: number) {
+    const e = this.engine;
+    const p = e.player;
+    if (this.quick > 0 || this.caught || !p.motion.attached || !line.heldBy(this.figure.object)) {
+      this.grab = 0;
+      return;
+    }
+    if (!this.grab) {
+      this.greeted = true;
+      this.figure.express('focus', 0.42);
+      this.figure.emote('catch');
+      this.bubble = null;
+      this.figure.speaking = false;
+    }
+    this.grab += dt;
+    const { x, y, z } = p.motion.pin;
+    const dist = Math.hypot(x - p.x, y - p.y - p.eye * 0.67, z - p.z);
+    const hand = this.figure.jointPos('handR', this.palm);
+    if (hand) line.shift(hand);
+    const speed = Math.hypot(p.vx, p.vy, p.vz);
+    const reeling = e.controls.f > 0.1;
+    // A tight line reeled in faster than you can move can be
+    // shorter than the distance left to his palm. Beat the cut-out.
+    const lead = reeling && dist < 6.15 ? Math.min(dist, p.motion.length) : dist;
+    const near = reeling ? 3.72 : 1.94;
+    if (this.grab < 0.24 && lead > near + dt * Math.max(reeling ? 27 : 17, speed)) return;
+    p.motion.flick(p, e.controls.f < -0.1);
+    this.sore = 0.51;
+    this.grab = 0;
+    this.quick = 1.2;
+    this.figure.express('wink', 0.51);
+    play(e.audio, 'flick', 0.54, (f) => {
+      f.noise(0, 341, 0.92, 0.17, 0.31, 0.097);
+      f.noise(0.017, 3467, 1.94, 0.078, 0.27);
+      f.ring(0.003, 83, 0.063, 0.81, 1.41);
+      const notes = [733, 1100, 2199];
+      for (let i = 0; i < notes.length; i++) {
+        const h = notes[i];
+        f.ring(i * 0.022, h, 0.06, 0.213, 0.082);
+        f.ring(i * 0.022, h * 2.072, 0.036, 0.085);
+      }
+      f.noise(0.044, 1305, 1.2, 0.279, 0.079, 0.262);
+    }, 0.33, -0.14, 0.45);
   }
 
   /** Enough. He puts a hand out, and whoever it was is lifted off him and held in the air in front of
@@ -414,13 +468,20 @@ class Host {
     const aboard = !!ex.vehicle && ex.vehicle.o.object === this.spot.parent;
     const near = aboard ? !followed && this.watched() : walking && dist < 7;
     // He looks at whoever is near, or pointing at him, or being spoken to; a starfish goes on looking at the sky.
-    const attend = !!this.caught || (this.spot.pose !== 'starfish' && (hovered || talking || !!this.bubble || near));
+    const attend = !!this.caught || this.grab > 0 || this.quick > 0.74 || (this.spot.pose !== 'starfish' && (hovered || talking || !!this.bubble || near));
     fig.gaze = attend ? this.eye : null;
-    // somebody has walked up: he says hello, once each time they step in
-    if (!walking) this.greeted = false;
+    // A quiet acknowledgement when somebody walks up. You can
+    // be here for the view without starting a conversation.
+    if (!walking) {
+      this.greeted = false;
+      this.grab = this.quick = 0;
+    }
     else if (!this.greeted && dist < 6 && !talking && !e.resting) {
       this.greeted = true;
-      this.hello();
+      if (!aboard && !this.caught && !this.grab && !this.bubble) {
+        fig.express('happy', 1.8);
+        fig.emote(this.spot.holding ? 'nod' : 'wave');
+      }
     }
     const b = this.bubble;
     if (b) {
@@ -516,6 +577,7 @@ export class People {
   private home: Object3D;
   /** where the page's camera was last found to be standing, and the ground under it there */
   private stood = { level: null as Level | null, x: 1e9, z: 1e9, cy: 1e9, y: -1e9 };
+  private eyes = new Vector3();
   /** where what the visitor is driving has its wheel, for their figure (see Figure's motion.helm) */
   private helm = { x: 0, y: 0, z: 0, radius: 0, lean: 0 };
 
@@ -713,6 +775,9 @@ export class People {
       m.vy = pl.vy;
       m.grip = null;
     }
+    // Hide the head as long as we're looking out of it. Once the free
+    // camera has moved away the whole visitor is in the picture.
+    if (e.free.on && fig.eyePos(this.eyes).distanceTo(e.camera.position) > 0.46) fig.shown = 'all';
     fig.gaze = null;
     fig.update(dt, time);
   }

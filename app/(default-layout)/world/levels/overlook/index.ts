@@ -29,16 +29,27 @@ import {
 import { applyAtmos, bearing, blend, dirFrom, pointLight } from '../../engine/atmos';
 import type { AudioSpec } from '../../engine/audio';
 import { Builder, type V3 } from '../../engine/builder';
+import { BAY_LINE } from '../../engine/cable';
+import { Ropeway, stationStart } from '../../engine/ropeway';
 import { Deck } from '../../engine/deck';
 import type { Engine, Interactable, IntroKind, Level, Shot, Walk } from '../../engine/engine';
-import { FlameBatch, GlowBatch, Particles, morse } from '../../engine/fx';
+import { FlameBatch, GlowBatch, Particles } from '../../engine/fx';
+import { hearing } from '../../engine/hearing';
+import { Watch } from './signal';
+import { Detail } from '../../engine/detail';
+import { islet } from './islets';
+import { Haul } from './haul';
+import { underfoot } from './incline';
+import { tender } from './tender';
+import { Wash } from './wash';
 import { G } from '../../engine/font';
 import type { Hud } from '../../engine/hud';
 import { EMBER as HUD_EMBER, MUTED } from '../../engine/hud';
+import { ServiceLift } from '../../engine/serviceLift';
 import { Gate, Radio } from '../../engine/kit';
 import { Vehicle } from '../../engine/player';
 import { type RGB, TAU, clamp, hex, lerp, mixRGB, noise2, rad, rng, scaleRGB, smooth } from '../../engine/math';
-import { psxMaterial, ripple, starMaterial, swellAt, waterMaterial } from '../../engine/shaders';
+import { psxMaterial, ripple, starMaterial, swellAt, underCar, waterMaterial } from '../../engine/shaders';
 import { Solid } from '../../engine/solid';
 import type { Surface } from '../../engine/surface';
 import { Sky } from '../../engine/sky';
@@ -46,14 +57,23 @@ import { type Textures, createTextures } from '../../engine/textures';
 import { Timeline, easeOut } from '../../engine/timeline';
 import { WORLDS } from '../../engine/worlds';
 import { Afield } from './afield';
-import { Explore, FELLED, buildTelescope, cabinShell, candleAt } from './explore';
+import { Forest } from '../../engine/forest';
+import { Stand } from '../../engine/visibility';
+import { slate } from '../../engine/strata';
+import { Reflection } from '../../engine/reflection';
+import { Tide } from './tide';
+import { seaStacks } from './stacks';
+import { bracken, hillTrail } from './trail';
+import { Shade } from '../../engine/shade';
+import { charts } from '../../engine/spruce';
+import { Explore, buildTelescope, cabinShell, candleAt } from './explore';
 import { EASE, HASTE, HOURS, Heavens, MOON_SIZE, onward } from './heavens';
-import { TOWER, TOWER_BASE, TOWER_H, buildCollar, buildShaft, keepLevels, shaftHoles } from './keep';
+import { TOWER, TOWER_BASE, TOWER_H, buildCollar, buildShaft, innerBays, keepLevels, shaftHoles } from './keep';
 import { MOODS, MOOD_ORDER, type Mood } from './moods';
 import { Pickup } from './pickup';
-import { TIERS, boughTexture, buildPine } from './pines';
-import { PATH, ROAD, ROPE_WAY, ROPE_WAY0, SEA, TOP_WAY, type Tree, brinkZ, brinkZ0, buildSea, buildTerrain, groundAt, heightAt, plantPines, seaCorners } from './terrain';
-import { clearWays, laid, layWay, offWay } from './ways';
+import { boughTexture, buildPine } from './pines';
+import { MOTOR_PATH, UPPER_PATH, PATH, ROAD, ROPE_WAY, ROPE_WAY0, SEA, TOP_WAY, type Tree, brinkZ, brinkZ0, buildSea, buildTerrain, groundAt, heightAt, plantPines, seaCorners } from './terrain';
+import { clearWays, laid, layWay, offWay, rounded } from './ways';
 
 // The fire stands a good two metres back from the edge of the cliff (it used to sit right on the lip).
 const FIRE: [number, number] = [4.25, -8.95];
@@ -94,8 +114,6 @@ const collarR = (t: number) => lerp(22, 8.5, t) * 1.9;
 const PICKUP: [number, number, number] = [15.5, -7.0, 148];
 /** how many pines were placed by hand to frame the view (the first ones plantPines() returns) */
 const FRAMING = 13;
-const PINE_CELL = 32;
-const pineCell = (x: number, z: number) => (Math.floor(x / PINE_CELL) + 512) * 1024 + Math.floor(z / PINE_CELL) + 512;
 
 /** The whale: how long it is (metres), how long it is at the surface (seconds), and how far it swims in that time. */
 const WHALE = { len: 30, time: 12, run: 30 };
@@ -125,7 +143,7 @@ export default class Overlook implements Level {
   // a phone held upright sees a tall, narrow slice: stand back and to the
   // right so the tower, the gate and the fire all fall inside it
   portraitShots: Record<string, Shot> = {
-    home: { pos: [1.6, 2.6, 2.4], yaw: 0, pitch: 6, fov: 64 },
+    home: { pos: [1.6, 2.6, 2.4], yaw: 0, pitch: 11.6, fov: 67 },
     games: { pos: [1.6, 2.8, 2.4], yaw: 0, pitch: 5, fov: 62 },
     media: { pos: [1.6, 2.6, 2.4], yaw: 0, pitch: 8, fov: 66 },
   };
@@ -133,7 +151,7 @@ export default class Overlook implements Level {
   portraitFocus = 0.42;
   // the pine at the right of the camp holds the right edge of the picture, whatever the shape of the
   // window: the fire, the tent, the pier, the bay and the tower all fall to the left of it
-  anchor = { at: [13.6, 8, -13.2] as [number, number, number], x: 0.95, portraitX: 1.1, keep: [TOWER[0], TOWER_BASE + 170, TOWER[1]] as [number, number, number], most: 1.07 };
+  anchor = { at: [13.6, 8, -13.2] as [number, number, number], x: 0.95, portraitX: 1.09, keep: [TOWER[0], TOWER_BASE + 170, TOWER[1]] as [number, number, number], most: 1.07 };
   audio: AudioSpec = {
     root: 50,
     // D minor with the ninth on top, then down through B flat and F to C
@@ -148,9 +166,9 @@ export default class Overlook implements Level {
     wow: 6,
     ambience: [
       { kind: 'wind', gain: 0.1, pitch: 420 },
-      { kind: 'sea', gain: 0.07, period: 10 },
-      { kind: 'fire', gain: 0.11, rate: 5 },
-      { kind: 'insects', gain: 0.022 },
+      { kind: 'sea', gain: 0.164, period: 10, level: ({ y }) => 1 / (1 + ((y - SEA) / 45) ** 2) },
+      { kind: 'fire', gain: 0.168, rate: 5, source: { at: () => this.firePos, reach: 13 }, level: () => this.fireLit * (1 + 0.29 * this.heat) },
+      { kind: 'insects', gain: 0.022, level: ({ y }) => 1 - smooth(9, 42, Math.abs(y)) },
     ],
   };
   // Will is at the fire: sat on the grass with his back to the log, at its right-hand end, playing something
@@ -161,7 +179,7 @@ export default class Overlook implements Level {
   debug: [string, () => void][] = [
     ['Wake the tower', () => this.wake()],
     ['Let it sleep', () => this.sleep()],
-    ['Stoke three times', () => this.acknowledge()],
+    ['Close the ring', () => this.acknowledge()],
     ['Close the ring', () => this.closeRing()],
     ['Let a day go by', () => this.turnDay()],
     ['Something surfaces', () => (this.whaleIn = 0)],
@@ -176,6 +194,7 @@ export default class Overlook implements Level {
   private smoke: Particles;
   private motes: Particles;
   private streaks: Particles;
+  private spindrift: Particles;
   private radio!: Radio;
   private gate!: Gate;
   private r = rng(77);
@@ -188,8 +207,10 @@ export default class Overlook implements Level {
   private now: Mood = MOODS.night;
 
   // handles on things that change over time
+  private tide = new Tide();
+  private reflection!: Reflection;
   private waterMat!: ShaderMaterial;
-  private mistMat!: ShaderMaterial;
+  mistLayer: NonNullable<Level['mistLayer']>;
   private beamMat!: ShaderMaterial;
   /** the tower's plating, and how dark it has gone (1 as the weather lights it, next to nothing for somebody inside it) */
   private towerMat!: ShaderMaterial;
@@ -239,7 +260,6 @@ export default class Overlook implements Level {
   /** 0 = cold ashes, 1 = burning */
   private fireLit = 1;
   private heat = 1;
-  private stokes: number[] = [];
   /** how many of the lamps have come on (they light in order, nearest first) */
   private lampsOn = 99;
   private beaconOn = true;
@@ -248,8 +268,7 @@ export default class Overlook implements Level {
   private a = 1;
   private wakeT = 99;
   private pulse = 0;
-  private code = morse('FIRE 3');
-  private codeT = 0;
+  private keeper = new Watch();
   private beacon = 0;
   private hail = 0;
   private meteorIn = 3;
@@ -262,6 +281,10 @@ export default class Overlook implements Level {
   walk!: Walk;
   private solid = new Solid();
   private boatV!: Vehicle;
+  private haul: Haul;
+  private isles = new Detail();
+  private washes: Wash[];
+  private tender: ReturnType<typeof tender>;
   private boatBoards!: Mesh;
   /** the boat's lantern: its glow, where it hangs in the boat's own space, and its place in the order the lamps come on */
   private boatLamp = 0;
@@ -299,34 +322,32 @@ export default class Overlook implements Level {
   private windIn = 5;
   private pickup!: Pickup;
   private afield!: Afield;
-  private pines!: {
-    trees: Tree[];
-    /** where each tree stands, as a matrix */
-    at: Matrix4[];
-    none: Matrix4;
-    far: InstancedMesh[];
-    near: InstancedMesh[];
-    /** which tree each place in the close-up meshes is drawing (-1: nothing) */
-    slots: number[];
-    slotOf: Map<number, number>;
-    cells: Map<number, number[]>;
-    t: number;
-  };
+  private lift?: Ropeway;
+  private pines!: Tree[];
+  private forest!: Forest;
+  private foliage = charts(false);
+  private fern = bracken();
+  private slate = slate();
+  private shade = new Shade(-270, -238, 458, 551);
 
   constructor(private engine: Engine) {
     const shared = engine.shared;
     this.tex = createTextures();
+    this.mistLayer = { kind: 'coast', y: SEA + 8, tint: new Vector3(), clouds: this.tex.fogNoise };
     this.glows = new GlowBatch(shared, 190);
     this.flames = new FlameBatch(shared, this.tex.waterNoise, 16);
     this.embers = new Particles(shared, 200, 'add', 3, 0.5);
     this.smoke = new Particles(shared, 40, 'alpha', 44, 1);
     this.motes = new Particles(shared, 40, 'add', 3, 0.5);
     this.streaks = new Particles(shared, 260, 'add', 2, 0);
+    this.spindrift = new Particles(shared, 168, 'alpha', 19);
+    this.root.add(this.spindrift.points);
     this.firePos.set(FIRE[0], heightAt(FIRE[0], FIRE[1]), FIRE[1]);
 
     this.sky = new Sky(shared, this.tex, {
       figure: { stars: FIGURE, links: [[0, 1], [1, 2], [2, 3], [3, 4], [4, 1], [2, 5]] },
-      aurora: [[-34, 46, 5200, 1500, 1500], [-16, 58, 6400, 1900, 1700]],
+      aurora: true,
+      stars: 2350, band: 1250, clouds: 14, cloudBand: [1, 9.5],
     });
     this.figLocal = FIGURE.map(([az, el]) => dirFrom(az, el));
     this.buildUnderStars();
@@ -334,6 +355,11 @@ export default class Overlook implements Level {
     this.buildLand();
     this.buildCamp();
     this.buildValley();
+    hillTrail(this.root, engine.shared, this.solid, this.shade, this.tex, this.slate, this.fern);
+    const stacks = seaStacks(this.root, engine.shared, this.solid, this.shade, this.slate);
+    this.reflection.reflect(stacks);
+    for (const rock of stacks) this.tide.trace(rock.geometry);
+    this.tide.finish();
     this.buildArch();
     this.buildTower();
     this.buildBirds();
@@ -362,6 +388,7 @@ export default class Overlook implements Level {
       glows: this.glows,
       flames: this.flames,
       solid: this.solid,
+      shade: this.shade,
       spray: this.streaks,
       gate: this.gate,
       boat: this.boatV,
@@ -379,11 +406,10 @@ export default class Overlook implements Level {
       surfaced: () => this.whaleT >= 0,
       // (the lamps in the tower have lined up for somebody: it answers as it does the fire)
       answer: () => this.acknowledge(),
+      signal: () => this.signal(),
+      lampCurrent: () => Math.max(this.beacon * 0.678, smooth(0, 0.72, this.hail)),
       // (called on from the stones on the beach: it is hailed, and it answers there and then)
-      hail: () => {
-        this.hailTower();
-        this.acknowledge();
-      },
+      hail: () => this.acknowledge(),
       rand: this.r,
       light: () => this.now,
       hour: () => this.mood,
@@ -404,6 +430,7 @@ export default class Overlook implements Level {
       marker: false,
       onClick: () => {
         this.extra.lantern = this.extra.lantern ? 0 : 1;
+        this.signal();
         const audio = this.engine.audio;
         if (this.extra.lantern) {
           audio.noise({ dur: 0.03, gain: 0.16, f: 3200, q: 2 });
@@ -417,22 +444,52 @@ export default class Overlook implements Level {
     // the floatplane, kept round the point under the cliff (see dock.ts)
     this.interactables.push(this.extra.dock.plane.interactable);
     // what the far places look like from close to: built when somebody comes near, and not before
+    const shed = this.extra.dock.shed;
+    this.boatV.cradle = shed.deck;
+    this.tender = tender(engine, this.tex, this.extra.quay, (x, z) => this.seaAt(x, z));
+    const { launch } = this.tender;
+    this.root.add(launch.o.object);
+    this.interactables.push(launch.interactable);
+    this.reflection.follow(launch.o.object);
+    launch.cradle = shed.deck;
+    this.washes = [
+      new Wash(engine.shared, this.tex.waterNoise, launch, 0.957, 2.2),
+      new Wash(engine.shared, this.tex.waterNoise, this.boatV, 1.08, 2.84),
+      new Wash(engine.shared, this.tex.waterNoise, this.extra.dock.plane, 1.193, 2.6),
+    ];
+    for (const wash of this.washes) this.root.add(wash.mesh);
+    this.reflection.follow(shed.root);
+    this.reflection.reflect(this.extra.dock.piles);
+    this.reflection.follow(this.extra.dock.plane.o.object);
     this.afield = new Afield({ engine, root: this.root, tex: this.tex, solid: this.solid, fire: FIRE, arch: ARCH, tower: TOWER, quay: this.extra.quay, pierEnd: this.pierEnd, clear: [[PICKUP[0], PICKUP[1], 3.4], [6.9, -11.7, 3.2], [WILL[0], WILL[1], 1.8]], rocks: this.boulders, shoreWay: this.extra.dock.route });
+    this.haul = new Haul(engine, this.tex, this.interactables);
+    this.root.add(this.haul.root);
     this.walk = {
       solid: this.solid,
       water: SEA,
+      swell: (x, z) => this.seaAt(x, z),
+      services: innerBays(this.extra.keep.levels).map(b => new ServiceLift(engine, this.root, this.tex.white, b)),
+      arrivals: { lift: stationStart(BAY_LINE, false) },
+      decks: [shed.deck],
+      before: (dt) => {
+        this.lift?.update(dt);
+        shed.update(dt);
+        this.haul.update(dt, this.walk);
+      },
       surface: (x, z, y) => this.surfaceAt(x, z, y),
-      vehicles: [this.boatV, this.pickup.vehicle, this.extra.dock.plane],
+      vehicles: [this.boatV, launch, this.pickup.vehicle, this.extra.dock.plane],
       tick: (dt, player, vehicle) => {
         this.extra.tick(dt, player, vehicle);
         this.pickup.tick(dt, vehicle === this.pickup.vehicle);
+        // Horns carry across the water.
+        if (vehicle && engine.controls.horn && !engine.hud.menu && !engine.talk.open) this.signal();
       },
     };
   }
 
   /** What is underfoot (or under a wheel) at a spot: boards, plate, or one of the kinds of land. */
   private surfaceAt(x: number, z: number, y: number): Surface {
-    const built = this.extra.built(x, z, y);
+    const built = this.extra.built(x, z, y) ?? (this.haul?.root.visible && underfoot(TOWER, x, z, y));
     if (built) return built;
     const g = heightAt(x, z);
     // standing well clear of the land, on something that is not boards: a boulder, a sea stack, an island, the arch
@@ -440,21 +497,24 @@ export default class Overlook implements Level {
     if (y < SEA - 0.25) return 'water';
     // (the path along the shore is cobbled)
     if (this.extra.dock.cobbled(x, z)) return 'rock';
+    if (this.extra.trestle.track(x, z)) return 'dirt';
     return groundAt(x, z, FIRE);
   }
 
   /** Somebody stepped into the scene, or back out of it. */
   explore(on: boolean) {
+    if (on && !this.lift) this.lift = new Ropeway(this.engine, this.root, this.tex, this.walk, this.interactables,
+      BAY_LINE, false, (x, z) => this.solid.floor(x, z, heightAt(x, z) + 19));
+    this.lift?.show(on);
     this.extra.explore(on);
-    this.pines.t = 0;
     if (!on) {
-      this.nearPines(null);
+      this.extra.dock.shed.reset();
+      this.haul.reset();
+      for (const wash of this.washes) wash.reset();
       this.pickup.reset();
+      this.isles.reset();
       this.afield.reset();
     }
-    // the pines in the way of the ramp are there for the page's view, and gone for anybody walking
-    for (const i of FELLED) for (const mesh of this.pines.far) mesh.setMatrixAt(i, on ? this.pines.none : this.pines.at[i]);
-    for (const mesh of this.pines.far) mesh.instanceMatrix.needsUpdate = true;
   }
 
   /** Scrolling the page turns the hour on: by the foot of the page the night has passed. */
@@ -619,7 +679,6 @@ export default class Overlook implements Level {
   }
 
   stoke() {
-    const t = this.engine.time;
     const audio = this.engine.audio;
     this.fireLit = 1;
     this.heat = Math.min(this.heat + 0.55, 2);
@@ -627,12 +686,11 @@ export default class Overlook implements Level {
     for (let i = 0; i < 2; i++) this.puff();
     audio.noise({ dur: 0.45, gain: 0.1, f: [500, 1700], q: 0.8, attack: 0.03, send: 0.2 });
     for (let i = 0; i < 4; i++) audio.noise({ dur: 0.02, gain: 0.16, f: 1500 + Math.random() * 3000, q: 3, at: 0.05 + Math.random() * 0.35 });
-    this.stokes = this.stokes.filter((s) => t - s < 5);
-    this.stokes.push(t);
-    if (this.stokes.length >= 3) {
-      this.stokes.length = 0;
-      this.acknowledge();
-    }
+    this.signal();
+  }
+
+  private signal() {
+    if (this.keeper.signal()) this.acknowledge();
   }
 
   /** The tower wakes: beam, aurora, the figure in the stars. */
@@ -650,13 +708,11 @@ export default class Overlook implements Level {
     this.awake = 0;
   }
 
-  /** Its beacon spells a word and a number, over and over: FIRE 3. Stoke the fire three times, quickly,
-   *  and it answers: three notes back, and it closes its ring there and then. */
+  /** Answer the keeper, from anywhere in the bay or in person. */
   acknowledge() {
-    const audio = this.engine.audio;
-    for (let i = 0; i < 3; i++) audio.tone({ f: audio.hz(-12), dur: 0.5, type: 'sine', gain: 0.12, at: 0.3 + i * 0.7, attack: 0.05, send: 0.9 });
-    this.engine.hud.toast('The tower answers', 3);
+    this.hail = 1;
     this.engine.people.towerAnswers();
+    if (this.whole) return;
     // (the owl looks round at it too, if it has nothing else on its mind)
     const o = this.owl;
     const rel = Math.atan2(TOWER[0] - o.pos.x, TOWER[1] - o.pos.z) - o.facing;
@@ -666,11 +722,24 @@ export default class Overlook implements Level {
   }
 
   hailTower() {
-    this.hail = 1;
-    this.codeT = 0;
+    this.signal();
     const audio = this.engine.audio;
-    audio.tone({ f: audio.hz(-12), dur: 1.1, type: 'triangle', gain: 0.07, attack: 0.08, lp: 700, send: 0.8 });
-    audio.tone({ f: audio.hz(-5), dur: 1.4, type: 'sine', gain: 0.05, at: 1.5, attack: 0.3, send: 1 });
+    audio.tone({ f: [424, 459], dur: 0.254, type: 'triangle', gain: 0.077, attack: 0.061, lp: 781, send: 0.48 });
+    audio.noise({ f: 2408, q: 3.51, dur: 0.331, gain: 0.073, attack: 0.061, send: 0.2 });
+  }
+
+  private reply() {
+    this.hail = 1;
+    const audio = this.engine.audio;
+    const { pan, gain } = hearing(this.engine.camera, this.topPos, 3290);
+    const hz = audio.hz(7);
+    // A reed, just off its fifth. The breath gets back a little
+    // after the light, with the same delay on every note.
+    const at = 0.132;
+    audio.tone({ f: [hz * 0.992, hz], dur: 0.323, type: 'triangle', gain: 0.179 * gain, attack: 0.04, lp: 876, pan, at, send: 0.753 });
+    audio.tone({ f: hz * 1.505, dur: 0.244, type: 'sine', gain: 0.094 * gain, attack: 0.031, pan, at: at + 0.021, send: 0.841 });
+    audio.tone({ f: [hz * 3.03, hz * 2.98], dur: 0.105, type: 'sine', gain: 0.04 * gain, attack: 0.01, pan, at, send: 0.7 });
+    audio.noise({ f: hz * 3.998, q: 19, dur: 0.58, gain: 0.029 * gain, attack: 0.112, pan, at, send: 0.675 });
   }
 
   /** Through the telescope: the upper works of the tower, close. */
@@ -705,12 +774,22 @@ export default class Overlook implements Level {
 
   private buildLand() {
     const shared = this.engine.shared;
-    const terrain = new Mesh(buildTerrain(FIRE), psxMaterial(shared, { map: this.tex.ground, vertexColors: true, texFade: [70, 300] }));
+    const terrain = new Mesh(buildTerrain(FIRE), psxMaterial(shared, { map: this.tex.ground, shade: this.shade, roadShade: true, vertexColors: true, texFade: [70, 300] }));
     terrain.frustumCulled = false;
     this.root.add(terrain);
     this.solid.add(terrain);
 
-    this.waterMat = waterMaterial(shared, this.tex.waterNoise);
+    this.tide.trace(terrain.geometry);
+    // Close to the water, let the land interrupt the reflected sky.
+    // No second draw when on the hill or well outside the cove.
+    this.reflection = new Reflection(this.engine, SEA, 292, 172, 24, (p, look) => {
+      if (look.y > 0.83 || p.y > SEA + 41) return 0;
+      const d = Math.hypot(p.x - 73, p.z + 129);
+      return (1 - smooth(179, 242, d)) * (1 - smooth(18, 41, p.y - SEA));
+    });
+    this.waterMat = waterMaterial(shared, this.tex.waterNoise, {
+      shore: { ...this.tide.uniforms, ...this.reflection.uniforms },
+    });
     const sea = new Mesh(buildSea(), this.waterMat);
     sea.frustumCulled = false;
     // (drawn after everything else that is solid, and after the lid over the boat's hull, which is what
@@ -718,29 +797,26 @@ export default class Overlook implements Level {
     sea.renderOrder = 2;
     this.root.add(sea);
 
-    // pines: one small model, drawn several hundred times
-    const trunk = new Builder().prism(0.032, 0.012, 0.62, 5, { color: [0.75, 0.75, 0.75], colorTop: [1, 1, 1], uRepeat: 2, vRepeat: 5 }).build();
-    const crownB = new Builder();
-    TIERS.forEach(([y, rr, h], i) => {
-      crownB.push().translate(0, y, 0).rotateY(i * 0.9);
-      crownB.prism(rr, 0, h, 7, { color: [1, 1, 1], colorTop: [0.5, 0.5, 0.56], uRepeat: 7, vRepeat: 1 });
-      crownB.pop();
-    });
-    const trees = plantPines();
-    // (two of them stand where the pickup's ramp runs: they are taken away while somebody is in the world, and
-    // so are never something to bump into)
-    const felled = new Set(FELLED);
+    // Keep the hand-placed pines and the precise silhouette that
+    // frames the fire. Out on the hill use the same forest renderer
+    // as the pass, with the needles bare.
+    const trees = this.pines = plantPines();
     trees.forEach((t, i) => {
-      if (!felled.has(i)) this.solid.circle(t.x, t.z, Math.max(0.3, t.h * t.w * 0.034), t.y - 1, t.y + t.h * 0.5);
+      const near = i < FRAMING;
+      if (!near) {
+        const y = this.solid.surface(t.x, t.z);
+        if (isFinite(y)) t.y = y - 0.37;
+      }
+      const radius = Math.max(0.241, t.h * t.w * (near ? 0.034 : 0.022));
+      this.solid.circle(t.x, t.z, radius, t.y - 1, t.y + t.h * 0.53);
+      this.shade.tree(t.x, t.z, t.h * t.w);
     });
+    this.shade.press(-41.94, 45.8, 6.1, 9.56, 0.73, BAY_LINE.yaw);
+    this.forest = new Forest(this.root, shared, this.tex, this.foliage, trees.slice(FRAMING));
     const barkMat = psxMaterial(shared, { map: this.tex.bark, vertexColors: true, wind: [0.2, 1.1, 1] });
     const crownMat = psxMaterial(shared, { map: this.tex.needles, vertexColors: true, cut: true, twoSided: true, wind: [0.2, 1.1, 1], texFade: [120, 420] });
-    const bark = new InstancedMesh(trunk, barkMat, trees.length);
-    const crown = new InstancedMesh(crownB.build(), crownMat, trees.length);
-    // The pines that frame the picture, and whichever others somebody on foot is near, are drawn with a
-    // model that stands being looked at (pines.ts). There is room for the framing ones and a few dozen more.
     const pine = buildPine();
-    const CAP = FRAMING + 56;
+    const CAP = FRAMING;
     const nearTrunk = new InstancedMesh(pine.trunk, barkMat, CAP);
     const nearBoughs = new InstancedMesh(pine.boughs, psxMaterial(shared, { map: this.boughTex, vertexColors: true, cut: true, twoSided: true, wind: [0.2, 1.1, 1], texFade: [160, 460] }), CAP);
     const nearHeart = new InstancedMesh(pine.heart, crownMat, CAP);
@@ -748,39 +824,15 @@ export default class Overlook implements Level {
     const q = new Quaternion();
     const up = new Vector3(0, 1, 0);
     const c = new Color();
-    const none = new Matrix4().makeScale(0, 0, 0);
-    const at = trees.map((t) => {
+    for (let i = 0; i < FRAMING; i++) {
+      const t = trees[i];
       q.setFromAxisAngle(up, t.rot);
-      return new Matrix4().compose(new Vector3(t.x, t.y, t.z), q, new Vector3(t.h * t.w, t.h, t.h * t.w));
-    });
-    trees.forEach((t, i) => {
-      const framing = i < FRAMING;
-      bark.setMatrixAt(i, framing ? none : at[i]);
-      crown.setMatrixAt(i, framing ? none : at[i]);
-      crown.setColorAt(i, c.setRGB(t.tint[0], t.tint[1], t.tint[2]));
-    });
-    for (let i = 0; i < CAP; i++) {
-      const t = i < FRAMING ? trees[i] : null;
-      for (const mesh of [nearTrunk, nearBoughs, nearHeart]) mesh.setMatrixAt(i, t ? at[i] : none);
-      c.setRGB(t ? t.tint[0] : 1, t ? t.tint[1] : 1, t ? t.tint[2] : 1);
-      nearBoughs.setColorAt(i, c);
+      m.compose(new Vector3(t.x, t.y, t.z), q, new Vector3(t.h * t.w, t.h, t.h * t.w));
+      for (const mesh of [nearTrunk, nearBoughs, nearHeart]) mesh.setMatrixAt(i, m);
+      nearBoughs.setColorAt(i, c.setRGB(...t.tint));
       nearHeart.setColorAt(i, c);
     }
-    for (const mesh of [bark, crown, nearTrunk, nearBoughs, nearHeart]) {
-      mesh.frustumCulled = false;
-      this.root.add(mesh);
-    }
-    // the rest, filed by where they stand, so that the ones near a walker can be found quickly
-    const cells = new Map<number, number[]>();
-    trees.forEach((t, i) => {
-      if (i < FRAMING || felled.has(i)) return;
-      const k = pineCell(t.x, t.z);
-      const list = cells.get(k);
-      if (list) list.push(i);
-      else cells.set(k, [i]);
-    });
-    for (const mesh of [nearTrunk, nearBoughs, nearHeart]) mesh.count = FRAMING;
-    this.pines = { trees, at, none, far: [bark, crown], near: [nearTrunk, nearBoughs, nearHeart], slots: new Array<number>(CAP).fill(-1), slotOf: new Map(), cells, t: 0 };
+    for (const pines of [nearTrunk, nearBoughs, nearHeart]) this.root.add(new Stand(pines));
 
     // rocks: along the cliff edge, tumbled at its foot, and standing in the sea
     const rock = new Builder();
@@ -792,7 +844,9 @@ export default class Overlook implements Level {
       const seed = Math.floor(r() * 1e6);
       // (none lies in the road or in a path: its dice are thrown all the same, so the rest are where they were)
       if (Math.min(offWay(ROAD, x, z), offWay(ROPE_WAY, x, z), offWay(ROPE_WAY0, x, z)) < size * 1.25 + 1.3 || offWay(TOP_WAY, x, z) < size * 1.25 + 0.7) return;
+      if (z > -4 && Math.min(offWay(UPPER_PATH, x, z), offWay(MOTOR_PATH, x, z)) < size + 1.33) return;
       this.boulders.push([x, z, size]);
+      this.shade.press(x, z, size * 1.6, size * 1.71, 0.62);
       rock.reset().translate(x, heightAt(x, z) - size * sink, z).rotateY(turn);
       rock.blob(size, { seed, jitter: 0.28, detail: size > 2 ? 1 : 0, squash, color: stoneA, colorTop: stoneB, uvScale: 0.4 });
     };
@@ -832,13 +886,14 @@ export default class Overlook implements Level {
         oz += (r() - 0.5) * w * 0.3;
       }
     }
-    // the islands under the arch and under the tower
-    rock.reset().translate(ARCH[0], SEA - 3, ARCH[1]).blob(64, { seed: 5, jitter: 0.2, detail: 2, squash: [1, 0.2, 0.75], color: [0.6, 0.58, 0.68], colorTop: [0.9, 0.9, 0.95], uvScale: 0.24 });
-    rock.reset().translate(TOWER[0], SEA - 10, TOWER[1]).blob(160, { seed: 9, jitter: 0.2, detail: 2, squash: [1, 0.2, 0.8], color: [0.6, 0.58, 0.68], colorTop: [0.9, 0.9, 0.95], uvScale: 0.24 });
     const rocks = new Mesh(rock.build(), psxMaterial(shared, { map: this.tex.rock, vertexColors: true, texFade: [150, 500] }));
     rocks.frustumCulled = false;
     this.root.add(rocks);
     this.solid.add(rocks);
+    this.tide.trace(rocks.geometry);
+    const isles = { shared, slate: this.slate, tex: this.tex, solid: this.solid, root: this.root, detail: this.isles };
+    islet({ ...isles, at: ARCH, keep: false });
+    islet({ ...isles, at: TOWER, keep: true });
 
     // grass tufts on the top, thickest near the edge
     const tuft = new Builder();
@@ -858,7 +913,7 @@ export default class Overlook implements Level {
       // (nor up through a boulder)
       if (this.boulders.some(([bx, bz, size]) => Math.hypot(x - bx, z - bz) < size * 1.25 + s * 0.6)) continue;
       // (nor in the path at the head of the stair)
-      if (offWay(TOP_WAY, x, z) < 1) continue;
+      if (offWay(TOP_WAY, x, z) < 1 || offWay(UPPER_PATH, x, z) < 1.5 || offWay(MOTOR_PATH, x, z) < 1.9) continue;
       for (let j = 0; j < 2; j++) {
         tuft.rotateY(Math.PI / 2);
         tuft.quad([-s, 0, 0], [s, 0, 0], [s, s * 1.3, 0], [-s, s * 1.3, 0], [0, 0, 1, 1], [k, k, k * 0.9]);
@@ -867,18 +922,6 @@ export default class Overlook implements Level {
     const tufts = new Mesh(tuft.build(), psxMaterial(shared, { map: this.tex.tuft, vertexColors: true, cut: true, twoSided: true, wind: [0.07, 2.2, 1], windUv: true }));
     tufts.frustumCulled = false;
     this.root.add(tufts);
-
-    // mist lying in the valley and on the water
-    const mist = new Builder();
-    for (const [x, z, y, w, d] of [[-70, -150, 12, 300, 200], [60, -330, 6, 520, 280], [-220, -430, 10, 640, 320], [280, -720, 8, 950, 420], [-80, -960, 14, 1300, 520]] as const) {
-      mist.reset().translate(x, SEA + y, z);
-      mist.quad([-w / 2, 0, d / 2], [w / 2, 0, d / 2], [w / 2, 0, -d / 2], [-w / 2, 0, -d / 2], [0, 0, w / 240, d / 240]);
-    }
-    this.mistMat = psxMaterial(shared, { map: this.tex.fogNoise, lit: false, blend: 'alpha', alpha: 0.3, twoSided: true, uv: [1, 1, 0.006, 0.003] });
-    const mists = new Mesh(mist.build(), this.mistMat);
-    mists.frustumCulled = false;
-    mists.renderOrder = 10;
-    this.root.add(mists);
   }
 
   private buildCamp() {
@@ -1031,6 +1074,8 @@ export default class Overlook implements Level {
         const g = this.solid.floor(x, z, heightAt(x, z) + 1.5);
         return g > -1e8 ? g : heightAt(x, z);
       };
+      layWay(ways, rounded(UPPER_PATH, 0.72), { half: 0.707, ground, fire: FIRE, seed: 44, fadeIn: 1.5, wear: 0.96, gravel: true });
+      layWay(over, rounded(MOTOR_PATH), { half: 0.934, ground, fire: FIRE, seed: 59, fadeIn: 0.6, fadeOut: 2.4, wear: 0.83, gravel: true });
       layWay(ways, ROAD, { half: 1.15, ground, fire: FIRE, seed: 1, fadeOut: 4 });
       layWay(ways, TOP_WAY, { half: 0.55, ground, fire: FIRE, seed: 3, fadeOut: 3 });
       // (The way to the rope leaves the road, and for its first few strides lies on it. It is laid over
@@ -1038,7 +1083,7 @@ export default class Overlook implements Level {
       layWay(over, ROPE_WAY, { half: 0.62, ground, fire: FIRE, seed: 2, fadeOut: 1 });
       // (drawn a hair nearer than they lie, and what lies on another a hair nearer again: see ways.ts)
       for (const [b, by] of [[ways, 1.5], [over, 2.5]] as const) {
-        const mesh = new Mesh(b.build(), laid(psxMaterial(shared, { map: this.tex.ground, vertexColors: true, twoSided: true, texFade: [70, 300] }), by));
+        const mesh = new Mesh(b.build(), laid(psxMaterial(shared, { map: this.tex.ground, shade: this.shade, roadShade: true, vertexColors: true, twoSided: true, texFade: [70, 300] }), by));
         mesh.frustumCulled = false;
         this.root.add(mesh);
       }
@@ -1101,7 +1146,9 @@ export default class Overlook implements Level {
     this.root.add(mesh);
     this.solid.add(mesh);
 
+    this.reflection.reflect([mesh]);
     this.buildBoat(heading, addLamp);
+    this.reflection.follow(this.boat);
   }
 
   /** How high the sea stands at a place at this moment, as it is drawn. The swell is the water shader's:
@@ -1324,7 +1371,7 @@ export default class Overlook implements Level {
       object: boat,
       kind: 'boat',
       label: 'Sail',
-      half: [1.25, 2.4],
+      half: [1.25, 2.95],
       forward: Math.PI,
       maxSpeed: 13,
       chase: [9, 3.6],
@@ -1800,6 +1847,7 @@ export default class Overlook implements Level {
       const d = Math.hypot(dx, y - cam.y, dz);
       return [clamp(1 - d / reach) ** 1.5, clamp((dx * Math.cos(yaw) + dz * Math.sin(yaw)) / Math.max(d, 4), -0.8, 0.8)];
     };
+    this.tide.surf(dt, this.engine.camera, audio);
     // a knot in the wood goes: a sharp crack, and sparks
     if (lit > 0.5 && (this.popIn -= dt) < 0) {
       this.popIn = 2.5 + r() * 7;
@@ -1827,14 +1875,10 @@ export default class Overlook implements Level {
       let best = 1e9;
       let bx = 0;
       let bz = 0;
-      const P = this.pines;
-      const look = (i: number) => {
-        const t = P.trees[i];
+      for (const t of this.pines) {
         const d = Math.hypot(t.x - cam.x, t.z - cam.z, t.y + t.h * 0.5 - cam.y);
         if (d < best) [best, bx, bz] = [d, t.x, t.z];
-      };
-      for (let i = 0; i < FRAMING; i++) look(i);
-      P.slotOf.forEach((_, i) => look(i));
+      }
       const k = clamp(1.25 - best / 36);
       if (k > 0.03) {
         const pan = clamp(((bx - cam.x) * Math.cos(yaw) + (bz - cam.z) * Math.sin(yaw)) / Math.max(best, 6), -0.7, 0.7);
@@ -1843,67 +1887,6 @@ export default class Overlook implements Level {
         audio.noise({ dur: 2.2, gain: 0.035 * k, type: 'highpass', f: 3800, attack: 1.3, at: 0.3, pan });
       }
     }
-  }
-
-  /** The pines nearest somebody on foot are drawn with the close-up model; the rest of the forest stays
-   *  as it is. Called a few times a second while walking, and with null to put them all back. */
-  private nearPines(eye: Vector3 | null) {
-    const P = this.pines;
-    const room = P.slots.length - FRAMING;
-    const want: number[] = [];
-    if (eye) {
-      const found: [number, number][] = [];
-      const cx = Math.floor(eye.x / PINE_CELL);
-      const cz = Math.floor(eye.z / PINE_CELL);
-      for (let ix = cx - 2; ix <= cx + 2; ix++) {
-        for (let iz = cz - 2; iz <= cz + 2; iz++) {
-          for (const i of P.cells.get((ix + 512) * 1024 + iz + 512) ?? []) {
-            const t = P.trees[i];
-            const d = Math.hypot(t.x - eye.x, t.z - eye.z, (t.y - eye.y) * 0.5);
-            // (a margin on the way out, so a tree at the edge of range does not flicker)
-            if (d < (P.slotOf.has(i) ? 66 : 54)) found.push([d, i]);
-          }
-        }
-      }
-      found.sort((a, b) => a[0] - b[0]);
-      for (let k = 0; k < Math.min(room, found.length); k++) want.push(found[k][1]);
-    }
-    const keep = new Set(want);
-    let changed = false;
-    // put away the ones no longer near
-    for (let s = FRAMING; s < P.slots.length; s++) {
-      const i = P.slots[s];
-      if (i < 0 || keep.has(i)) continue;
-      for (const mesh of P.near) mesh.setMatrixAt(s, P.none);
-      for (const mesh of P.far) mesh.setMatrixAt(i, P.at[i]);
-      P.slots[s] = -1;
-      P.slotOf.delete(i);
-      changed = true;
-    }
-    // bring in the ones that have come near
-    let s = FRAMING;
-    const c = new Color();
-    for (const i of want) {
-      if (P.slotOf.has(i)) continue;
-      while (s < P.slots.length && P.slots[s] >= 0) s++;
-      if (s >= P.slots.length) break;
-      const t = P.trees[i];
-      for (const mesh of P.near) mesh.setMatrixAt(s, P.at[i]);
-      for (const mesh of P.far) mesh.setMatrixAt(i, P.none);
-      c.setRGB(t.tint[0], t.tint[1], t.tint[2]);
-      P.near[1].setColorAt(s, c);
-      P.near[2].setColorAt(s, c);
-      P.slots[s] = i;
-      P.slotOf.set(i, s);
-      changed = true;
-    }
-    if (!changed) return;
-    // (draw no more of the close-up model than is in use: from the page's view that is the framing pines alone)
-    let used = FRAMING;
-    for (let k = FRAMING; k < P.slots.length; k++) if (P.slots[k] >= 0) used = k + 1;
-    for (const mesh of P.near) mesh.count = used;
-    for (const mesh of [...P.near, ...P.far]) mesh.instanceMatrix.needsUpdate = true;
-    for (const mesh of [P.near[1], P.near[2]]) if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }
 
   private applyMood(m: Mood) {
@@ -1915,10 +1898,11 @@ export default class Overlook implements Level {
     (wu.uWaterDeep.value as Vector3).set(m.waterDeep[0], m.waterDeep[1], m.waterDeep[2]);
     (wu.uWaterTint.value as Vector3).set(m.waterTint[0], m.waterTint[1], m.waterTint[2]);
     (wu.uGlitCol.value as Vector3).set(m.glitter[0], m.glitter[1], m.glitter[2]);
-    (this.mistMat.uniforms.uTint.value as Vector3).set(m.mistTint[0], m.mistTint[1], m.mistTint[2]);
+    this.mistLayer.tint.set(...m.mistTint);
   }
 
   update(dt: number, time: number) {
+    underCar(this.engine.shared, this.pickup.group, 0.88, 2.2);
     const u = this.engine.shared;
     const r = this.r;
     const still = !this.engine.settings.motion;
@@ -1999,14 +1983,15 @@ export default class Overlook implements Level {
     pointLight(u, 1, LANTERN[0] + 0.4, heightAt(LANTERN[0], LANTERN[1]) + 1.8, LANTERN[1] + 0.25, 8, 1.0 * lf, 0.62 * lf, 0.3 * lf);
     this.glows.setColor(this.lanternGlow, 0.9 * lf, 0.64 * lf, 0.36 * lf);
 
-    // the tower: Morse on the beacon, lights on the shaft, the ring turning
-    this.codeT += dt;
-    const on = this.beaconOn && this.code[Math.floor(this.codeT / 0.27) % this.code.length];
+    // The keeper's white light answers over the normal amber one.
+    if (this.keeper.tick(dt)) this.reply();
+    const on = this.beaconOn && this.keeper.lamp;
     this.beacon += ((on ? 1 : 0) - this.beacon) * (1 - Math.exp(-dt * 14));
-    this.hail = Math.max(0, this.hail - dt * 1.4);
-    const bk = this.beacon * (1 + a * 0.9) + a * 0.55 + this.hail * 1.5;
-    this.glows.setColor(this.beaconGlow, 1.5 * bk, 0.55 * bk, 0.22 * bk);
-    this.glows.setSize(this.beaconGlow, 15 + 14 * a + 10 * this.hail);
+    this.hail = Math.max(0, this.hail - dt * 3.12);
+    const bk = this.beacon * (1 + a * 0.9) + a * 0.55;
+    const white = smooth(0, 0.73, this.hail);
+    this.glows.setColor(this.beaconGlow, 1.5 * bk + white * 2.6, 0.55 * bk + white * 3.25, 0.22 * bk + white * 4.3);
+    this.glows.setSize(this.beaconGlow, 15 + 14 * a + 38 * white);
     const shaft = this.beaconOn ? 1 : 0.25;
     for (const g of this.shaftGlows) {
       const k = (0.55 + 0.45 * Math.sin(time * 0.7 + g.ph)) * (0.5 + a * 1.4) * shaft;
@@ -2043,7 +2028,7 @@ export default class Overlook implements Level {
     const kk = (0.8 + 0.2 * noise2(time * 3, 4.4, 9)) * shaft;
     this.glows.setColor(this.keeperGlow, 1.3 * kk, 0.8 * kk, 0.4 * kk);
 
-    this.beamMat.uniforms.uAlpha.value = (this.beaconOn ? 0.035 : 0) + a * (0.45 + 0.3 * dark) + this.hail * 0.12;
+    this.beamMat.uniforms.uAlpha.value = (this.beaconOn ? 0.035 : 0) + a * (0.45 + 0.3 * dark) + white * 0.22;
     this.gate.energy = a * 0.55 + beat * 0.5;
     this.gate.update(dt, time);
     this.sky.setAurora(Math.min(m.aurora + a * 0.8 * dark, 1.2));
@@ -2061,6 +2046,12 @@ export default class Overlook implements Level {
     const round = (((hv.turn + ahead) % 360) + 360) % 360;
     this.underPoints.visible = round > 0.8 && round < 359.2;
     // (tied up, the boat lies to the swell where she is; taken out, the engine sails her)
+    this.tender.update(dt);
+    if (this.engine.exploring) {
+      for (const wash of this.washes) wash.update(dt, this.engine.camera.position, (x, z) => this.seaAt(x, z), this.spindrift);
+      this.spindrift.update(dt, time);
+    }
+    this.spindrift.points.visible = this.engine.exploring && this.spindrift.alive > 0;
     if (!this.boatV.occupied && !this.boatV.moved) this.boatV.moor(dt, SEA);
     const hung = this.tmp.copy(this.boatLampAt).applyMatrix4(this.boat.matrixWorld);
     this.glows.setPos(this.boatLamp, hung.x, hung.y, hung.z);
@@ -2070,12 +2061,10 @@ export default class Overlook implements Level {
     this.updateOwl(dt, time, dark);
     this.updateDeep(dt, time, dark);
     if (this.engine.exploring) {
+      this.isles.update(this.engine.camera.position);
       this.afield.update(this.engine.camera.position);
-      if ((this.pines.t -= dt) <= 0) {
-        this.pines.t = 0.3;
-        this.nearPines(this.engine.camera.position);
-      }
     }
+    this.forest.update(this.engine.camera.position);
     this.extra.update(dt, time);
     this.radio.update(dt, time);
     // Somebody inside the tower sees the heads of its four buttresses, which lean in through its wall, and
@@ -2225,6 +2214,7 @@ export default class Overlook implements Level {
     this.engine.scene.remove(this.root);
     this.root.traverse((o) => {
       const mesh = o as Mesh;
+      if (mesh instanceof InstancedMesh) mesh.dispose();
       mesh.geometry?.dispose();
       const mat = mesh.material as ShaderMaterial | ShaderMaterial[] | undefined;
       if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
@@ -2234,7 +2224,16 @@ export default class Overlook implements Level {
     this.radio.dispose();
     this.extra.dispose();
     this.boughTex.dispose();
+    this.tide.dispose();
+    this.tender.face.dispose();
+    this.reflection.dispose();
+    this.fern.dispose();
+    this.slate.dispose();
+    this.shade.dispose();
+    this.foliage.tree.dispose();
+    this.foliage.twig.dispose();
     this.pickup.dispose();
     this.afield.dispose();
+    this.lift?.dispose();
   }
 }

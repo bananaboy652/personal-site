@@ -4,12 +4,15 @@
 //   - lighting and fog are worked out per vertex, never per pixel
 //   - the finished frame is cut down to 15-bit colour with an ordered dither
 // The scene is drawn at a few hundred lines and scaled up with hard pixels.
+import type { Roofs } from './roofs';
 import {
   AdditiveBlending,
   DoubleSide,
   FrontSide,
   type IUniform,
-  type Matrix4,
+  Matrix3,
+  Matrix4,
+  type Object3D,
   NormalBlending,
   ShaderMaterial,
   type Texture,
@@ -18,6 +21,7 @@ import {
   Vector4,
 } from 'three';
 import type { RGB } from './math';
+import type { Shade } from './shade';
 
 export type Uniforms = Record<string, IUniform>;
 const v3 = (c: RGB = [0, 0, 0]) => new Vector3(c[0], c[1], c[2]);
@@ -27,6 +31,7 @@ const v3 = (c: RGB = [0, 0, 0]) => new Vector3(c[0], c[1], c[2]);
 export function createShared(): Uniforms {
   return {
     uTime: { value: 0 },
+    uAxles: { value: new Matrix4().makeTranslation(0, 300, 0) },
     uSnap: { value: new Vector2(160, 120) },
     uAffine: { value: 1 },
     // how the texture swim is kept in hand: [metres from the eye within which it is at its least,
@@ -58,6 +63,29 @@ export function createShared(): Uniforms {
     uGlowWidth: { value: 3 },
   };
 }
+
+/** The one truck on the road. Its local frame, in half widths and
+ * lengths along the road and actual metres from the plane of the tyres.
+ * Use the springs' tilt so the shadow stays close on a bank or ramp.
+ * There is no extra draw or depth offset, even on the spiral. */
+export function underCar(shared: Uniforms, body: Object3D, w: number, l: number) {
+  body.updateMatrix();
+  const m: Matrix4 = shared.uAxles.value;
+  m.copy(body.matrix).invert();
+  const a = m.elements;
+  for (let i = 0; i < 16; i += 4) {
+    a[i] /= w;
+    a[i + 2] /= l;
+  }
+}
+
+const FOG_AMOUNT = /* glsl */ `
+float fogAmount(vec3 wp, float dist) {
+  float f = (1.0 - exp(-dist * uFog.x)) * uFog.y;
+  float m = uMist.z * clamp((uMist.x - wp.y) / uMist.y, 0.0, 1.0) * smoothstep(40.0, 320.0, dist);
+  return 1.0 - (1.0 - f) * (1.0 - m);
+}
+`;
 
 export const COMMON = /* glsl */ `
 uniform float uTime;
@@ -96,12 +124,7 @@ vec3 fogColor(vec3 toV) {
   return skyColor(normalize(vec3(toV.x, length(toV.xz) * 0.03, toV.z)));
 }
 
-float fogAmount(vec3 wp, float dist) {
-  float f = (1.0 - exp(-dist * uFog.x)) * uFog.y;
-  float m = uMist.z * clamp((uMist.x - wp.y) / uMist.y, 0.0, 1.0) * smoothstep(40.0, 320.0, dist);
-  return 1.0 - (1.0 - f) * (1.0 - m);
-}
-
+${FOG_AMOUNT}
 // Light from the two cones at a point. n is the surface normal there (pass
 // vec3(0.0) for things with no surface, like rain, to skip the facing term).
 uniform vec4 uSpotPos[2];
@@ -124,9 +147,11 @@ vec3 spotLight(vec3 wp, vec3 n) {
 
 // Snap a clip-space position to the coarse vertex grid.
 vec4 psxSnap(vec4 clip) {
-  vec3 ndc = clip.xyz / clip.w;
-  ndc.xy = floor(ndc.xy * uSnap + 0.5) / uSnap;
-  return vec4(ndc * clip.w, clip.w);
+  // Leave thin wires, branches and the far skyline in their proper places.
+  vec2 grid = clip.xy / max(clip.w, 0.001) * uSnap;
+  float wobble = 1.0 - smoothstep(6.0, 105.0, clip.w);
+  clip.xy += (floor(grid + 0.5) - grid) * wobble * max(0.0, clip.w) / uSnap;
+  return clip;
 }
 `;
 
@@ -147,6 +172,14 @@ uniform vec2 uTexFade;
 uniform vec3 uWind;
 uniform float uFogK;
 uniform float uBaked;
+#ifdef ROAD_SHADE
+  uniform mat4 uAxles;
+  varying vec3 vCar;
+#endif
+#ifdef SHADE
+  uniform vec4 uShadeUV;
+  varying vec2 vShade;
+#endif
 #ifdef BAKED
   attribute vec3 light;
 #endif
@@ -159,6 +192,9 @@ varying vec2 vUv;
 varying vec3 vAff;
 varying vec4 vFog;
 varying float vTexFade;
+#ifdef WIDE_GROUND
+  varying vec3 vGround;
+#endif
 
 #ifdef TWO_SIDED
   #define NDOT(a) (max(a, 0.0) + 0.22 * max(-(a), 0.0))
@@ -173,6 +209,12 @@ void main() {
     mat4 m = modelMatrix;
   #endif
   vec4 wp = m * vec4(position, 1.0);
+  #ifdef ROAD_SHADE
+    vCar = (uAxles * wp).xyz;
+  #endif
+  #ifdef SHADE
+    vShade = wp.xz * uShadeUV.xy + uShadeUV.zw;
+  #endif
   #ifdef WIND
     #ifdef WIND_UV
       float ww = uv.y;
@@ -224,6 +266,9 @@ void main() {
   vUv = uv * uUv.xy + uUv.zw * uTime;
   vAff = vec3(vUv * clip.w, clip.w);
   vFog = vec4(fogColor(toV), fogAmount(wp.xyz, dist) * uFogK);
+  #ifdef WIDE_GROUND
+    vGround = toV;
+  #endif
   vTexFade = 1.0 - smoothstep(uTexFade.x, uTexFade.y, dist);
   #ifdef HOLE
     vHole = (uHole * wp).xyz;
@@ -233,16 +278,33 @@ void main() {
 
 const PSX_FRAG = /* glsl */ `
 uniform sampler2D map;
+#ifdef WIDE_GROUND
+  uniform vec2 uTexFade;
+  uniform float uFogK;
+  uniform vec2 uFog;
+  uniform vec3 uMist;
+  ${FOG_AMOUNT}
+#endif
 uniform float uAffine;
 uniform vec4 uCalm;
 uniform float uAlpha;
 uniform vec3 uEmissive;
 uniform vec3 uTexAvg;
+#ifdef ROAD_SHADE
+  varying vec3 vCar;
+#endif
+#ifdef SHADE
+  uniform sampler2D uShade;
+  varying vec2 vShade;
+#endif
 varying vec3 vColor;
 varying vec2 vUv;
 varying vec3 vAff;
 varying vec4 vFog;
 varying float vTexFade;
+#ifdef WIDE_GROUND
+  varying vec3 vGround;
+#endif
 #ifdef HOLE
   varying vec3 vHole;
 #endif
@@ -272,14 +334,36 @@ void main() {
   #ifdef CUTOUT
     if (t.a < 0.5) discard;
   #endif
-  vec3 col = mix(uTexAvg, t.rgb, vTexFade) * vColor;
+  float fade = vTexFade;
+  float fog = vFog.a;
+  #ifdef WIDE_GROUND
+    // At the back of a range a single triangle might be 400 m
+    // across. Its corners can all be in haze, even under your feet.
+    float d = length(vGround);
+    fade = 1.0 - smoothstep(uTexFade.x, uTexFade.y, d);
+    fog = fogAmount(cameraPosition + vGround, d) * uFogK;
+  #endif
+  vec3 col = mix(uTexAvg, t.rgb, fade) * vColor;
+  #ifdef SHADE
+    col *= 1.0 - texture2D(uShade, vShade).r * vec3(1.0, 0.94, 0.835);
+  #endif
+  #ifdef ROAD_SHADE
+    // A soft footprint below the sill. Narrow, darker contacts
+    // below the four wheels, gone as soon as they lift off.
+    vec3 q = abs(vCar);
+    vec2 edge = max(q.xz - vec2(0.63, 0.72), 0.0) * vec2(1.0, 1.9);
+    float contact = 1.0 - smoothstep(0.0, 1.21, dot(edge, edge) + q.y * q.y);
+    vec2 hub = (q.xz - vec2(0.85, 0.64)) * vec2(2.0, 3.8);
+    float tyre = 1.0 - smoothstep(0.0, 1.0, dot(hub, hub) + q.y * q.y * 10.0);
+    col *= 1.0 - vec3(0.82, 0.79, 0.73) * min(1.0, 0.81 * contact + 0.42 * tyre);
+  #endif
   #ifdef EMISSIVE_MASK
     col = mix(uEmissive, col, t.a);
   #endif
   #ifdef ADDITIVE
     gl_FragColor = vec4(col * (1.0 - vFog.a) * uAlpha * t.a, 1.0);
   #else
-    col = mix(col, vFog.rgb, vFog.a);
+    col = mix(col, vFog.rgb, fog);
     #ifdef TRANSLUCENT
       gl_FragColor = vec4(col, t.a * uAlpha);
     #else
@@ -309,6 +393,9 @@ function averageOf(map: Texture): RGB {
 }
 
 export interface PsxOptions {
+  shade?: Shade;
+  /** A surface that can receive the shadow under a truck. */
+  roadShade?: boolean;
   map: Texture;
   lit?: boolean;
   cut?: boolean;
@@ -324,6 +411,8 @@ export interface PsxOptions {
   /** distances between which the texture fades to its own average colour, so
    *  far surfaces are calm instead of a shimmer of unfiltered texels */
   texFade?: [number, number];
+  /** Work out range per fragment on ground with large, widely spaced triangles. */
+  wideGround?: boolean;
   emissive?: RGB;
   alpha?: number;
   depthTest?: boolean;
@@ -347,6 +436,9 @@ export function psxMaterial(shared: Uniforms, o: PsxOptions): ShaderMaterial {
   const defines: Record<string, string> = {};
   if (o.lit !== false) defines.LIT = '';
   if (o.cut) defines.CUTOUT = '';
+  if (o.shade) defines.SHADE = '';
+  if (o.wideGround) defines.WIDE_GROUND = '';
+  if (o.roadShade) defines.ROAD_SHADE = '';
   if (o.twoSided) defines.TWO_SIDED = '';
   if (o.wind) defines.WIND = '';
   if (o.windUv) defines.WIND_UV = '';
@@ -359,6 +451,7 @@ export function psxMaterial(shared: Uniforms, o: PsxOptions): ShaderMaterial {
   return new ShaderMaterial({
     uniforms: {
       ...shared,
+      ...(o.shade ? { uShade: { value: o.shade.tex }, uShadeUV: { value: o.shade.uv } } : {}),
       ...(o.hole ? { uHole: { value: o.hole } } : {}),
       map: { value: o.map },
       uUv: { value: new Vector4(...(o.uv ?? [1, 1, 0, 0])) },
@@ -373,6 +466,7 @@ export function psxMaterial(shared: Uniforms, o: PsxOptions): ShaderMaterial {
     },
     defines,
     vertexShader: PSX_VERT,
+    userData: { fixedFaces: blend === 'opaque' && !o.wind },
     fragmentShader: PSX_FRAG,
     vertexColors: o.vertexColors ?? false,
     side: o.twoSided ? DoubleSide : FrontSide,
@@ -539,14 +633,15 @@ export function cloudMaterial(shared: Uniforms, map: Texture) {
       varying float vA;
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
-        vec3 d = normalize(wp.xyz - cameraPosition);
+        vec3 d = normalize(wp.xyz);
         vec3 sky = skyColor(d);
         float g = pow(glowAz(d), uGlowWidth * 0.6);
         vLit = mix(sky * 1.12 + uCloudLit * 0.12, uCloudLit, 0.25 + 0.75 * g);
         vShade = mix(sky * 0.7, uCloudShade, 0.45);
         vUv = uv;
         vA = uCloudAmount;
-        gl_Position = projectionMatrix * viewMatrix * wp;
+        vec4 projected = projectionMatrix * vec4(mat3(viewMatrix) * wp.xyz, 1.0);
+        gl_Position = projected.xyww;
       }`,
     fragmentShader: /* glsl */ `
       uniform sampler2D map;
@@ -571,22 +666,25 @@ export function auroraMaterial(shared: Uniforms, map: Texture) {
       ...shared,
       map: { value: map },
       uAurora: { value: 0 },
-      uAurA: { value: v3([0.2, 0.95, 0.62]) },
-      uAurB: { value: v3([0.5, 0.3, 1]) },
+      uAurA: { value: v3([0.115, 0.83, 0.59]) },
+      uAurB: { value: v3([0.31, 0.29, 0.77]) },
     },
     vertexShader: /* glsl */ `
       ${COMMON}
       uniform float uAurora;
+      attribute float aStrength;
       varying vec2 vUv;
       varying float vA;
       void main() {
         vec3 p = position;
-        float ph = uTime * 0.22 + p.x * 0.0011 + p.z * 0.0013;
-        p.x += sin(ph) * 160.0 * uv.y + sin(ph * 2.3 + 1.7) * 70.0;
-        p.z += cos(ph * 0.8) * 120.0;
-        vUv = vec2(uv.x + uTime * 0.006, uv.y);
-        vA = uAurora * sin(3.14159 * fract(uv.x * 0.125));
-        gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+        float phase = uTime * 0.075 + p.x * 0.0011 + p.z * 0.0013;
+        p.x += sin(phase) * 130.0 * uv.y + sin(phase * 2.3 + 1.7) * 90.0;
+        p.z += cos(phase * 0.8) * 140.0;
+        vUv = vec2(uv.x + uTime * 0.008, uv.y);
+        vA = uAurora * aStrength * (0.89 + 0.11 * sin(phase * 3.0));
+        // Like the moon, the lights belong to the sky. A plane cannot pass them.
+        vec4 projected = projectionMatrix * vec4(mat3(viewMatrix) * p, 1.0);
+        gl_Position = projected.xyww;
       }`,
     fragmentShader: /* glsl */ `
       uniform sampler2D map;
@@ -596,7 +694,12 @@ export function auroraMaterial(shared: Uniforms, map: Texture) {
       varying float vA;
       void main() {
         vec4 t = texture2D(map, vUv);
-        gl_FragColor = vec4(mix(uAurA, uAurB, t.g) * t.r * vA, 1.0);
+        float h = vUv.y;
+        float fold = texture2D(map, vec2(vUv.x * 0.4 + 0.23, 0.19)).r;
+        float rim = smoothstep(0.0, 0.13, h) * (1.0 - smoothstep(0.15, 0.95, h));
+        float curtain = (0.13 + 0.24 * fold) * rim + 0.46 * t.r;
+        vec3 tint = mix(uAurA, uAurB, smoothstep(0.08, 0.97, h));
+        gl_FragColor = vec4(tint * curtain * vA, 1.0);
       }`,
     blending: AdditiveBlending,
     transparent: true,
@@ -608,6 +711,8 @@ export function auroraMaterial(shared: Uniforms, map: Texture) {
 /* ---- water -------------------------------------------------------------- */
 
 export interface WaterOptions {
+  /** Local depth chart and a small, selective reflection of the shore. */
+  shore?: Uniforms;
   /** [height in metres, wavelength (1 = a gentle swell), speed] */
   wave?: [number, number, number];
   /** distances between which the swell flattens out */
@@ -620,8 +725,10 @@ export interface WaterOptions {
  *  shader, glitter toward the bright horizon, and up to six ripple rings. */
 export function waterMaterial(shared: Uniforms, map: Texture, o: WaterOptions = {}) {
   return new ShaderMaterial({
+    defines: o.shore ? { SHORE: '' } : {},
     uniforms: {
       ...shared,
+      ...o.shore,
       map: { value: map },
       uWaterDeep: { value: v3() },
       uWaterTint: { value: v3([1, 1, 1]) },
@@ -634,6 +741,10 @@ export function waterMaterial(shared: Uniforms, map: Texture, o: WaterOptions = 
     },
     vertexShader: /* glsl */ `
       ${COMMON}
+      #ifdef SHORE
+        uniform mat4 uProject;
+        uniform float uLevel;
+      #endif
       uniform vec3 uWaterDeep;
       uniform vec3 uWaterTint;
       uniform vec3 uWave;
@@ -645,6 +756,10 @@ export function waterMaterial(shared: Uniforms, map: Texture, o: WaterOptions = 
       varying float vGlit;
       varying float vH;
       varying vec2 vW;
+      #ifdef SHORE
+        varying vec3 vBank;
+        varying float vNear;
+      #endif
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
         float d0 = length(wp.xz - cameraPosition.xz);
@@ -654,6 +769,10 @@ export function waterMaterial(shared: Uniforms, map: Texture, o: WaterOptions = 
         float b = wp.z * 0.13 * k - uTime * 1.1 * uWave.z + wp.x * 0.04 * k;
         float h = sin(a) + sin(b);
         vW = wp.xz;
+        #ifdef SHORE
+          vBank = (uProject * vec4(wp.x, uLevel, wp.z, 1.0)).xyw;
+          vNear = 1.0 - smoothstep(105., 186., d0);
+        #endif
         // (swellAt, below, does this same sum for whatever must float on it: change one, change both)
         wp.y += h * amp;
         vH = h * 0.5;
@@ -673,6 +792,12 @@ export function waterMaterial(shared: Uniforms, map: Texture, o: WaterOptions = 
         gl_Position = psxSnap(projectionMatrix * viewMatrix * wp);
       }`,
     fragmentShader: /* glsl */ `
+      #ifdef SHORE
+        uniform vec4 uShore;
+        uniform sampler2D uChart;
+        uniform sampler2D uBank;
+        uniform float uShine;
+      #endif
       uniform sampler2D map;
       uniform vec3 uGlitCol;
       uniform vec3 uFoamCol;
@@ -686,6 +811,10 @@ export function waterMaterial(shared: Uniforms, map: Texture, o: WaterOptions = 
       varying float vGlit;
       varying float vH;
       varying vec2 vW;
+      #ifdef SHORE
+        varying vec3 vBank;
+        varying float vNear;
+      #endif
       void main() {
         float a = texture2D(map, vUvA).r;
         float b = texture2D(map, vUvB).r;
@@ -702,6 +831,34 @@ export function waterMaterial(shared: Uniforms, map: Texture, o: WaterOptions = 
           ring += wave * uRipple[i].w * (1.0 - age / 7.0);
         }
         col += uGlitCol * min(ring, 1.5) * 0.6;
+        #ifdef SHORE
+          if(vNear > 0.0) {
+            vec2 cell = vW * uShore.xy + uShore.zw;
+            vec2 coord = (floor(vW * 14.) + 0.5) / 14.;
+            float s = texture2D(map, coord * vec2(.051,.192) + vec2(uTime * .015,-uTime * .023)).r;
+            float t = texture2D(map, coord * vec2(.069,.113) - vec2(uTime * .016,-uTime * .006)).g;
+            vec2 coast = texture2D(uChart,cell).rg;
+            float edge = min(min(cell.x,cell.y),1.-max(cell.x,cell.y));
+            float local = vNear * smoothstep(0.0,.014,edge);
+            float depth = 5. - 6. * coast.x + .32 * vH;
+            float sand = (1. - smoothstep(.3,4.9,depth)) * local;
+            col += (.53 + .76 * a) * sand * vec3(.019,.083,.077);
+            if (uShine > 0. && vBank.z > 0.02) {
+              vec2 uv = vBank.xy / vBank.z * .5 + .5;
+              float fade = min(min(uv.x,uv.y), 1. - max(uv.x,uv.y));
+              float wet = .5 * (a + b) - .5;
+              float shear = s * .59 + t * .41 - .5;
+              uv += vec2(.016,.106) * shear + vec2(.006,.058) * wet;
+              vec4 bank = texture2D(uBank, uv);
+              col = mix(col, bank.rgb * vec3(.64,.78,.9), bank.a * uShine * vNear
+                * smoothstep(-.015,.081,fade) * (.62 + .32 * s));
+            }
+            float lace = max(1. - smoothstep(.0,.413,depth), smoothstep(.46,1.,coast.g));
+            float crest = .52 * s + .37 * t + .11 * a;
+            float froth = smoothstep(.79,.862,crest + .45 * lace) * min(1.,lace * 2.7);
+            col = mix(col, uGlitCol * .69 + vec3(.049,.069,.072), local * froth * .73);
+          }
+        #endif
         col = mix(col, vFog.rgb, vFog.a);
         col += uGlitCol * step(0.88 - 0.6 * vGlit, a * b + 0.1 * vGlit) * (0.1 + 0.9 * vGlit);
         gl_FragColor = vec4(col, 1.0);
@@ -878,6 +1035,7 @@ export function flameMaterial(shared: Uniforms, noise: Texture) {
 /* ---- rain and snow -------------------------------------------------------- */
 
 export interface PrecipOptions {
+  roofs?: Roofs;
   /** the volume, in metres, that follows the camera and wraps round */
   box: [number, number, number];
   /** metres per second: fall, plus any wind */
@@ -896,7 +1054,9 @@ export interface PrecipOptions {
  *  in a lamp's glow or a searchlight's beam and vanishes in the dark between. */
 export function precipMaterial(shared: Uniforms, o: PrecipOptions) {
   return new ShaderMaterial({
+    defines: o.roofs ? { ROOFS: o.roofs.near.length } : {},
     uniforms: {
+      ...(o.roofs ? { uRoofs: { value: o.roofs.near }, uRoofCount: o.roofs.count } : {}),
       ...shared,
       uBox: { value: new Vector3(...o.box) },
       uVel: { value: new Vector3(...o.velocity) },
@@ -913,6 +1073,10 @@ export function precipMaterial(shared: Uniforms, o: PrecipOptions) {
       attribute float aRnd;
       uniform vec3 uBox;
       uniform vec3 uVel;
+      #ifdef ROOFS
+        uniform mat4 uRoofs[ROOFS];
+        uniform int uRoofCount;
+      #endif
       uniform float uStreak;
       uniform float uSize;
       uniform vec3 uColor;
@@ -929,6 +1093,16 @@ export function precipMaterial(shared: Uniforms, o: PrecipOptions) {
         wp.x += sin(uTime * 0.7 + aRnd * 40.0) * uDrift;
         wp.z += cos(uTime * 0.5 + aRnd * 61.0) * uDrift;
         wp -= uVel * uStreak * aSeed.w;
+        #ifdef ROOFS
+          for (int i = 0; i < ROOFS; i++) {
+            if (i >= uRoofCount) break;
+            if (all(lessThan(abs((uRoofs[i] * vec4(wp, 1.0)).xyz), vec3(1.0)))) {
+              gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+              gl_PointSize = 1.0;
+              return;
+            }
+          }
+        #endif
         vec3 L = uAmbient * 2.2 + vec3(0.02);
         for (int i = 0; i < 4; i++) {
           float att = max(1.0 - length(uPointPos[i].xyz - wp) / uPointPos[i].w, 0.0);
@@ -1025,10 +1199,19 @@ export function postMaterial() {
   return new ShaderMaterial({
     uniforms: {
       tScene: { value: null },
+      tDepth: { value: null },
+      uFrame: { value: new Vector2() },
+      uClip: { value: new Vector2() },
       uDither: { value: 1 },
       uLevels: { value: 32 },
       uVignette: { value: 0.55 },
       uFade: { value: 0 },
+      uAlong: { value: new Vector4() },
+      uMistRays: { value: new Matrix3() },
+      uMistEye: { value: new Vector4() },
+      uMistTint: { value: new Vector4(0, 0, 0, 0) },
+      tMist: { value: null },
+      uCloud: { value: 0 },
       uFlash: { value: v3() },
       uScope: { value: new Vector4(0.5, 0.5, 0.45, 0) },
       uAspect: { value: 1.6 },
@@ -1038,17 +1221,111 @@ export function postMaterial() {
       void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
     fragmentShader: /* glsl */ `
       uniform sampler2D tScene;
+      uniform sampler2D tDepth;
+      uniform vec2 uFrame;
+      uniform vec2 uClip;
       uniform float uDither;
       uniform float uLevels;
       uniform float uVignette;
       uniform float uFade;
+      uniform vec4 uAlong;
+      uniform mat3 uMistRays;
+      uniform vec4 uMistEye;
+      uniform vec4 uMistTint;
+      uniform sampler2D tMist;
+      uniform float uCloud;
+      // Integral of (1 - x²)² over the part of a sightline in cloud.
+      float bank(float x) {
+        x = clamp(x, -1.0, 1.0);
+        return x * (1.0 + x*x * (0.2*x*x - 2.0/3.0));
+      }
+      // How far through mist does this ray go before hitting ground?
+      // Sample the wind at the middle of that crossing. No card edges
+      // to see from the water, no hard line through the trees.
+      vec3 throughMist(vec3 colour, vec2 uv, float metres) {
+        vec3 ray = uMistRays * vec3(uv - 0.5, 1.0);
+        float reach = min(metres, 2600.0);
+        bool hill = uMistTint.w > 1.5;
+        float scale = hill ? 17.4 : 11.5;
+        float a = uMistEye.y / scale;
+        float dy = ray.y / scale;
+        float b = a + dy * reach;
+        if (min(a,b) >= 1.0 || max(a,b) <= -1.0) return colour;
+        float near = min(5.0, reach);
+        a += near * dy;
+        float path = abs(dy) < 0.00001
+          ? pow(max(0.0, 1.0 - a*a), 2.0) * (reach - near)
+          : (bank(b) - bank(a)) / dy;
+        float enter = max(0.0, abs(a) - 1.0) / max(abs(dy), 0.00001);
+        float exit = min(reach - near, (1.0 - a * sign(dy)) / max(abs(dy), 0.00001));
+        // Don't look all the way to the horizon for the nearest wisp.
+        float middle = enter + min(0.5 * (exit - enter), 190.0);
+        vec2 p = uMistEye.xz + ray.xz * (near + middle);
+        if (hill) {
+          // From the tor you see the rolling tops. On the way down
+          // you also see the depths, especially along the contour,
+          // when looking almost level across the next hairpin.
+          float h = uMistEye.y;
+          float skirt = 1.0 - smoothstep(4.0, 26.0, abs(h));
+          // Let the lit tops keep their relief near the horizon.
+          skirt *= 1.0 - 0.8 * smoothstep(4.0, 14.0, h) * smoothstep(55.0, 285.0, metres);
+          // Sample out in front, on two oblique planes. Sampling
+          // right at the exit would give a streak on the horizon
+          // where a tiny change in pitch moves it hundreds of metres.
+          vec3 stepRay = normalize(ray);
+          float visible = min(94.0, length(ray) * reach);
+          float sampleAt = min(26.0, 0.59 * visible);
+          vec3 air = uMistEye.xyz + stepRay * sampleAt;
+          vec2 wind = uMistEye.w * vec2(0.0095, -0.0042);
+          vec2 cloud = air.xz + air.y * vec2(-0.617, 1.7);
+          float folds = texture2D(tMist, cloud * 0.0074 + wind).r;
+          air += stepRay * min(18.0, visible * 0.23);
+          cloud = air.zx + air.y * vec2(-1.42, -0.9);
+          float swirl = texture2D(tMist, cloud * 0.013 + wind.yx * 1.76).r;
+          float k = (folds * 0.62 + swirl * 0.38 - 0.5) * (1.0 - smoothstep(7.0, 23.0, h));
+          float haze = 1.0 - exp(-length(ray) * max(0.0, path) * (0.044 + 0.049 * k));
+          vec3 tint = uMistTint.xyz * (1.0 + 0.146 * k);
+          return mix(colour, tint, skirt * haze);
+        }
+        float shore = 1.0 - smoothstep(-116.0, -34.0, p.y);
+        float weather = texture2D(tMist, p / vec2(276.0, 191.0) + uMistEye.w * vec2(0.0043, 0.0013)).a;
+        float thick = 1.0 - exp(-0.013 * length(ray) * max(0.0, path));
+        return mix(colour, uMistTint.xyz, thick * (0.08 + 0.206 * weather) * shore);
+      }
       uniform vec3 uFlash;
       uniform vec4 uScope;
       uniform float uAspect;
       varying vec2 vUv;
       const float M[16] = float[16](-4.0, 0.0, -3.0, 1.0, 2.0, -2.0, 3.0, -1.0, -3.0, 1.0, -4.0, 0.0, 3.0, -1.0, 2.0, -2.0);
       void main() {
-        vec3 c = texture2D(tScene, vUv).rgb + uFlash;
+        // Crossfade between two fixed grids. Scaling the grid with distance
+        // directly makes texels slide down the entire road as you drive.
+        float z = texture2D(tDepth, vUv).r;
+        float metres = uClip.x * uClip.y / mix(uClip.y, uClip.x, z);
+        float coarse = smoothstep(410.0, 640.0, uFrame.y) * (1.0 - smoothstep(7.0, 100.0, metres));
+        vec2 cell = floor(gl_FragCoord.xy * 0.5);
+        vec3 c = texture2D(tScene, vUv).rgb;
+        if (coarse > 0.0) {
+          vec2 centre = (2.0 * cell + 1.5) / uFrame;
+          // An edge against the sky or a deeper object keeps its silhouette.
+          float dz = abs(texture2D(tDepth, centre).r - z);
+          float edge = smoothstep(0.12, 0.4, dz * metres / uClip.x);
+          c = mix(c, texture2D(tScene, centre).rgb, coarse * (1.0 - edge));
+        }
+        if (uMistTint.w > 0.0 && metres > 5.0) c = throughMist(c, vUv, metres);
+        if (uCloud > 0.0 && metres > 2.6) {
+          vec2 uv = vUv - 0.5;
+          float along = dot(uv, uAlong.xy) + uAlong.z;
+          float a = uAlong.w + along * 2.6;
+          float reach = min(metres, 106.0);
+          float b = uAlong.w + along * reach;
+          float depth = abs(along) < 0.00001
+            ? pow(max(0.0, 1.0 - a*a), 2.0) * (reach - 2.6)
+            : (bank(b) - bank(a)) / along;
+          vec3 vapour = vec3(0.36, 0.44, 0.55) + uv.y * vec3(0.17, 0.19, 0.21);
+          c = mix(c, vapour, uCloud * (1.0 - exp(-max(0.0, depth) * 0.36)));
+        }
+        c += uFlash;
         vec2 q = vUv - 0.5;
         c *= 1.0 - uVignette * dot(q, q);
         if (uScope.w > 0.0) {
@@ -1058,9 +1335,13 @@ export function postMaterial() {
         }
         ivec2 p = ivec2(mod(gl_FragCoord.xy, 4.0));
         float m = M[p.x + p.y * 4];
-        float q8 = 256.0 / uLevels;
-        c = c * (1.0 - uFade * 0.5) * 255.0 + m * uDither * (q8 / 8.0);
-        c = floor(clamp(c, 0.0, 255.0) / q8) / (uLevels - 1.0);
+        ivec2 b = ivec2(mod(cell, 4.0));
+        float grain = mix(m, M[b.x + b.y * 4], coarse);
+        float farView = smoothstep(70.0, 340.0, metres);
+        float levels = mix(uLevels, uLevels * 1.5, farView);
+        float q8 = 256.0 / levels;
+        c = c * (1.0 - uFade * 0.5) * 255.0 + grain * uDither * (q8 / 8.0);
+        c = floor(clamp(c, 0.0, 255.0) / q8) / (levels - 1.0);
         if (uFade >= (m + 4.5) / 8.0) c = vec3(0.0);
         gl_FragColor = vec4(c, 1.0);
       }`,

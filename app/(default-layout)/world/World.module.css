@@ -15,6 +15,35 @@
     pointer-events: none;
 }
 
+/* Frames from the game, with the same portrait lens as a live visit.
+   Use them only if the canvas cannot take over. */
+.host{
+    --still: url('/images/world/overlook.webp');
+}
+.host[data-location="/games"]{
+    --still: url('/images/world/switchback.webp');
+}
+.host[data-location="/media"]{
+    --still: url('/images/world/relay.webp');
+}
+
+@media (max-aspect-ratio: 9/10) {
+    .host{
+        --still: url('/images/world/overlook-tall.webp');
+    }
+    .host[data-location="/games"]{
+        --still: url('/images/world/switchback-tall.webp');
+    }
+    .host[data-location="/media"]{
+        --still: url('/images/world/relay-tall.webp');
+    }
+}
+
+:global(html:not([data-world])) .host,
+:global(html[data-world="still"]) .host{
+    background: var(--still) center / cover no-repeat;
+}
+
 .canvas{
     position: absolute;
     top: 0;
@@ -44,7 +73,7 @@
    (the runtime sets --world-dim from the scroll position). */
 @media (max-aspect-ratio: 9/10) {
     .scrim{
-        background: linear-gradient(180deg, rgba(7, 7, 14, 0.56) 0, rgba(7, 7, 14, 0.4) 14%, rgba(7, 7, 14, 0.12) 28%, rgba(7, 7, 14, 0) 40%);
+        background: linear-gradient(180deg, rgba(7, 7, 14, 0.6) 0, rgba(7, 7, 14, 0.56) 21%, rgba(7, 7, 14, 0.36) 31%, rgba(7, 7, 14, 0) 43%);
     }
     .scrim::after{
         content: "";

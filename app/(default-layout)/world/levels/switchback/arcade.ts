@@ -53,19 +53,19 @@ export function buildArcade(k: Batch, F: Frame, shared: Uniforms, tex: Textures)
   }
   // over the mouth: its name, a lantern either side
   F.at(k.on('wood')).translate(0, 3.1, -0.2).box(W * 2, 0.9, 0.12, [0.5, 0.36, 0.3]);
-  write(F.at(k.on('text')).translate(0, 3.34, -0.27).rotateY(Math.PI), 'ARCADE', 0.42, [1.3, 1.0, 0.42]);
+  write(F.at(k.on('text')).translate(0, 3.34, -0.27).rotateY(Math.PI), 'ARCADE', 0.27, [0.83, 0.78, 0.69]);
   for (const s of [-1, 1]) {
-    lantern(k, (b) => F.at(b).translate(s * (W - 0.4), 2.4, -0.3), 0.44, [2.2, 0.9, 0.5]);
+    lantern(k, (b) => F.at(b).translate(s * (W - 0.4), 2.4, -0.3), 0.44, [0.82, 0.72, 0.6]);
     const p = F.pt(s * (W - 0.4), 2.6, -0.4);
-    k.light(p, [1.5, 0.75, 0.4], 7);
-    lamps.push({ at: p, color: [1.4, 0.6, 0.3], size: 0.7, flame: 0.1 });
+    k.light(p, [0.56, 0.53, 0.43], 5);
+    lamps.push({ at: p, color: [0.65, 0.55, 0.45], size: 0.48, flame: 0.1 });
   }
   // lamps hung down the middle
   for (let z = 3; z < L; z += 5) {
-    pendant(k, (b) => F.at(b).translate(0, H - 0.05, z), 0.7, [0.5, 0.16, 0.14], [2.2, 1.6, 0.9]);
+    pendant(k, (b) => F.at(b).translate(0, H - 0.05, z), 0.7, [0.5, 0.16, 0.14], [0.87, 0.92, 0.93]);
     const p = F.pt(0, H - 1.0, z);
-    k.light(p, [1.5, 1.05, 0.6], 8);
-    lamps.push({ at: p, color: [1.2, 0.85, 0.45], size: 0.8 });
+    k.light(p, [0.52, 0.61, 0.71], 6);
+    lamps.push({ at: p, color: [0.47, 0.53, 0.61], size: 0.65 });
   }
   // the shops: a shutter down on each, and what it sells written over it
   const shops: [number, number, string][] = [[-1, 3, 'TEA'], [-1, 8, 'BOOKS'], [-1, 13, 'CLOCKS'], [-1, 18, 'WOOL'], [1, 3, 'RICE'], [1, 18, 'TOYS']];

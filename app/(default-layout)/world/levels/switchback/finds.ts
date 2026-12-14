@@ -32,7 +32,7 @@ const TIMBER: RGB = [0.62, 0.5, 0.42];
 /* ---- the truck that did not make the bend ---------------------------------------- */
 
 /** below the rail, in the drift at the foot of the cliff */
-export const WRECK: [number, number] = [13, 26];
+export const WRECK: [number, number] = [7.2, 29.8];
 
 export interface Wreck {
   /** the cab door */

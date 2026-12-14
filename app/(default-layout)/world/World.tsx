@@ -27,12 +27,23 @@ export default function World() {
   const live = !!rt?.live;
   // the page steps aside for the world: asked for from the debug menu, while
   // looking through a telescope, or while somebody is walking about in it
-  const away = bare || !!rt?.scope || !!rt?.exploring;
+  const away = live && (bare || !!rt?.scope || !!rt?.exploring);
 
   useEffect(() => {
     let dead = false;
     let made: Runtime | null = null;
     const root = document.documentElement;
+    const fallback = (reason: unknown) => {
+      // The engine and each level are separate chunks. A failed import
+      // should leave the page as usable as a browser with WebGL off.
+      if (dead) return;
+      made?.dispose();
+      made = runtime.current = null;
+      root.dataset.world = 'still';
+      publishWorld(null);
+      redraw();
+      console.error('Could not load the world', reason);
+    };
     (async () => {
       const { Runtime, readOptions } = await import('./runtime');
       if (dead || !canvas.current || !host.current) return;
@@ -43,13 +54,14 @@ export default function World() {
         root.dataset.world = 'still';
         return;
       }
+      made.onFailure = fallback;
       runtime.current = made;
       const rt = made;
       // Owner-only tools (notes, debug panel, console handle) are enabled only after server-verified auth.
       void fetch('/api/auth/me', { cache: 'no-store' })
         .then((r) => (r.ok ? r.json() : null))
         .then((d: { owner?: boolean } | null) => {
-          if (dead || !d?.owner) return;
+          if (dead || runtime.current !== rt || !d?.owner) return;
           setOwner(true);
           (window as unknown as { __world?: unknown }).__world = rt;
           rt.notes.allow(process.env.NEXT_PUBLIC_WORLD_BUILD ?? '');
@@ -59,7 +71,8 @@ export default function World() {
         })
         .catch(() => { /* unauthenticated */ });
       made.onChange = () => {
-        root.dataset.world = rt.live ? 'live' : 'still';
+        if (dead) return;
+        root.dataset.world = rt.live ? 'live' : rt.lost ? 'still' : 'boot';
         // (what the page's own buttons go by: see controls.ts)
         publishWorld(
           { live: rt.live, canPlay: !!rt.level?.walk, canFullscreen: rt.canFullscreen, sound: rt.engine.audio.wanted, soundWaiting: rt.engine.audio.waiting, playing: rt.exploring, title: rt.level?.title ?? '' },
@@ -69,13 +82,9 @@ export default function World() {
       };
       // each world belongs to a page: using a gate is going to that page
       made.onNavigate = (path) => go.current.push(path);
-      try {
-        await made.start(window.location.pathname);
-      } catch {
-        root.dataset.world = 'still';
-      }
-      redraw();
-    })();
+      await made.start(window.location.pathname);
+      if (!dead) redraw();
+    })().catch(fallback);
     // the page's own entrance is long on first load and brisk after that
     const settle = window.setTimeout(() => (root.dataset.enter = 'nav'), 4000);
     return () => {
@@ -101,7 +110,7 @@ export default function World() {
 
   return (
     <>
-      <div ref={host} className={styles.host} aria-hidden="true" data-world="" data-world-notes={owner ? '' : undefined}>
+      <div ref={host} className={styles.host} aria-hidden="true" data-location={pathname} data-world="" data-world-notes={owner ? '' : undefined}>
         <canvas ref={canvas} className={live ? `${styles.canvas} ${styles.live}` : styles.canvas} />
         {!away && <div className={styles.scrim} />}
       </div>
@@ -213,7 +222,7 @@ function Panel({ rt, onClose, onBare }: { rt: Runtime; onClose: () => void; onBa
       ))}
       <div className={styles.row}>
         <div className={styles.rowLabel}>Lines</div>
-        {[240, 300, 360, 480, 600].map((n) => (
+        {[240, 360, 480, 600, 720].map((n) => (
           <Opt key={n} on={s.lines === n} label={String(n)} pick={() => set({ lines: n })} />
         ))}
       </div>

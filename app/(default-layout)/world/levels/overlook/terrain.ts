@@ -4,6 +4,7 @@
 // You stand in a notch at the top of a cliff. To the right a spur of rock
 // carries the camp; to the left a wooded shoulder. Below, a valley floor runs
 // down to the water; beyond that, open sea, islands, and far ranges.
+import { BAY_LINE } from '../../engine/cable';
 import { BufferGeometry, Float32BufferAttribute } from 'three';
 import { type RGB, TAU, fbm, hash2, hex, lerp, mixRGB, noise2, ridged, rng, smooth } from '../../engine/math';
 
@@ -59,8 +60,77 @@ function topHeight(x: number, z: number) {
   return (noise2(x * 0.3, z * 0.3, 2) - 0.5) * 0.25 + Math.max(0, z - 6) * 0.05 + smooth(-14, -60, x) * 5;
 }
 
+// A worn fork behind the fire. One arm joins the old truck track, the
+// other climbs through the notch to the winding house.
+export const UPPER_PATH: [number, number][] = [
+  [1.5, -3], [-2, 1], [-6.5, 4.8], [-11, 11], [-16, 14], [-22, 16], [-25, 20],
+  [-28, 26], [-34, 30], [-35, 34], [-33, 39], [-31.36, 44.64],
+  [-32, 49.78], [-34.22, 50.53], [-36.94, 48.91],
+];
+export const MOTOR_PATH: [number, number][] = [
+  [18, -3.2], [15, 0.8], [11, 3.2], [4, 4], [-1, 2.1], [-5.3, 4],
+];
+
+// East of the jetty, a low wooded arm shelters the mooring from
+// the swell. Its last ribs continue out under the sea. The old shore
+// behind it is still the reference for the piles and the approach.
+function coast(x: number, z: number, y: number) {
+  if (x < 49 || z > 63 || z < -590) return y;
+  const lip = smooth(49, 79, x) * smooth(-43, -22, z) * (1 - smooth(-4, 21, z));
+  if (lip > 0) {
+    const b = noise2(x * 0.104, z * 0.051, 193);
+    const k = noise2(x * 0.034, z * 0.081, 874);
+    y += (b * 11 + k * 18 - 13.4) * lip;
+  }
+  if (x < 113 || x > 1800) return y;
+  const tail = smooth(113, 158, x) * (1 - smooth(197, 246, x));
+  const p = Math.min(1, Math.max(0, (-z - 28) / 143));
+  const cut = Math.abs(x - 148 - p * (43 - 21 * p) - 5 * Math.sin(0.09 * z));
+  const point = (1 - smooth(9 + (1 - p) * 14, 31 + (1 - p) * 22, cut)) * (1 - smooth(0.79, 1, p));
+  const c = fbm(x / 37, z / 45, 31, 3);
+  const rib = point * (1 - smooth(0.48, 1, p) * 0.46);
+  const toe = (1 - smooth(9, 57, z)) * smooth(-176, -143, z);
+  if (rib > 0) {
+    const level = SEA - 7 + rib * (11 + 34 * c + 10 * tail) * smooth(113, 128, x);
+    y = Math.max(y, level * toe + y * (1 - toe));
+  }
+  // Distant ravines meet the water at different depths. The land
+  // still runs well past them, wherever one takes the plane.
+  if (x > 217) {
+    const n = ridged(x / 142, z / 164, 301, 4);
+    const reach = smooth(217, 370, x) * smooth(-555, -398, z) * (1 - smooth(1360, 1800, x));
+    const d = smooth(-321, 9, z + c * 124 + 66 * Math.sin(x * 0.03));
+    y = Math.max(y, SEA - 15 + d * reach * (41 + n * 64) * (1 - smooth(17, 63, z)));
+  }
+  return y;
+}
+
 export function heightAt(x: number, z: number) {
-  return heightWith(x, z, brinkZ);
+  let y = coast(x, z, heightWith(x, z, brinkZ));
+  if (z < 5) return y;
+  // Ice rounded the back of the hill, leaving a pair of long rock ribs
+  // and a shallow hanging valley between them. The line climbs the gap.
+  const along = BAY_LINE.along(x, z);
+  const across = BAY_LINE.across(x, z);
+  const roll = fbm(x * 0.011, z * 0.011, 733, 3);
+  const flank = Math.abs(across - 15 * Math.sin(along * 0.015));
+  const rib = smooth(5, 81, flank) * (1 - smooth(160, 435, flank));
+  const high = smooth(-12, 249, along) * 49 + smooth(191, 520, along) * 25;
+  const gully = -15 * smooth(0, 99, along) * (1 - smooth(135, 250, along)) * (1 - rib);
+  const cliff = ridged(x * 0.005, z * 0.006, 21, 3);
+  const ridges = (high + gully + (roll - 0.41) * 33 + rib * (21 + 82 * cliff))
+    * smooth(19, 147, z) * (1 - smooth(398, 990, z));
+  y += ridges;
+  if (z < 62 && x > -82 && x < 84) {
+    // Close to camp a break in the stone leads the eye to the ropeway.
+    const field = 1 - smooth(43, 62, z);
+    const scar = (Math.sin(0.108 * x + 0.056 * z) + 1) * 1.51 + 1.55 * noise2(x * 0.051, z * 0.063, 110);
+    const keep = smooth(2, 11, distTo(UPPER_PATH, x, z)) * smooth(8, 24, Math.abs(x - 43));
+    const apron = smooth(7, 28, z) * field * (1 - smooth(58, 82, Math.abs(x)));
+    y += apron * keep * scar;
+  }
+  // Feather the station cut into the unchanged ground around the fire.
+  return lerp(y, BAY_LINE.grading(x, z, y), smooth(5, 14, z));
 }
 
 /** The land as it was first laid out (see brinkZ0). */
@@ -133,6 +203,7 @@ export function groundAt(x: number, z: number, fire: [number, number]): 'sand' |
   const r = Math.hypot(x, z);
   if (Math.hypot(x - fire[0], z - fire[1]) < 2.6) return 'dirt';
   if (r > 20 && r < 260 && distToPath(x, z) < 1.7) return 'dirt';
+  if (z > -4 && z < 52 && Math.min(distTo(UPPER_PATH, x, z), distTo(MOTOR_PATH, x, z)) < 1.07) return 'dirt';
   if (distTo(TOP_WAY, x, z) < 0.8) return 'dirt';
   return 'grass';
 }
@@ -158,6 +229,11 @@ export function biome(x: number, z: number, y: number, slope: number, r: number,
   if (r > 1500 && y > SEA + 30) {
     const snow = smooth(SEA + 330, SEA + 430, y + (n - 0.5) * 160) * (1 - smooth(0.5, 0.75, slope));
     return mixRGB(mixRGB(C.farRock, C.rockDark, n), C.snow, snow);
+  }
+  if (z > 44 && y > 24) {
+    const snow = smooth(41, 73, y + (n - 0.5) * 18) * (1 - smooth(0.18, 0.51, slope));
+    const turf = mixRGB(C.grassB, C.rockDark, smooth(0.08, 0.33, slope));
+    return mixRGB(turf, C.snow, snow);
   }
   if (y < SEA + 1.8) return mixRGB(C.sand, C.rockDark, smooth(0.3, 0.6, slope));
   if (slope > 0.42) return mixRGB(C.rock, C.rockDark, n);
@@ -467,9 +543,38 @@ export function plantPines(): Tree[] {
     const z = -Math.cos(az) * d;
     tryAdd(x, z, 13 + r() * 9, SEA + 6);
   }
+  // Spruce in the lee of the scarp. Less and less of it as the
+  // cable climbs. Never give the landing view a new foreground tree.
+  const p = rng(741);
+  for (let i = 0; i < 1130; i++) {
+    const x = i < 260 ? p() * 126 - 85 : p() * 452 - 320;
+    const z = i < 260 ? p() * 69 + 9 : p() * 353 + 39;
+    if (BAY_LINE.clear(x, z) || z < 42 && x > 17) continue;
+    if (z < 57 && (distTo(UPPER_PATH, x, z) < 3.7 || distTo(MOTOR_PATH, x, z) < 4.2)) continue;
+    if (z < 21 && x > -11 || z < 30 && Math.abs(x + z) < 6) continue;
+    const y = heightNow(x, z);
+    if (y > 81 || noise2(x * 0.03, z * 0.03, 541) < 0.12 + 0.41 * p()) continue;
+    if (z < 71 && out.some((t) => Math.abs(t.x - x) < 3 && Math.abs(t.z - z) < 3)) continue;
+    add(x, z, (7 + 13 * p()) * (1 - smooth(31, 92, y) * 0.58));
+  }
+
+  // Stunted spruce clinging to the ridge above the floatplane cove.
+  const east = rng(376);
+  for (let i = 0; i < 567; i++) {
+    const x = i < 248 ? 66 + east() * 160 : 165 + east() * 780;
+    const z = i < 248 ? 2 - east() * 157 : 29 - east() * 296;
+    const y = heightNow(x, z);
+    if (y < SEA + 5.6 || (x < 115 && z < -32)) continue;
+    const rise = Math.hypot(heightNow(x + 2, z) - heightNow(x - 2, z), heightNow(x, z + 2) - heightNow(x, z - 2));
+    if (rise > 4.86 || noise2(x * 0.049, z * 0.051, 561) < 0.32) continue;
+    add(x, z, 5.1 + 6.76 * east());
+  }
+
   // No pine stands in the road, or in the way to the rope. (They were all planted first and these taken
   // out afterwards, so that every other tree is the one it was. None of them is one of the first few,
   // placed by hand, which the camp's view is framed by.)
   const byHand = framing.filter((f) => f[2]).length;
-  return out.filter((t, i) => i < byHand || Math.min(distTo(ROAD, t.x, t.z), distTo(ROPE_WAY, t.x, t.z), distTo(ROPE_WAY0, t.x, t.z)) > 2.4);
+  return out.filter((t, i) => i < byHand || !BAY_LINE.clear(t.x, t.z) &&
+    (t.z < -5 || t.z > 57 || Math.min(distTo(UPPER_PATH, t.x, t.z), distTo(MOTOR_PATH, t.x, t.z)) > 3.25) &&
+    Math.min(distTo(ROAD, t.x, t.z), distTo(ROPE_WAY, t.x, t.z), distTo(ROPE_WAY0, t.x, t.z)) > 2.4);
 }

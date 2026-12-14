@@ -17,7 +17,7 @@ export default function Home() {
       <main>
         <section id="hero">
           <Hero />
-          <div className={styles.intro}>
+          <div id="about" data-below className={styles.intro}>
             <About />
             <InfoPill />
           </div>

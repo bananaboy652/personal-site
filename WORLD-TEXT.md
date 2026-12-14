@@ -1,45 +1,44 @@
 # Every line of text in the worlds
 
-Rewrite any line here and it can be put back into the game. Each entry is a marker (leave it as it is) and then the text under it.
-`${...}` stands for something the game fills in (a name, a number): keep it exactly. `\n` inside a line is a line break in the game.
-Text is short on purpose in places: prompts sit in a small box, and the frame is about 380 pixels wide at its narrowest.
-All in-world text extracted into one file for editing.
+Edit the words below a marker and leave the marker in place. It gives the source file and line for putting the change back into the game. Paths start in `app/(default-layout)/world/` unless they start with `app/`.
+
+Keep `${...}` expressions, `\n` for a line break, and `\x83` or `\x84` for the arrows on the platform. Signs have room for a fixed number of letters. The pilot and Will have whole scripts here, including the links between replies.
 
 ## Overlook
 
 ### levels/overlook/dock.ts
 
-<!-- T0065 levels/overlook/dock.ts:424 · thing -->
+<!-- T0065 levels/overlook/dock.ts:437 · thing -->
 Read the book
 
-<!-- T0066 levels/overlook/dock.ts:426 · read -->
+<!-- T0066 levels/overlook/dock.ts:439 · read -->
 SHE WANTS TWO HUNDRED
 
-<!-- T0067 levels/overlook/dock.ts:426 · read -->
+<!-- T0067 levels/overlook/dock.ts:439 · read -->
 PACES OF WATER TO GET OFF.
 
-<!-- T0068 levels/overlook/dock.ts:426 · read -->
+<!-- T0068 levels/overlook/dock.ts:439 · read -->
 THE BAY HAS MORE THAN THAT.
 
-<!-- T0069 levels/overlook/dock.ts:427 · read -->
+<!-- T0069 levels/overlook/dock.ts:440 · read -->
 OUT PAST THE PIER, WITH
 
-<!-- T0070 levels/overlook/dock.ts:427 · read -->
+<!-- T0070 levels/overlook/dock.ts:440 · read -->
 THE ARCH ON YOUR RIGHT.
 
-<!-- T0071 levels/overlook/dock.ts:427 · read -->
+<!-- T0071 levels/overlook/dock.ts:440 · read -->
 COME BACK THE SAME WAY.
 
-<!-- T0072 levels/overlook/dock.ts:428 · read -->
+<!-- T0072 levels/overlook/dock.ts:441 · read -->
 THE TOWER HAS A QUAY
 
-<!-- T0073 levels/overlook/dock.ts:428 · read -->
+<!-- T0073 levels/overlook/dock.ts:441 · read -->
 ON ITS NEAR SIDE. PUT HER
 
-<!-- T0074 levels/overlook/dock.ts:428 · read -->
+<!-- T0074 levels/overlook/dock.ts:441 · read -->
 DOWN SHORT AND TAXI IN.
 
-<!-- T0075 levels/overlook/dock.ts:460 · label -->
+<!-- T0075 levels/overlook/dock.ts:473 · label -->
 Pilot
 
 ### levels/overlook/edge.ts
@@ -49,287 +48,256 @@ There's no fall damage...
 
 ### levels/overlook/explore.ts
 
-<!-- T0077 levels/overlook/explore.ts:298 · wayRound -->
+<!-- T0077 levels/overlook/explore.ts:287 · wayRound -->
 through the gate
 
-<!-- T0078 levels/overlook/explore.ts:298 · wayRound -->
+<!-- T0078 levels/overlook/explore.ts:287 · wayRound -->
 through it twice
 
-<!-- T0079 levels/overlook/explore.ts:298 · wayRound · wayRound -->
+<!-- T0079 levels/overlook/explore.ts:287 · wayRound · wayRound -->
 further on
 
-<!-- T0080 levels/overlook/explore.ts:452 · thing -->
+<!-- T0084 levels/overlook/explore.ts:644 · buildStair · thing -->
 Read the sign
 
-<!-- T0081 levels/overlook/explore.ts:453 · read -->
-THE OLD LOG RAMP.
-
-<!-- T0082 levels/overlook/explore.ts:453 · read -->
-ONE TRUCK AT A TIME.
-
-<!-- T0083 levels/overlook/explore.ts:453 · read -->
-LOW GEAR. MIND THE EDGE.
-
-<!-- T0084 levels/overlook/explore.ts:670 · buildStair · thing -->
-Read the sign
-
-<!-- T0085 levels/overlook/explore.ts:671 · buildStair · read -->
+<!-- T0085 levels/overlook/explore.ts:645 · buildStair · read -->
 UP: THE CAMP.
 
-<!-- T0086 levels/overlook/explore.ts:671 · buildStair · read -->
+<!-- T0086 levels/overlook/explore.ts:645 · buildStair · read -->
 ALONG THE CLIFF: A ROPE,
 
-<!-- T0087 levels/overlook/explore.ts:671 · buildStair · read -->
+<!-- T0087 levels/overlook/explore.ts:645 · buildStair · read -->
 FOR THOSE IN A HURRY.
 
-<!-- T0088 levels/overlook/explore.ts:671 · buildStair · read -->
+<!-- T0088 levels/overlook/explore.ts:645 · buildStair · read -->
 ON: THE CABIN, THE PIER,
 
-<!-- T0089 levels/overlook/explore.ts:671 · buildStair · read -->
+<!-- T0089 levels/overlook/explore.ts:645 · buildStair · read -->
 AND WHATEVER IS OUT THERE.
 
-<!-- T0090 levels/overlook/explore.ts:726 · buildTent · thing -->
+<!-- T0090 levels/overlook/explore.ts:700 · buildTent · thing -->
 Read the notebook
 
-<!-- T0091 levels/overlook/explore.ts:728 · buildTent · read -->
+<!-- T0555 levels/overlook/explore.ts:702 · thing · read -->
+DAY 41.
+
+<!-- T0091 levels/overlook/explore.ts:702 · buildTent · read -->
 THE LIGHT ON THE TOWER
 
-<!-- T0092 levels/overlook/explore.ts:728 · buildTent · read -->
+<!-- T0092 levels/overlook/explore.ts:702 · buildTent · read -->
 IS NOT RANDOM. IT REPEATS.
 
-<!-- T0093 levels/overlook/explore.ts:729 · buildTent · read -->
+<!-- T0093 levels/overlook/explore.ts:703 · buildTent · read -->
 A WORD, THEN A NUMBER.
 
-<!-- T0094 levels/overlook/explore.ts:729 · buildTent · read -->
+<!-- T0094 levels/overlook/explore.ts:703 · buildTent · read -->
 THE WORD IS SOMETHING
 
-<!-- T0095 levels/overlook/explore.ts:729 · buildTent · read -->
+<!-- T0095 levels/overlook/explore.ts:703 · buildTent · read -->
 I KEEP AT MY FEET.
 
-<!-- T0096 levels/overlook/explore.ts:730 · buildTent · read -->
+<!-- T0096 levels/overlook/explore.ts:704 · buildTent · read -->
 I ANSWERED IT.
 
-<!-- T0097 levels/overlook/explore.ts:730 · buildTent · read -->
+<!-- T0097 levels/overlook/explore.ts:704 · buildTent · read -->
 IT ANSWERED BACK.
 
-<!-- T0098 levels/overlook/explore.ts:777 · buildSeat · thing -->
+<!-- T0098 levels/overlook/explore.ts:751 · buildSeat · thing -->
 Sit down by the fire
 
-<!-- T0099 levels/overlook/explore.ts:1002 · buildCabin · thing -->
+<!-- T0099 levels/overlook/explore.ts:976 · buildCabin · thing -->
 Look at the map
 
-<!-- T0100 levels/overlook/explore.ts:1003 · buildCabin · thing -->
+<!-- T0100 levels/overlook/explore.ts:977 · buildCabin · thing -->
 Read the log
 
-<!-- T0101 levels/overlook/explore.ts:1005 · buildCabin · read -->
+<!-- T0101 levels/overlook/explore.ts:979 · buildCabin · read -->
 THE GATE GOES ONE WAY
 
-<!-- T0102 levels/overlook/explore.ts:1005 · buildCabin · read -->
+<!-- T0102 levels/overlook/explore.ts:979 · buildCabin · read -->
 ROUND, AND COMES BACK.
 
-<!-- T0103 levels/overlook/explore.ts:1006 · buildCabin · read -->
+<!-- T0103 levels/overlook/explore.ts:980 · buildCabin · read -->
 FIRST: A MOUNTAIN ROAD
 
-<!-- T0104 levels/overlook/explore.ts:1006 · buildCabin · read -->
+<!-- T0104 levels/overlook/explore.ts:980 · buildCabin · read -->
 UNDER SNOW. THE TOWER
 
-<!-- T0105 levels/overlook/explore.ts:1006 · buildCabin · read -->
+<!-- T0105 levels/overlook/explore.ts:980 · buildCabin · read -->
 IS FAR OFF THERE, AND SHY.
 
-<!-- T0106 levels/overlook/explore.ts:1007 · buildCabin · read -->
+<!-- T0106 levels/overlook/explore.ts:981 · buildCabin · read -->
 THEN: A HILL ABOVE
 
-<!-- T0107 levels/overlook/explore.ts:1007 · buildCabin · read -->
+<!-- T0107 levels/overlook/explore.ts:981 · buildCabin · read -->
 THE CLOUD, AND A MAST
 
-<!-- T0108 levels/overlook/explore.ts:1007 · buildCabin · read -->
+<!-- T0108 levels/overlook/explore.ts:981 · buildCabin · read -->
 THAT NEVER GOES DARK.
 
-<!-- T0109 levels/overlook/explore.ts:1008 · buildCabin · read -->
+<!-- T0109 levels/overlook/explore.ts:982 · buildCabin · read -->
 THEN HERE AGAIN.
 
-<!-- T0110 levels/overlook/explore.ts:1008 · buildCabin · read -->
+<!-- T0110 levels/overlook/explore.ts:982 · buildCabin · read -->
 THREE PLACES. ONE TOWER,
 
-<!-- T0111 levels/overlook/explore.ts:1008 · buildCabin · read -->
+<!-- T0111 levels/overlook/explore.ts:982 · buildCabin · read -->
 IN SIGHT OF ALL THREE.
 
-<!-- T0112 levels/overlook/explore.ts:1023 · bed · title -->
+<!-- T0556 levels/overlook/explore.ts:988 · buildCabin · thing -->
+Sleep
+
+<!-- T0112 levels/overlook/explore.ts:997 · bed · title -->
 Sleep until
 
-<!-- T0113 levels/overlook/explore.ts:1083 · buildSwing · thing -->
+<!-- T0113 levels/overlook/explore.ts:1057 · buildSwing · thing -->
 Sit on the swing
 
-<!-- T0114 levels/overlook/explore.ts:1195 · buildShore · thing -->
+<!-- T0114 levels/overlook/explore.ts:1169 · buildShore · thing -->
 Read the message
 
-<!-- T0115 levels/overlook/explore.ts:1196 · buildShore · read -->
+<!-- T0115 levels/overlook/explore.ts:1170 · buildShore · read -->
 TO WHOEVER KEEPS THE FIRE:
 
-<!-- T0116 levels/overlook/explore.ts:1196 · buildShore · read -->
+<!-- T0116 levels/overlook/explore.ts:1170 · buildShore · read -->
 THE THING IN THE BAY
 
-<!-- T0117 levels/overlook/explore.ts:1196 · buildShore · read -->
+<!-- T0117 levels/overlook/explore.ts:1170 · buildShore · read -->
 IS FRIENDLY. IT LIKES
 
-<!-- T0118 levels/overlook/explore.ts:1196 · buildShore · read -->
+<!-- T0118 levels/overlook/explore.ts:1170 · buildShore · read -->
 THE BOAT. DO NOT RUSH IT.
 
-<!-- T0119 levels/overlook/explore.ts:1315 · buildHeadland · thing -->
+<!-- T0119 levels/overlook/explore.ts:1289 · buildHeadland · thing -->
 The cairn
 
-<!-- T0120 levels/overlook/explore.ts:1316 · buildHeadland · read -->
+<!-- T0120 levels/overlook/explore.ts:1290 · buildHeadland · read -->
 SOMEBODY KEPT WATCH HERE
 
-<!-- T0121 levels/overlook/explore.ts:1316 · buildHeadland · read -->
+<!-- T0121 levels/overlook/explore.ts:1290 · buildHeadland · read -->
 FOR A LONG TIME.
 
-<!-- T0122 levels/overlook/explore.ts:1316 · buildHeadland · read -->
+<!-- T0122 levels/overlook/explore.ts:1290 · buildHeadland · read -->
 THE GLASS POINTS HOME.
 
-<!-- T0123 levels/overlook/explore.ts:1325 · buildHeadland · thing -->
+<!-- T0123 levels/overlook/explore.ts:1299 · buildHeadland · thing -->
 Look through the telescope
 
-<!-- T0124 levels/overlook/explore.ts:1385 · buildTowerFoot · thing -->
-Somebody's boat
-
-<!-- T0125 levels/overlook/explore.ts:1386 · buildTowerFoot · read -->
-NOT YOUR BOAT.
-
-<!-- T0126 levels/overlook/explore.ts:1386 · buildTowerFoot · read -->
-THE ROPE IS STILL WET.
-
-<!-- T0127 levels/overlook/explore.ts:1685 · sit · toast -->
+<!-- T0127 levels/overlook/explore.ts:1499 · sit · toast -->
 Forward and back to swing. Jump to let go
 
-<!-- T0128 levels/overlook/explore.ts:1685 · sit · toast -->
+<!-- T0128 levels/overlook/explore.ts:1499 · sit · toast -->
 W and S to swing. Space to let go
 
-<!-- T0129 levels/overlook/explore.ts:2052 · hud · shout -->
+<!-- T0129 levels/overlook/explore.ts:1864 · hud · shout -->
 You warm your hands.
 
-<!-- T0130 levels/overlook/explore.ts:2063 · hud · text -->
+<!-- T0130 levels/overlook/explore.ts:1875 · hud · text -->
 Three places, one tower
+
+### levels/overlook/haul.ts
+
+<!-- T0557 levels/overlook/haul.ts:32 · push · label -->
+Call the trolley
+
+<!-- T0558 levels/overlook/haul.ts:37 · push · label -->
+Brake
+
+<!-- T0559 levels/overlook/haul.ts:37 · push · label -->
+Wind up
+
+<!-- T0560 levels/overlook/haul.ts:37 · push · label -->
+Lower away
 
 ### levels/overlook/index.ts
 
-<!-- T0131 levels/overlook/index.ts:344 · label -->
+<!-- T0131 levels/overlook/index.ts:184 · label -->
 Let a day go by
 
-<!-- T0132 levels/overlook/index.ts:346 · label -->
+<!-- T0561 levels/overlook/index.ts:370 · label -->
+Let a day go by
+
+<!-- T0132 levels/overlook/index.ts:372 · label -->
 Stoke the fire
 
-<!-- T0133 levels/overlook/index.ts:348 · label -->
+<!-- T0133 levels/overlook/index.ts:374 · label -->
 Look through the telescope
 
-<!-- T0134 levels/overlook/index.ts:349 · label -->
+<!-- T0134 levels/overlook/index.ts:375 · label -->
 Say hello
 
-<!-- T0135 levels/overlook/index.ts:352 · label -->
+<!-- T0135 levels/overlook/index.ts:378 · label -->
 The Lamplighter
 
-<!-- T0136 levels/overlook/index.ts:354 · label -->
+<!-- T0136 levels/overlook/index.ts:380 · label -->
 Hail the tower
 
-<!-- T0137 levels/overlook/index.ts:399 · label -->
+<!-- T0137 levels/overlook/index.ts:425 · label -->
 Put out the lantern
 
-<!-- T0138 levels/overlook/index.ts:399 · label -->
+<!-- T0138 levels/overlook/index.ts:425 · label -->
 Light the lantern
 
-<!-- T0139 levels/overlook/index.ts:658 · acknowledge · toast -->
-The tower answers
-
-<!-- T0140 levels/overlook/index.ts:1326 · buildBoat · label -->
+<!-- T0140 levels/overlook/index.ts:1373 · buildBoat · label -->
 Sail
 
-<!-- T0141 levels/overlook/index.ts:2115 · hud · msg -->
+<!-- T0141 levels/overlook/index.ts:2104 · hud · msg -->
 Tap to step back
 
-<!-- T0142 levels/overlook/index.ts:2115 · hud · msg -->
+<!-- T0142 levels/overlook/index.ts:2104 · hud · msg -->
 Click to step back
 
 ### levels/overlook/keep.ts
 
-<!-- T0143 levels/overlook/keep.ts:428 · thing -->
-A worn place in the floor
+<!-- T0562 levels/overlook/keep.ts:446 · thing -->
+Read the log
 
-<!-- T0144 levels/overlook/keep.ts:428 · read -->
-TWO FEET HAVE STOOD HERE
+<!-- T0563 levels/overlook/keep.ts:448 · thing · read -->
+2200  CALM. GOOD VISIBILITY.
 
-<!-- T0145 levels/overlook/keep.ts:428 · read -->
-A GREAT MANY TIMES,
+<!-- T0564 levels/overlook/keep.ts:448 · thing · read -->
+REPLACED ONE ROLLER ON
 
-<!-- T0146 levels/overlook/keep.ts:428 · read -->
-LOOKING UP.
+<!-- T0565 levels/overlook/keep.ts:448 · thing · read -->
+THE INCLINE. NO MAIL.
 
-<!-- T0147 levels/overlook/keep.ts:430 · thing -->
-Read the book
+<!-- T0566 levels/overlook/keep.ts:449 · thing · read -->
+0110  A FIRE ON THE CLIFF
 
-<!-- T0148 levels/overlook/keep.ts:432 · read -->
-LAMPS TRIMMED: ALL OF THEM.
+<!-- T0567 levels/overlook/keep.ts:449 · thing · read -->
+AGAIN TONIGHT. SOMEBODY
 
-<!-- T0149 levels/overlook/keep.ts:432 · read -->
-RING CLOSED AT THE HOUR.
+<!-- T0568 levels/overlook/keep.ts:449 · thing · read -->
+IS HOME OVER THERE.
 
-<!-- T0150 levels/overlook/keep.ts:432 · read -->
-HELD IT. LET IT GO.
+<!-- T0569 levels/overlook/keep.ts:450 · thing · read -->
+0145  TOOK THE LAMP UP
 
-<!-- T0151 levels/overlook/keep.ts:433 · read -->
-A FIRE ON THE CLIFF AGAIN
+<!-- T0570 levels/overlook/keep.ts:450 · thing · read -->
+TO THE GALLERY. LEFT THE
 
-<!-- T0152 levels/overlook/keep.ts:433 · read -->
-TONIGHT. SOMEBODY IS HOME
+<!-- T0571 levels/overlook/keep.ts:450 · thing · read -->
+KETTLE ON FOR YOU.
 
-<!-- T0153 levels/overlook/keep.ts:433 · read -->
-OVER THERE.
+<!-- T0572 levels/overlook/keep.ts:454 · thing -->
+Key the light
 
-<!-- T0154 levels/overlook/keep.ts:434 · read -->
-IF YOU ARE READING THIS
-
-<!-- T0155 levels/overlook/keep.ts:434 · read -->
-I AM UP ON THE RING.
-
-<!-- T0156 levels/overlook/keep.ts:434 · read -->
-THE KETTLE IS HOT. SIT.
-
-<!-- T0157 levels/overlook/keep.ts:439 · thing -->
-Look at the screen
-
-<!-- T0158 levels/overlook/keep.ts:440 · read -->
-THREE PLACES IN SIGHT.
-
-<!-- T0159 levels/overlook/keep.ts:440 · read -->
-ONE WAY ROUND THEM.
-
-<!-- T0160 levels/overlook/keep.ts:440 · read -->
-ALL LAMPS BURNING.
-
-<!-- T0161 levels/overlook/keep.ts:440 · read -->
-NEXT CLOSING OF THE RING:
-
-<!-- T0162 levels/overlook/keep.ts:440 · read -->
-WHEN IT HAS GONE ROUND
-
-<!-- T0163 levels/overlook/keep.ts:440 · read -->
-ENOUGH. IT KEEPS COUNT.
-
-<!-- T0164 levels/overlook/keep.ts:444 · thing -->
+<!-- T0164 levels/overlook/keep.ts:458 · thing -->
 The kettle
 
-<!-- T0165 levels/overlook/keep.ts:452 · thing -->
+<!-- T0165 levels/overlook/keep.ts:466 · thing -->
 Ride up
 
-<!-- T0166 levels/overlook/keep.ts:452 · thing -->
+<!-- T0166 levels/overlook/keep.ts:466 · thing -->
 Ride down
 
-<!-- T0167 levels/overlook/keep.ts:453 · thing -->
+<!-- T0168 levels/overlook/keep.ts:467 · thing -->
 Call the lift
 
-<!-- T0168 levels/overlook/keep.ts:454 · thing -->
+<!-- T0167 levels/overlook/keep.ts:468 · thing -->
 Call the lift
 
-<!-- T0169 levels/overlook/keep.ts:457 · thing -->
+<!-- T0169 levels/overlook/keep.ts:471 · thing -->
 Look through the telescope
 
 ### levels/overlook/moods.ts
@@ -351,153 +319,55 @@ First light
 <!-- T0174 levels/overlook/pickup.ts:394 · label -->
 Drive
 
+### levels/overlook/shed.ts
+
+<!-- T0573 levels/overlook/shed.ts:298 · thing -->
+Throw the switch
+
+### levels/overlook/tender.ts
+
+<!-- T0574 levels/overlook/tender.ts:182 · launch · label -->
+Take the launch
+
 ## Switchback
 
 ### levels/switchback/afield.ts
 
-<!-- T0310 levels/switchback/afield.ts:94 · PLOUGHMAN · name -->
+<!-- T0310 levels/switchback/afield.ts:91 · PLOUGHMAN · name -->
 The plough driver
 
-<!-- T0311 levels/switchback/afield.ts:416 · label -->
+<!-- T0311 levels/switchback/afield.ts:417 · label -->
 Pilot
 
-<!-- T0312 levels/switchback/afield.ts:580 · things · label -->
+<!-- T0312 levels/switchback/afield.ts:576 · things · label -->
 Say hello
 
-<!-- T0313 levels/switchback/afield.ts:589 · things · label -->
-${ad.name}: waiting on a parcel
+<!-- T0644 levels/switchback/afield.ts:585 · push · label -->
+Knock
 
-<!-- T0314 levels/switchback/afield.ts:599 · things · label -->
-The depot
+<!-- T0645 levels/switchback/afield.ts:595 · push · label -->
+Unmoor the lanterns
 
-<!-- T0315 levels/switchback/afield.ts:601 · things · label -->
-The old truck
+<!-- T0646 levels/switchback/afield.ts:597 · push · label -->
+Try the radio
 
-<!-- T0316 levels/switchback/afield.ts:601 · things · label -->
-Look in the cab
-
-<!-- T0317 levels/switchback/afield.ts:602 · things · label -->
-Read the notice
-
-<!-- T0318 levels/switchback/afield.ts:603 · things · label -->
+<!-- T0318 levels/switchback/afield.ts:598 · things · label -->
 Ring the bell
 
-<!-- T0319 levels/switchback/afield.ts:604 · things · label -->
-Leave the old parcel
+<!-- T0647 levels/switchback/afield.ts:599 · push · label -->
+Toss a coin
 
-<!-- T0320 levels/switchback/afield.ts:604 · things · label -->
-The offering box
-
-<!-- T0321 levels/switchback/afield.ts:605 · things · label -->
-The little house
-
-<!-- T0322 levels/switchback/afield.ts:611 · things · label -->
+<!-- T0322 levels/switchback/afield.ts:605 · things · label -->
 Sit and look out
 
-<!-- T0323 levels/switchback/afield.ts:625 · things · label -->
+<!-- T0323 levels/switchback/afield.ts:619 · things · label -->
 Read the board
 
-<!-- T0324 levels/switchback/afield.ts:633 · readBoard · say -->
+<!-- T0324 levels/switchback/afield.ts:627 · readBoard · say -->
 "Road closed for the winter."
 
-<!-- T0325 levels/switchback/afield.ts:633 · readBoard · say -->
+<!-- T0325 levels/switchback/afield.ts:627 · readBoard · say -->
 "Airfield: follow the lamps down."
-
-<!-- T0326 levels/switchback/afield.ts:640 · depot · say -->
-"You again. Same three as ever:"
-
-<!-- T0327 levels/switchback/afield.ts:640 · depot · say -->
-"No. 3, the bakery, the station."
-
-<!-- T0328 levels/switchback/afield.ts:641 · depot · say -->
-"Last round of the night:"
-
-<!-- T0329 levels/switchback/afield.ts:641 · depot · say -->
-"No. 3, the bakery, the station."
-
-<!-- T0330 levels/switchback/afield.ts:646 · readNotice · say -->
-"To the shrine. Mind the steps."
-
-<!-- T0331 levels/switchback/afield.ts:646 · readNotice · say -->
-"If lost, follow the fox."
-
-<!-- T0332 levels/switchback/afield.ts:654 · knock · say -->
-${ad.name}: all is well
-
-<!-- T0333 levels/switchback/afield.ts:657 · knock · say -->
-${ad.name}: nobody answers
-
-<!-- T0334 levels/switchback/afield.ts:657 · knock · say -->
-The parcel is on the truck
-
-<!-- T0335 levels/switchback/afield.ts:676 · deliver · toast -->
-One to go
-
-<!-- T0336 levels/switchback/afield.ts:676 · deliver · toast -->
-Two to go
-
-<!-- T0337 levels/switchback/afield.ts:688 · lastOne · toast -->
-The round is done
-
-<!-- T0338 levels/switchback/afield.ts:697 · search · say -->
-Its last parcel is under your arm
-
-<!-- T0339 levels/switchback/afield.ts:697 · search · say -->
-Label: "The shrine, above the bend"
-
-<!-- T0340 levels/switchback/afield.ts:698 · search · say -->
-The same truck as yours, years older
-
-<!-- T0341 levels/switchback/afield.ts:698 · search · say -->
-Somebody took the bend too fast
-
-<!-- T0342 levels/switchback/afield.ts:701 · search · say -->
-A delivery note, years old:
-
-<!-- T0343 levels/switchback/afield.ts:701 · search · say -->
-"Three places. Three parcels."
-
-<!-- T0344 levels/switchback/afield.ts:701 · search · say -->
-"One tower."
-
-<!-- T0345 levels/switchback/afield.ts:717 · offer · say -->
-The parcel is theirs now
-
-<!-- T0346 levels/switchback/afield.ts:719 · offer · shout -->
-The box is owed one parcel.
-
-<!-- T0347 levels/switchback/afield.ts:719 · offer · shout -->
-It is below the bend.
-
-<!-- T0348 levels/switchback/afield.ts:720 · offer · say -->
-A delivery slip, years old:
-
-<!-- T0349 levels/switchback/afield.ts:720 · offer · say -->
-"One parcel. Truck left the road."
-
-<!-- T0350 levels/switchback/afield.ts:730 · offer · say -->
-Delivered. Some years late.
-
-<!-- T0351 levels/switchback/afield.ts:730 · offer · say -->
-The little house is warm inside
-
-<!-- T0352 levels/switchback/afield.ts:737 · readHearth · say -->
-${G.rune(5)}  Three places, one way round
-
-<!-- T0353 levels/switchback/afield.ts:737 · readHearth · say -->
-A light is on inside
-
-<!-- T0354 levels/switchback/afield.ts:737 · readHearth · say -->
-Its doors are shut. Nobody home
-
-<!-- T0355 levels/switchback/afield.ts:897 · updateLanterns · toast -->
-The tower has seen them
-
-<!-- T0356 levels/switchback/afield.ts:1013 · hud · text -->
-Last delivery
-
-<!-- T0357 levels/switchback/afield.ts:1020 · hud · text -->
-${G.hollow} The shrine, above the bend
 
 ### levels/switchback/airfield.ts
 
@@ -535,14 +405,13 @@ Coming back, land up the hill. It stops you sooner.
 [wave] Good night. Shut the gate after you, if you opened it.
 -> end
 
-
-<!-- T0359 levels/switchback/airfield.ts:429 · buildAirfield · label -->
+<!-- T0359 levels/switchback/airfield.ts:430 · buildAirfield · label -->
 Sit by the fire
 
-<!-- T0360 levels/switchback/airfield.ts:458 · buildAirfield · label -->
+<!-- T0360 levels/switchback/airfield.ts:459 · buildAirfield · label -->
 Talk to the pilot
 
-<!-- T0361 levels/switchback/airfield.ts:468 · buildAirfield · name -->
+<!-- T0361 levels/switchback/airfield.ts:469 · buildAirfield · name -->
 The pilot
 
 ### levels/switchback/arcade.ts
@@ -583,433 +452,494 @@ Spinning top
 <!-- T0373 levels/switchback/arcade.ts:24 · TOYS · TOYS -->
 Pocket lantern
 
+<!-- T0648 levels/switchback/arcade.ts:56 · buildArcade · write -->
+ARCADE
+
+<!-- T0649 levels/switchback/arcade.ts:71 · buildArcade · shops -->
+TEA
+
+<!-- T0650 levels/switchback/arcade.ts:71 · buildArcade · shops -->
+BOOKS
+
+<!-- T0651 levels/switchback/arcade.ts:71 · buildArcade · shops -->
+CLOCKS
+
+<!-- T0652 levels/switchback/arcade.ts:71 · buildArcade · shops -->
+WOOL
+
+<!-- T0653 levels/switchback/arcade.ts:71 · buildArcade · shops -->
+RICE
+
+<!-- T0654 levels/switchback/arcade.ts:71 · buildArcade · shops -->
+TOYS
+
 <!-- T0374 levels/switchback/arcade.ts:82 · buildArcade · write -->
 GAME CORNER
 
+### levels/switchback/bamboo.ts
+
+<!-- T0655 levels/switchback/bamboo.ts:82 · label -->
+Turn spout
+
 ### levels/switchback/bath.ts
 
-<!-- T0375 levels/switchback/bath.ts:892 · label -->
+<!-- T0375 levels/switchback/bath.ts:936 · label -->
 Get out
 
-<!-- T0376 levels/switchback/bath.ts:892 · label -->
+<!-- T0376 levels/switchback/bath.ts:936 · label -->
 Get in
+
+### levels/switchback/bus.ts
+
+<!-- T0656 levels/switchback/bus.ts:61 · push · label -->
+Sit
+
+<!-- T0657 levels/switchback/bus.ts:75 · push · label -->
+Bell
+
+### levels/switchback/coach.ts
+
+<!-- T0658 levels/switchback/coach.ts:325 · word -->
+STATION
+
+<!-- T0659 levels/switchback/coach.ts:325 · word -->
+PASS
+
+<!-- T0660 levels/switchback/coach.ts:337 · write -->
+STOP
+
+### levels/switchback/diesel.ts
+
+<!-- T0661 levels/switchback/diesel.ts:93 · nose · write -->
+D  09
+
+<!-- T0662 levels/switchback/diesel.ts:143 · buildDiesel · write -->
+D 09
 
 ### levels/switchback/drive.ts
 
 <!-- T0377 levels/switchback/drive.ts:49 · label -->
 Drive
 
-<!-- T0378 levels/switchback/drive.ts:133 · tick · toast -->
+<!-- T0378 levels/switchback/drive.ts:131 · tick · toast -->
 Nose against something: pull the stick back
 
-<!-- T0379 levels/switchback/drive.ts:133 · tick · toast -->
+<!-- T0379 levels/switchback/drive.ts:131 · tick · toast -->
 Nose against something: back up with S
 
-<!-- T0380 levels/switchback/drive.ts:133 · tick · toast -->
+<!-- T0380 levels/switchback/drive.ts:131 · tick · toast -->
 Backed into something: push the stick forward
 
-<!-- T0381 levels/switchback/drive.ts:133 · tick · toast -->
+<!-- T0381 levels/switchback/drive.ts:131 · tick · toast -->
 Backed into something: pull forward with W
 
-<!-- T0382 levels/switchback/drive.ts:137 · tick · toast -->
+<!-- T0382 levels/switchback/drive.ts:135 · tick · toast -->
 Stuck fast? Sound the horn for a tow
 
-<!-- T0383 levels/switchback/drive.ts:137 · tick · toast -->
+<!-- T0383 levels/switchback/drive.ts:135 · tick · toast -->
 Stuck fast? Sound the horn for a tow (H)
 
-<!-- T0384 levels/switchback/drive.ts:192 · tow · toast -->
+<!-- T0384 levels/switchback/drive.ts:190 · tow · toast -->
 The plough pulled you out
+
+### levels/switchback/flag.ts
+
+<!-- T0697 levels/switchback/flag.ts:30 · FlagStop · label -->
+Signal the train
+
+<!-- T0698 levels/switchback/flag.ts:45 · FlagStop · label -->
+Sit
+
+<!-- T0699 levels/switchback/flag.ts:130 · build · write -->
+LANDING
+
+<!-- T0700 levels/switchback/flag.ts:141 · build · write -->
+STOP
+
+### levels/switchback/garden.ts
+
+<!-- T0663 levels/switchback/garden.ts:247 · push · label -->
+Sit
 
 ### levels/switchback/index.ts
 
-<!-- T0385 levels/switchback/index.ts:413 · label -->
-Switch the lights off
-
-<!-- T0386 levels/switchback/index.ts:413 · label -->
-Switch the lights on
-
-<!-- T0387 levels/switchback/index.ts:414 · label -->
+<!-- T0387 levels/switchback/index.ts:276 · label -->
 Sound the horn
 
-<!-- T0388 levels/switchback/index.ts:415 · label -->
-Deliver the drinks
+<!-- T0385 levels/switchback/index.ts:445 · label -->
+Switch the lights off
 
-<!-- T0389 levels/switchback/index.ts:416 · label -->
+<!-- T0386 levels/switchback/index.ts:445 · label -->
+Switch the lights on
+
+<!-- T0664 levels/switchback/index.ts:446 · push · label -->
+Sound the horn
+
+<!-- T0665 levels/switchback/index.ts:447 · push · label -->
+Refill from the cooler
+
+<!-- T0389 levels/switchback/index.ts:448 · label -->
 Buy a hot drink
 
-<!-- T0390 levels/switchback/index.ts:416 · label -->
+<!-- T0390 levels/switchback/index.ts:448 · label -->
 Sold out
 
-<!-- T0391 levels/switchback/index.ts:418 · label -->
+<!-- T0391 levels/switchback/index.ts:450 · label -->
 Drink
 
-<!-- T0392 levels/switchback/index.ts:419 · label -->
+<!-- T0392 levels/switchback/index.ts:451 · label -->
 Put out the lamp
 
-<!-- T0393 levels/switchback/index.ts:419 · label -->
+<!-- T0393 levels/switchback/index.ts:451 · label -->
 Light the lamp
 
-<!-- T0394 levels/switchback/index.ts:420 · label -->
-"Dip your lights for the mountain"
+<!-- T0666 levels/switchback/index.ts:452 · push · control -->
+Street lights
 
-<!-- T0395 levels/switchback/index.ts:421 · label -->
+<!-- T0667 levels/switchback/index.ts:453 · push · control -->
+Vending
+
+<!-- T0395 levels/switchback/index.ts:457 · label -->
 Look in the mirror
 
-<!-- T0396 levels/switchback/index.ts:422 · label -->
+<!-- T0396 levels/switchback/index.ts:458 · label -->
 Say hello
 
-<!-- T0397 levels/switchback/index.ts:423 · label -->
+<!-- T0397 levels/switchback/index.ts:459 · label -->
 Wave at the train
 
-<!-- T0398 levels/switchback/index.ts:426 · label -->
+<!-- T0398 levels/switchback/index.ts:462 · label -->
 Hail the tower
 
-<!-- T0399 levels/switchback/index.ts:538 · subtitle -->
-Last delivery
-
-<!-- T0400 levels/switchback/index.ts:685 · vend · toast -->
+<!-- T0401 levels/switchback/index.ts:745 · vend · toast -->
 Sold out
 
-<!-- T0401 levels/switchback/index.ts:710 · vend · toast -->
-Sold out
+<!-- T0668 levels/switchback/index.ts:2035 · hud · text -->
++1
 
-<!-- T0402 levels/switchback/index.ts:725 · restock · toast -->
-Delivered
-
-<!-- T0403 levels/switchback/index.ts:749 · readSign · toast -->
-"Dip your lights for the mountain"
-
-<!-- T0404 levels/switchback/index.ts:821 · answer · toast -->
-The tower answers
-
-<!-- T0405 levels/switchback/index.ts:1776 · walkTick · toast -->
-Three parcels for the town below
-
-<!-- T0406 levels/switchback/index.ts:1778 · walkTick · toast -->
-Back out first, then past the shelter and down
-
-<!-- T0407 levels/switchback/index.ts:1778 · walkTick · toast -->
-Back out (S), then past the shelter and down
-
-<!-- T0408 levels/switchback/index.ts:1779 · walkTick · toast -->
-Brake twice: the horn
-
-<!-- T0409 levels/switchback/index.ts:1779 · walkTick · toast -->
-Space twice: the horn
-
-<!-- T0410 levels/switchback/index.ts:1942 · hud · msg -->
+<!-- T0410 levels/switchback/index.ts:2040 · hud · msg -->
 Tap to step back
 
-<!-- T0411 levels/switchback/index.ts:1942 · hud · msg -->
+<!-- T0411 levels/switchback/index.ts:2040 · hud · msg -->
 Click to step back
 
 ### levels/switchback/oldroad.ts
 
-<!-- T0412 levels/switchback/oldroad.ts:222 · buildOldRoad · label -->
+<!-- T0412 levels/switchback/oldroad.ts:249 · buildOldRoad · label -->
 Lower the barrier
 
-<!-- T0413 levels/switchback/oldroad.ts:222 · buildOldRoad · label -->
+<!-- T0413 levels/switchback/oldroad.ts:249 · buildOldRoad · label -->
 Raise the barrier
 
-<!-- T0414 levels/switchback/oldroad.ts:484 · buildOldRoad · label -->
+<!-- T0414 levels/switchback/oldroad.ts:644 · buildOldRoad · label -->
 Sit down
 
 ### levels/switchback/ride.ts
 
-<!-- T0415 levels/switchback/ride.ts:330 · things · MASTER -->
+<!-- T0415 levels/switchback/ride.ts:359 · things · MASTER -->
 "Evening. That is the sleeper, for the Relay."
 
-<!-- T0416 levels/switchback/ride.ts:330 · things · MASTER -->
+<!-- T0416 levels/switchback/ride.ts:359 · things · MASTER -->
 "She is made up. Car three."
 
-<!-- T0417 levels/switchback/ride.ts:331 · things · MASTER -->
-"She does not come back tonight, mind."
+<!-- T0417 levels/switchback/ride.ts:360 · things · MASTER -->
+"Count the tunnels."
 
-<!-- T0418 levels/switchback/ride.ts:331 · things · MASTER -->
-"Once you are aboard, you are away."
+<!-- T0418 levels/switchback/ride.ts:360 · things · MASTER -->
+"Second one brings you back here."
 
-<!-- T0419 levels/switchback/ride.ts:332 · things · MASTER -->
+<!-- T0419 levels/switchback/ride.ts:361 · things · MASTER -->
 "She runs to time."
 
-<!-- T0420 levels/switchback/ride.ts:332 · things · MASTER -->
+<!-- T0420 levels/switchback/ride.ts:361 · things · MASTER -->
 "Not me, without my points heater."
 
-<!-- T0421 levels/switchback/ride.ts:337 · things · GUARD -->
+<!-- T0421 levels/switchback/ride.ts:366 · things · GUARD -->
 "Berths are made up in car three."
 
-<!-- T0422 levels/switchback/ride.ts:337 · things · GUARD -->
+<!-- T0422 levels/switchback/ride.ts:366 · things · GUARD -->
 "We call you at the Relay."
 
-<!-- T0423 levels/switchback/ride.ts:338 · things · GUARD -->
+<!-- T0423 levels/switchback/ride.ts:367 · things · GUARD -->
 "Relay by first light. She keeps her time."
 
-<!-- T0424 levels/switchback/ride.ts:338 · things · GUARD -->
+<!-- T0424 levels/switchback/ride.ts:367 · things · GUARD -->
 "Most sleep through to it."
 
-<!-- T0425 levels/switchback/ride.ts:339 · things · GUARD -->
+<!-- T0425 levels/switchback/ride.ts:368 · things · GUARD -->
 "Dining car is forward of here."
 
-<!-- T0426 levels/switchback/ride.ts:339 · things · GUARD -->
+<!-- T0426 levels/switchback/ride.ts:368 · things · GUARD -->
 "The tail is open, for those who like the cold."
 
-<!-- T0427 levels/switchback/ride.ts:346 · things · label -->
+<!-- T0427 levels/switchback/ride.ts:375 · things · label -->
 Talk to the station master
 
-<!-- T0428 levels/switchback/ride.ts:353 · things · label -->
+<!-- T0428 levels/switchback/ride.ts:383 · things · label -->
 Read the timetable
 
-<!-- T0429 levels/switchback/ride.ts:356 · things · say -->
+<!-- T0429 levels/switchback/ride.ts:386 · things · say -->
 Sleeper for the Relay: when you are aboard
 
-<!-- T0430 levels/switchback/ride.ts:356 · things · say -->
-No train back tonight
+<!-- T0430 levels/switchback/ride.ts:386 · things · say -->
+Via the coast
 
-<!-- T0431 levels/switchback/ride.ts:360 · things · label -->
+<!-- T0431 levels/switchback/ride.ts:390 · things · label -->
 Ring the bell
 
-<!-- T0432 levels/switchback/ride.ts:363 · things · say -->
+<!-- T0432 levels/switchback/ride.ts:393 · things · say -->
 Nobody comes. Nobody needs a ticket tonight
 
-<!-- T0433 levels/switchback/ride.ts:367 · things · label -->
+<!-- T0433 levels/switchback/ride.ts:397 · things · label -->
 Talk to the conductor
 
-<!-- T0434 levels/switchback/ride.ts:370 · things · say -->
+<!-- T0434 levels/switchback/ride.ts:401 · things · say -->
 "Mind the doors."
 
-<!-- T0435 levels/switchback/ride.ts:370 · things · say -->
+<!-- T0435 levels/switchback/ride.ts:401 · things · say -->
 "Away on the minute. Next stop, the Relay."
 
-<!-- T0436 levels/switchback/ride.ts:376 · things · label -->
+<!-- T0436 levels/switchback/ride.ts:405 · things · label -->
 Sleep
 
-<!-- T0437 levels/switchback/ride.ts:379 · things · label -->
+<!-- T0437 levels/switchback/ride.ts:408 · things · label -->
 Turn the crank
 
-<!-- T0438 levels/switchback/ride.ts:384 · things · label -->
+<!-- T0438 levels/switchback/ride.ts:413 · things · label -->
 Watch the screen
 
-<!-- T0439 levels/switchback/ride.ts:392 · things -->
+<!-- T0439 levels/switchback/ride.ts:421 · things -->
 "INSERT COIN"
 
-<!-- T0440 levels/switchback/ride.ts:392 · things -->
+<!-- T0440 levels/switchback/ride.ts:421 · things -->
 You have a truck, and no coins
 
-<!-- T0441 levels/switchback/ride.ts:392 · things -->
+<!-- T0441 levels/switchback/ride.ts:421 · things -->
 "HI SCORE  WIL  999990"
 
-<!-- T0442 levels/switchback/ride.ts:392 · things -->
+<!-- T0442 levels/switchback/ride.ts:421 · things -->
 "PRESS START"
 
-<!-- T0443 levels/switchback/ride.ts:392 · things -->
+<!-- T0443 levels/switchback/ride.ts:421 · things -->
 It is only showing off
 
-<!-- T0444 levels/switchback/ride.ts:399 · things · label -->
+<!-- T0444 levels/switchback/ride.ts:428 · things · label -->
 Sit down
 
-<!-- T0445 levels/switchback/ride.ts:528 · dream · toast -->
-You wake in the bunk. Only a dream
+### levels/switchback/shelter.ts
 
-<!-- T0446 levels/switchback/ride.ts:529 · dream · toast -->
-The train runs on
+<!-- T0669 levels/switchback/shelter.ts:36 · waitAt · label -->
+Sit
 
-<!-- T0447 levels/switchback/ride.ts:555 · tick · toast -->
-The night sleeper, for the Relay
+<!-- T0670 levels/switchback/shelter.ts:128 · shelter · write -->
+PASS
 
-### levels/switchback/run.ts
-
-<!-- T0448 levels/switchback/run.ts:140 · downed · say -->
-From above
-
-<!-- T0449 levels/switchback/run.ts:140 · downed · say -->
-Snowman x${g.n}
-
-<!-- T0450 levels/switchback/run.ts:140 · downed · say -->
-Snowman
-
-<!-- T0451 levels/switchback/run.ts:148 · strike · say -->
-Strike
-
-<!-- T0452 levels/switchback/run.ts:156 · landed · say -->
-Air ${seconds.toFixed(1)}
-
-<!-- T0453 levels/switchback/run.ts:186 · tick · say -->
-The clock starts on the bridge
-
-<!-- T0454 levels/switchback/run.ts:186 · tick · words -->
-Best ${clockText(this.best)}
-
-<!-- T0455 levels/switchback/run.ts:193 · tick · say -->
-On the clock
-
-<!-- T0456 levels/switchback/run.ts:193 · tick · words -->
-Go
-
-<!-- T0457 levels/switchback/run.ts:200 · tick · say -->
-The clock is wound back
-
-<!-- T0458 levels/switchback/run.ts:233 · drop · say -->
-The round is done
-
-<!-- T0459 levels/switchback/run.ts:234 · drop · then -->
-Snowmen ${Math.min(w.down, w.total)}/${w.total}   Air ${this.flown.toFixed(1)}
-
-<!-- T0460 levels/switchback/run.ts:234 · drop · words -->
-A time to beat
-
-<!-- T0461 levels/switchback/run.ts:234 · drop · words -->
-Best yet
-
-<!-- T0462 levels/switchback/run.ts:234 · drop · words -->
-Best ${clockText(before ?? time)}
-
-<!-- T0463 levels/switchback/run.ts:236 · drop · toast -->
-Again? Pull up at the depot
-
-<!-- T0464 levels/switchback/run.ts:265 · again · say -->
-Same three as ever
-
-<!-- T0465 levels/switchback/run.ts:266 · again · then -->
-The clock starts on the bridge
-
-<!-- T0466 levels/switchback/run.ts:266 · again · words -->
-Best ${clockText(this.best)}
-
-<!-- T0467 levels/switchback/run.ts:317 · sheet · text -->
-Best yet
+<!-- T0671 levels/switchback/shelter.ts:128 · shelter · write -->
+STATION
 
 ### levels/switchback/shrine.ts
 
-<!-- T0468 levels/switchback/shrine.ts:774 · told · shout -->
+<!-- T0468 levels/switchback/shrine.ts:775 · told · shout -->
 The way to ${w.title} is open.
 
-<!-- T0469 levels/switchback/shrine.ts:774 · told · shout -->
+<!-- T0469 levels/switchback/shrine.ts:775 · told · shout -->
 Walk through the gate.
 
-<!-- T0470 levels/switchback/shrine.ts:777 · told · say -->
+<!-- T0470 levels/switchback/shrine.ts:778 · told · say -->
 The way is shut
 
-<!-- T0471 levels/switchback/shrine.ts:778 · told · say -->
+<!-- T0471 levels/switchback/shrine.ts:779 · told · say -->
 This mountain. The fox keeps it
 
 ### levels/switchback/station.ts
 
-<!-- T0472 levels/switchback/station.ts:254 · buildStation · write -->
+<!-- T0672 levels/switchback/station.ts:221 · buildPlatform · write -->
+SWITCHBACK
+
+<!-- T0673 levels/switchback/station.ts:224 · buildPlatform · write -->
+\x83 RELAY
+
+<!-- T0674 levels/switchback/station.ts:224 · buildPlatform · write -->
+RELAY \x84
+
+<!-- T0675 levels/switchback/station.ts:225 · buildPlatform · write -->
+OVERLOOK \x84
+
+<!-- T0676 levels/switchback/station.ts:225 · buildPlatform · write -->
+\x83 OVERLOOK
+
+<!-- T0472 levels/switchback/station.ts:345 · buildStation · write -->
 SHUT TILL SPRING
 
-<!-- T0473 levels/switchback/station.ts:431 · buildStation · name -->
+<!-- T0677 levels/switchback/station.ts:507 · buildStation · write -->
+SWITCHBACK
+
+<!-- T0473 levels/switchback/station.ts:526 · buildStation · name -->
 The station
 
-<!-- T0474 levels/switchback/station.ts:432 · buildStation · thanks -->
-"The points heater, at last!"
-
-<!-- T0475 levels/switchback/station.ts:522 · furnishStation · write -->
+<!-- T0475 levels/switchback/station.ts:614 · furnishStation · write -->
 TO THE TRAIN
 
-<!-- T0476 levels/switchback/station.ts:609 · furnishStation · write -->
+<!-- T0678 levels/switchback/station.ts:634 · furnishStation · write -->
+NOTICES
+
+<!-- T0679 levels/switchback/station.ts:688 · furnishStation · write -->
+TICKETS
+
+<!-- T0680 levels/switchback/station.ts:692 · furnishStation · write -->
+OFFICE
+
+<!-- T0681 levels/switchback/station.ts:698 · furnishStation · write -->
+DEPARTURES
+
+<!-- T0682 levels/switchback/station.ts:699 · furnishStation · write -->
+SLEEPER
+
+<!-- T0683 levels/switchback/station.ts:700 · furnishStation · write -->
+RELAY
+
+<!-- T0476 levels/switchback/station.ts:701 · furnishStation · write -->
 WHEN YOU ARE ABOARD
 
-<!-- T0477 levels/switchback/station.ts:610 · furnishStation · write -->
+<!-- T0477 levels/switchback/station.ts:702 · furnishStation · write -->
 NO TRAIN BACK TONIGHT
+
+<!-- T0684 levels/switchback/station.ts:718 · furnishStation · write -->
+BUS
 
 ### levels/switchback/town.ts
 
-<!-- T0478 levels/switchback/town.ts:334 · buildTown · name -->
+<!-- T0478 levels/switchback/town.ts:342 · buildTown · name -->
 No. 3
 
-<!-- T0479 levels/switchback/town.ts:334 · buildTown · name -->
+<!-- T0479 levels/switchback/town.ts:342 · buildTown · name -->
 The bakery
 
-<!-- T0480 levels/switchback/town.ts:335 · buildTown · thanks -->
-"Oh! I had given it up."
+<!-- T0685 levels/switchback/town.ts:610 · buildTown · stand -->
+"I can hear the river under the ice."
 
-<!-- T0481 levels/switchback/town.ts:335 · buildTown · thanks -->
-"Flour! You have saved the morning."
-
-<!-- T0482 levels/switchback/town.ts:349 · buildTown · sign -->
-POST
-
-<!-- T0483 levels/switchback/town.ts:365 · buildTown · sign -->
-BATH
-
-<!-- T0484 levels/switchback/town.ts:392 · buildTown · sign -->
-NOODLES
-
-<!-- T0485 levels/switchback/town.ts:573 · buildTown · stand -->
-"You are late."
-
-<!-- T0486 levels/switchback/town.ts:573 · buildTown · stand -->
-"They always wait up, though."
-
-<!-- T0487 levels/switchback/town.ts:574 · buildTown · stand -->
+<!-- T0487 levels/switchback/town.ts:611 · buildTown · stand -->
 "Are you the one from the top?"
 
-<!-- T0488 levels/switchback/town.ts:575 · buildTown · stand -->
+<!-- T0488 levels/switchback/town.ts:612 · buildTown · stand -->
 "The tower blinks at us, you know."
-
-<!-- T0489 levels/switchback/town.ts:575 · buildTown · stand -->
-"Go dark up top, and it looks back."
 
 ### levels/switchback/train.ts
 
-<!-- T0490 levels/switchback/train.ts:310 · buildTrain · write -->
+<!-- T0686 levels/switchback/train.ts:221 · forEach · write -->
+LOUNGE
+
+<!-- T0687 levels/switchback/train.ts:221 · forEach · write -->
+DINING
+
+<!-- T0688 levels/switchback/train.ts:221 · forEach · write -->
+SLEEPING
+
+<!-- T0490 levels/switchback/train.ts:338 · buildTrain · write -->
 NIGHT SLEEPER
+
+<!-- T0689 levels/switchback/train.ts:500 · furnishTrain · write -->
+CAR 1
+
+<!-- T0690 levels/switchback/train.ts:531 · furnishTrain · write -->
+GALLEY
+
+<!-- T0691 levels/switchback/train.ts:532 · furnishTrain · write -->
+CAR 2
+
+<!-- T0692 levels/switchback/train.ts:560 · furnishTrain · write -->
+CAR 3
+
+<!-- T0693 levels/switchback/train.ts:562 · furnishTrain · write -->
+CREW
+
+### levels/switchback/tunnel.ts
+
+<!-- T0694 levels/switchback/tunnel.ts:432 · buildTunnel · write -->
+SUMMIT   180 M
 
 ### levels/switchback/wayside.ts
 
-<!-- T0491 levels/switchback/wayside.ts:301 · label -->
+<!-- T0491 levels/switchback/wayside.ts:319 · label -->
 Pick up the telephone
 
-<!-- T0492 levels/switchback/wayside.ts:688 · ring -->
+<!-- T0492 levels/switchback/wayside.ts:726 · ring -->
 "Road office."
 
-<!-- T0493 levels/switchback/wayside.ts:688 · ring -->
+<!-- T0493 levels/switchback/wayside.ts:726 · ring -->
 "The pass is open. Mind the heaps on the bends."
 
-<!-- T0494 levels/switchback/wayside.ts:689 · ring -->
+<!-- T0494 levels/switchback/wayside.ts:727 · ring -->
 "Road office. Still open."
 
-<!-- T0495 levels/switchback/wayside.ts:689 · ring -->
+<!-- T0495 levels/switchback/wayside.ts:727 · ring -->
 "Give the plough room: he will not see you."
 
-<!-- T0496 levels/switchback/wayside.ts:690 · ring -->
+<!-- T0496 levels/switchback/wayside.ts:728 · ring -->
 "If it is about the snowmen, we know."
 
-<!-- T0497 levels/switchback/wayside.ts:690 · ring -->
+<!-- T0497 levels/switchback/wayside.ts:728 · ring -->
 "They build them faster than we can clear them."
 
 ## Relay
 
 ### levels/relay/below.ts
 
-<!-- T0175 levels/relay/below.ts:160 · buildBelow · thing -->
+<!-- T0175 levels/relay/below.ts:161 · buildBelow · thing -->
 The timetable
 
-<!-- T0176 levels/relay/below.ts:161 · buildBelow · toast -->
+<!-- T0176 levels/relay/below.ts:162 · buildBelow · toast -->
 Route 14. Mondays and Fridays, 07:10. Nothing else stops here.
 
-<!-- T0177 levels/relay/below.ts:165 · buildBelow · thing -->
+<!-- T0177 levels/relay/below.ts:166 · buildBelow · thing -->
 Wait for the bus
 
-<!-- T0178 levels/relay/below.ts:168 · buildBelow -->
+<!-- T0178 levels/relay/below.ts:169 · buildBelow -->
 It is not Monday.
 
-<!-- T0179 levels/relay/below.ts:168 · buildBelow -->
+<!-- T0179 levels/relay/below.ts:169 · buildBelow -->
 It is not Friday either.
 
-<!-- T0180 levels/relay/below.ts:168 · buildBelow -->
+<!-- T0180 levels/relay/below.ts:169 · buildBelow -->
 Something went by on the lower road. It did not stop.
 
-<!-- T0181 levels/relay/below.ts:198 · buildBelow · thing -->
-Lift the receiver
+<!-- T0575 levels/relay/below.ts:169 · then · toast -->
+No.
 
-<!-- T0182 levels/relay/below.ts:206 · buildBelow · toast -->
-A dialling tone. Then, faintly, the station: one pip every two seconds.
+<!-- T0181 levels/relay/below.ts:199 · buildBelow · thing -->
+Lift the receiver
 
 <!-- T0183 levels/relay/below.ts:227 · buildBelow · thing -->
 The fingerpost
 
 <!-- T0184 levels/relay/below.ts:227 · buildBelow · toast -->
 RELAY 1. The other arm has gone.
+
+### levels/relay/breakers.ts
+
+<!-- T0576 levels/relay/breakers.ts:15 · circuits -->
+Yard lamp
+
+<!-- T0577 levels/relay/breakers.ts:15 · circuits -->
+YARD
+
+<!-- T0578 levels/relay/breakers.ts:15 · circuits -->
+Hut
+
+<!-- T0579 levels/relay/breakers.ts:15 · circuits -->
+HUT
+
+<!-- T0580 levels/relay/breakers.ts:16 · circuits -->
+Mast lights
+
+<!-- T0581 levels/relay/breakers.ts:16 · circuits -->
+MAST
+
+<!-- T0582 levels/relay/breakers.ts:16 · circuits -->
+Roof lamp
+
+<!-- T0583 levels/relay/breakers.ts:16 · circuits -->
+ROOF
 
 ### levels/relay/cat.ts
 
@@ -1019,282 +949,195 @@ Say hello
 <!-- T0186 levels/relay/cat.ts:420 · label -->
 Stroke the cat
 
+### levels/relay/flock.ts
+
+<!-- T0584 levels/relay/flock.ts:148 · push · label -->
+Whistle
+
+### levels/relay/halt.ts
+
+<!-- T0585 levels/relay/halt.ts:302 · buildHalt · thing -->
+Lift the receiver
+
+<!-- T0586 levels/relay/halt.ts:312 · seat · thing -->
+Wait on the bench
+
 ### levels/relay/index.ts
 
-<!-- T0187 levels/relay/index.ts:121 · HOURS · label -->
+<!-- T0187 levels/relay/index.ts:135 · HOURS · label -->
 Blue hour
 
-<!-- T0188 levels/relay/index.ts:155 · HOURS · label -->
+<!-- T0188 levels/relay/index.ts:169 · HOURS · label -->
 Last light
 
-<!-- T0189 levels/relay/index.ts:189 · HOURS · label -->
+<!-- T0189 levels/relay/index.ts:203 · HOURS · label -->
 Small hours
 
-<!-- T0190 levels/relay/index.ts:225 · UNDER · label -->
+<!-- T0190 levels/relay/index.ts:239 · UNDER · label -->
 In the cloud
 
-<!-- T0191 levels/relay/index.ts:248 · DEEP · label -->
+<!-- T0191 levels/relay/index.ts:262 · DEEP · label -->
 Night
 
-<!-- T0192 levels/relay/index.ts:335 · STATIONS · STATIONS -->
-Carrier
-
-<!-- T0193 levels/relay/index.ts:335 · STATIONS · STATIONS -->
-Numbers
-
-<!-- T0194 levels/relay/index.ts:335 · STATIONS · STATIONS -->
-Dance band
-
-<!-- T0195 levels/relay/index.ts:335 · STATIONS · STATIONS -->
-The bay
-
-<!-- T0196 levels/relay/index.ts:335 · STATIONS · STATIONS -->
-The pass
-
-<!-- T0197 levels/relay/index.ts:335 · STATIONS · STATIONS -->
-Off
-
-<!-- T0198 levels/relay/index.ts:643 · label -->
+<!-- T0198 levels/relay/index.ts:452 · label -->
 Sound the horn
 
-<!-- T0199 levels/relay/index.ts:644 · label -->
+<!-- T0587 levels/relay/index.ts:666 · push · label -->
+Sound the horn
+
+<!-- T0199 levels/relay/index.ts:667 · label -->
 The beacon
 
-<!-- T0200 levels/relay/index.ts:650 · label -->
+<!-- T0200 levels/relay/index.ts:673 · label -->
 Relay ${rl.num}
 
-<!-- T0201 levels/relay/index.ts:658 · label -->
+<!-- T0201 levels/relay/index.ts:681 · label -->
 The tower
 
-<!-- T0202 levels/relay/index.ts:659 · label -->
+<!-- T0202 levels/relay/index.ts:682 · label -->
 The signal lamp
 
-<!-- T0203 levels/relay/index.ts:802 · horn · toast -->
+<!-- T0203 levels/relay/index.ts:833 · horn · toast -->
 Nothing. No power.
 
-<!-- T0204 levels/relay/index.ts:847 · send · toast -->
-Nothing. The roof lamp is dead.
-
-<!-- T0205 levels/relay/index.ts:915 · wake · toast -->
-Relay ${rl.num} answers   ${n} / ${this.relays.length}
-
-<!-- T0206 levels/relay/index.ts:942 · chainAwake · toast -->
-The tower answers
-
-<!-- T0207 levels/relay/index.ts:989 · solve · toast -->
-The tower answers
-
-<!-- T0208 levels/relay/index.ts:2121 · buildOnFoot · label -->
-The door
-
-<!-- T0209 levels/relay/index.ts:2125 · buildOnFoot · toast -->
-Shut from this side. The gate goes round to the bay it stands in.
-
-<!-- T0210 levels/relay/index.ts:2197 · buildOnFoot · label -->
+<!-- T0210 levels/relay/index.ts:2200 · buildOnFoot · label -->
 Pilot
 
-<!-- T0211 levels/relay/index.ts:2226 · buildOnFoot · label -->
+<!-- T0211 levels/relay/index.ts:2232 · buildOnFoot · label -->
 Drive
 
-<!-- T0212 levels/relay/index.ts:2262 · footThings · foot -->
-Light answers light
+<!-- T0588 levels/relay/index.ts:2268 · out · foot -->
+Tap plate
 
-<!-- T0213 levels/relay/index.ts:2263 · footThings · foot -->
+<!-- T0213 levels/relay/index.ts:2269 · footThings · foot -->
 Let go of the lamp
 
-<!-- T0214 levels/relay/index.ts:2263 · footThings · foot -->
+<!-- T0214 levels/relay/index.ts:2269 · footThings · foot -->
 Take hold of the lamp
 
-<!-- T0215 levels/relay/index.ts:2264 · footThings · foot -->
+<!-- T0217 levels/relay/index.ts:2270 · footThings · foot -->
 Get up
 
-<!-- T0216 levels/relay/index.ts:2264 · footThings · foot -->
+<!-- T0218 levels/relay/index.ts:2270 · footThings · foot -->
 Sit a while
 
-<!-- T0217 levels/relay/index.ts:2265 · footThings · foot -->
+<!-- T0215 levels/relay/index.ts:2271 · footThings · foot -->
 Get up
 
-<!-- T0218 levels/relay/index.ts:2265 · footThings · foot -->
+<!-- T0216 levels/relay/index.ts:2271 · footThings · foot -->
 Sit a while
 
-<!-- T0219 levels/relay/index.ts:2266 · footThings · foot -->
+<!-- T0219 levels/relay/index.ts:2272 · footThings · foot -->
 Ring the bell
 
-<!-- T0220 levels/relay/index.ts:2267 · footThings · foot -->
+<!-- T0220 levels/relay/index.ts:2273 · footThings · foot -->
 Three crates
 
-<!-- T0221 levels/relay/index.ts:2269 · footThings · foot -->
-The set: ${STATIONS[this.station]}
+<!-- T0589 levels/relay/index.ts:2275 · out · foot -->
+Sit down
 
-<!-- T0222 levels/relay/index.ts:2270 · footThings · foot -->
+<!-- T0590 levels/relay/index.ts:2276 · out · foot -->
+Tune  ${STATIONS[this.station]}
+
+<!-- T0222 levels/relay/index.ts:2277 · footThings · foot -->
 The station log
 
-<!-- T0223 levels/relay/index.ts:2271 · footThings · foot -->
-Put the kettle on
+<!-- T0591 levels/relay/index.ts:2281 · out · foot -->
+Test line
 
-<!-- T0224 levels/relay/index.ts:2271 · footThings · foot -->
-The kettle is on
-
-<!-- T0225 levels/relay/index.ts:2271 · footThings · foot -->
-Make the tea
-
-<!-- T0226 levels/relay/index.ts:2272 · footThings · foot -->
-The breakers
-
-<!-- T0227 levels/relay/index.ts:2273 · footThings · foot -->
-The chart
-
-<!-- T0228 levels/relay/index.ts:2274 · footThings · foot -->
+<!-- T0228 levels/relay/index.ts:2282 · footThings · foot -->
 Lie down
 
-<!-- T0229 levels/relay/index.ts:2280 · footThings · foot -->
+<!-- T0229 levels/relay/index.ts:2287 · footThings · foot -->
 Pluck the stay
 
-<!-- T0230 levels/relay/index.ts:2288 · footThings · foot -->
+<!-- T0230 levels/relay/index.ts:2295 · footThings · foot -->
 Climb the mast
 
-<!-- T0231 levels/relay/index.ts:2289 · footThings · foot -->
+<!-- T0233 levels/relay/index.ts:2296 · footThings · foot -->
 Climb down
 
-<!-- T0232 levels/relay/index.ts:2294 · footThings · foot -->
+<!-- T0232 levels/relay/index.ts:2301 · footThings · foot -->
 Climb to the roof
 
-<!-- T0233 levels/relay/index.ts:2295 · footThings · foot -->
+<!-- T0231 levels/relay/index.ts:2302 · footThings · foot -->
 Climb down
 
-<!-- T0234 levels/relay/index.ts:2321 · takeMast · toast -->
+<!-- T0234 levels/relay/index.ts:2328 · takeMast · toast -->
 Push up to climb on. Pull back to go back.
 
-<!-- T0235 levels/relay/index.ts:2321 · takeMast · toast -->
+<!-- T0235 levels/relay/index.ts:2328 · takeMast · toast -->
 W climbs on    S goes back    Space lets go
 
-<!-- T0236 levels/relay/index.ts:2407 · tap · toast -->
-LIGHT ANSWERS LIGHT
-
-<!-- T0237 levels/relay/index.ts:2414 · man · toast -->
-Dead. Its breaker is off.
-
-<!-- T0238 levels/relay/index.ts:2422 · man · toast -->
-It follows your eye.
-
-<!-- T0239 levels/relay/index.ts:2437 · mount · toast -->
+<!-- T0239 levels/relay/index.ts:2441 · mount · toast -->
 Push up to climb. Sideways steps off.
 
-<!-- T0240 levels/relay/index.ts:2437 · mount · toast -->
+<!-- T0240 levels/relay/index.ts:2441 · mount · toast -->
 W S climb    A D step off    Space lets go
 
-<!-- T0241 levels/relay/index.ts:2498 · readCrates · toast -->
+<!-- T0241 levels/relay/index.ts:2501 · readCrates · toast -->
 Three crates, one for each station. Nobody has come for them.
 
-<!-- T0242 levels/relay/index.ts:2505 · tune · toast -->
-Dead. The hut has no power.
-
-<!-- T0243 levels/relay/index.ts:2520 · readLog · pages -->
+<!-- T0243 levels/relay/index.ts:2515 · readLog · pages -->
 19:04  Lamps on. Carrier steady.
 
-<!-- T0244 levels/relay/index.ts:2521 · readLog · pages -->
+<!-- T0244 levels/relay/index.ts:2516 · readLog · pages -->
 19:40  Cloud at the gate again. Road shut below the grid.
 
-<!-- T0245 levels/relay/index.ts:2522 · readLog · pages -->
+<!-- T0245 levels/relay/index.ts:2517 · readLog · pages -->
 21:15  Relay 4 slow to answer. Told them.
 
-<!-- T0246 levels/relay/index.ts:2523 · readLog · pages -->
+<!-- T0246 levels/relay/index.ts:2518 · readLog · pages -->
 23:50  Signal from the crag. Not one of ours.
 
-<!-- T0247 levels/relay/index.ts:2524 · readLog · pages -->
-00:10  Tried the roof lamp on it. Held it three seconds. It answered.
+<!-- T0592 levels/relay/index.ts:2519 · readLog · pages -->
+00:49  Picking up a train again on B.
 
-<!-- T0248 levels/relay/index.ts:2525 · readLog · pages -->
-00:12  Light answers light. Put that on a plate.
+<!-- T0593 levels/relay/index.ts:2520 · readLog · pages -->
+03:10  Five sets of footprints at the gate. Counted twice.
 
-<!-- T0249 levels/relay/index.ts:2526 · readLog · pages -->
+<!-- T0249 levels/relay/index.ts:2521 · readLog · pages -->
 04:30  All of them in step for a minute, then not. Nobody asked them to.
 
-<!-- T0250 levels/relay/index.ts:2527 · readLog · pages -->
-05:10  Sent a light round. The tower was last to answer, as ever.
-
-<!-- T0251 levels/relay/index.ts:2528 · readLog · pages -->
+<!-- T0251 levels/relay/index.ts:2522 · readLog · pages -->
 06:20  Mowed the strip. Sock says north-west. Lamps left on for whoever is coming.
 
-<!-- T0252 levels/relay/index.ts:2536 · readChart · toast -->
-Three stations round a tower. The way round goes one way: the bay, the pass, here.
-
-<!-- T0253 levels/relay/index.ts:2547 · tea · toast -->
-Kettle on.
-
-<!-- T0254 levels/relay/index.ts:2552 · tea · toast -->
-Tea. The milk is off, but still.
-
-<!-- T0255 levels/relay/index.ts:2553 · tea · toast -->
-Not yet.
-
-<!-- T0256 levels/relay/index.ts:2568 · breakers · title -->
-Breakers
-
-<!-- T0257 levels/relay/index.ts:2568 · breakers · row -->
-Yard lamp
-
-<!-- T0258 levels/relay/index.ts:2568 · breakers · row -->
-Mast lights
-
-<!-- T0259 levels/relay/index.ts:2568 · breakers · row -->
-Roof lamp
-
-<!-- T0260 levels/relay/index.ts:2568 · breakers · footer -->
-Relay no. 7
-
-<!-- T0261 levels/relay/index.ts:2584 · sleep · toast -->
+<!-- T0261 levels/relay/index.ts:2554 · sleep · toast -->
 The small hours.
 
-<!-- T0262 levels/relay/index.ts:2584 · sleep · toast -->
+<!-- T0262 levels/relay/index.ts:2554 · sleep · toast -->
 Evening again.
 
-<!-- T0263 levels/relay/index.ts:2749 · hud · shout -->
-CLIMB THE TOWER
+### levels/relay/kettle.ts
+
+<!-- T0594 levels/relay/kettle.ts:66 · word -->
+Have a cup
+
+<!-- T0595 levels/relay/kettle.ts:66 · word -->
+Put the kettle on
+
+<!-- T0596 levels/relay/kettle.ts:66 · word -->
+Make tea
+
+<!-- T0597 levels/relay/kettle.ts:66 · word -->
+Turn off
+
+<!-- T0598 levels/relay/kettle.ts:145 · use · toast -->
+Tea. The milk is off, but still.
 
 ### levels/relay/low.ts
 
-<!-- T0264 levels/relay/low.ts:594 · lift · title -->
+<!-- T0264 levels/relay/low.ts:608 · lift · title -->
 The receiver
 
-<!-- T0265 levels/relay/low.ts:596 · lift · label -->
+<!-- T0265 levels/relay/low.ts:610 · lift · label -->
 Listen
 
-<!-- T0266 levels/relay/low.ts:597 · lift · label -->
+<!-- T0266 levels/relay/low.ts:611 · lift · label -->
 Ask to be fetched
 
-<!-- T0267 levels/relay/low.ts:599 · lift · footer -->
+<!-- T0267 levels/relay/low.ts:613 · lift · footer -->
 Relay exchange
-
-<!-- T0268 levels/relay/low.ts:614 · listen · toast -->
-The station horn, a long way up. It is on the line, not in the air.
-
-<!-- T0269 levels/relay/low.ts:623 · listen · toast -->
-Footsteps on the line. They stop where yours stopped.
-
-<!-- T0270 levels/relay/low.ts:627 · listen · toast -->
-A voice reading figures. Five, and a gap. Five, and a gap.
-
-<!-- T0271 levels/relay/low.ts:630 · listen · toast -->
-Wind. Not this wind.
-
-<!-- T0272 levels/relay/low.ts:632 · listen · toast -->
-Under it all, an operator, waiting to be asked.
-
-<!-- T0273 levels/relay/low.ts:644 · ask · toast -->
-Stay by the box. The line goes quiet.
-
-<!-- T0274 levels/relay/low.ts:683 · fetching · toast -->
-It is standing on the box. It will not wait all night.
-
-<!-- T0275 levels/relay/low.ts:687 · fetching · toast -->
-It has gone back up.
-
-<!-- T0276 levels/relay/low.ts:720 · carry · toast -->
-Set down where you started.
-
-<!-- T0277 levels/relay/low.ts:824 · hud · shout -->
-LIGHT ANSWERS LIGHT
 
 ### levels/relay/lowplaces.ts
 
@@ -1307,17 +1150,17 @@ Lift the receiver
 <!-- T0280 levels/relay/lowplaces.ts:192 · DAYBOOK · DAYBOOK -->
 Received from No. 7: one light. Passed on: one light.
 
-<!-- T0281 levels/relay/lowplaces.ts:193 · DAYBOOK · DAYBOOK -->
-Staff present: seven. Staff on site: none.
+<!-- T0599 levels/relay/lowplaces.ts:193 · DAYBOOK -->
+Four coats out. All four hooks still taken.
 
-<!-- T0282 levels/relay/lowplaces.ts:194 · DAYBOOK · DAYBOOK -->
-A visitor on the low ground. Staff to keep twelve metres and show a light.
+<!-- T0600 levels/relay/lowplaces.ts:194 · DAYBOOK -->
+A visitor on the low ground. We can see you from here.
 
 <!-- T0283 levels/relay/lowplaces.ts:195 · DAYBOOK · DAYBOOK -->
 Lamps to be left on for whoever is coming.
 
-<!-- T0284 levels/relay/lowplaces.ts:196 · DAYBOOK · DAYBOOK -->
-Anybody lost: lift any receiver twice, and ask.
+<!-- T0601 levels/relay/lowplaces.ts:196 · DAYBOOK -->
+Two calls on the lower line. Nobody there when I picked up.
 
 <!-- T0285 levels/relay/lowplaces.ts:197 · DAYBOOK · DAYBOOK -->
 Tea made. Nobody to drink it.
@@ -1337,37 +1180,31 @@ Open the door
 <!-- T0290 levels/relay/lowplaces.ts:349 · door · thing -->
 The letter box
 
-<!-- T0291 levels/relay/lowplaces.ts:350 · door · toast -->
-Brick.
-
-<!-- T0292 levels/relay/lowplaces.ts:350 · door · toast -->
-A hall. A coat on a hook. A light on at the far end.
-
-<!-- T0293 levels/relay/lowplaces.ts:487 · mast · thing -->
+<!-- T0293 levels/relay/lowplaces.ts:486 · mast · thing -->
 Climb the mast
 
-<!-- T0294 levels/relay/lowplaces.ts:488 · mast · thing -->
+<!-- T0294 levels/relay/lowplaces.ts:487 · mast · thing -->
 Climb down
 
-<!-- T0295 levels/relay/lowplaces.ts:489 · mast · thing -->
+<!-- T0295 levels/relay/lowplaces.ts:488 · mast · thing -->
 The plate
 
-<!-- T0296 levels/relay/lowplaces.ts:489 · mast · toast -->
+<!-- T0296 levels/relay/lowplaces.ts:488 · mast · toast -->
 RELAY NO. and the number painted out. It is not on the chart in the hut.
 
-<!-- T0297 levels/relay/lowplaces.ts:557 · crossing · thing -->
+<!-- T0297 levels/relay/lowplaces.ts:556 · crossing · thing -->
 The notice
 
-<!-- T0298 levels/relay/lowplaces.ts:557 · crossing · toast -->
+<!-- T0298 levels/relay/lowplaces.ts:556 · crossing · toast -->
 STOP WHEN LIGHTS SHOW. They show.
 
-<!-- T0299 levels/relay/lowplaces.ts:557 · crossing · toast -->
+<!-- T0299 levels/relay/lowplaces.ts:556 · crossing · toast -->
 STOP WHEN LIGHTS SHOW. They do not.
 
-<!-- T0300 levels/relay/lowplaces.ts:563 · crossing · thing -->
+<!-- T0300 levels/relay/lowplaces.ts:562 · crossing · thing -->
 The sign
 
-<!-- T0301 levels/relay/lowplaces.ts:563 · crossing · toast -->
+<!-- T0301 levels/relay/lowplaces.ts:562 · crossing · toast -->
 Three places. Somebody has painted out the names. Each of them is seven miles.
 
 ### levels/relay/lowtex.ts
@@ -1396,7 +1233,151 @@ RELAY
 <!-- T0309 levels/relay/lowtex.ts:28 · BOARDS · lines -->
 NO ~~
 
-## Will's lines (what he says, by world: these files are plain scripts and can also be edited directly)
+### levels/relay/monitor.ts
+
+<!-- T0602 levels/relay/monitor.ts:83 · write -->
+RELAY 07
+
+<!-- T0603 levels/relay/monitor.ts:84 · write -->
+CARRIER
+
+<!-- T0604 levels/relay/monitor.ts:92 · write -->
+LINE TEST
+
+### levels/relay/receiver.ts
+
+<!-- T0192 levels/relay/receiver.ts:24 · STATIONS · STATIONS -->
+Carrier
+
+<!-- T0193 levels/relay/receiver.ts:24 · STATIONS · STATIONS -->
+Numbers
+
+<!-- T0194 levels/relay/receiver.ts:24 · STATIONS · STATIONS -->
+Dance band
+
+<!-- T0605 levels/relay/receiver.ts:24 · STATIONS · map -->
+FM
+
+<!-- T0606 levels/relay/receiver.ts:24 · STATIONS -->
+Line
+
+<!-- T0197 levels/relay/receiver.ts:24 · STATIONS · STATIONS -->
+Off
+
+<!-- T0607 levels/relay/receiver.ts:79 · dial -->
+CW
+
+<!-- T0608 levels/relay/receiver.ts:79 · dial -->
+SW
+
+<!-- T0609 levels/relay/receiver.ts:79 · dial -->
+MW
+
+<!-- T0610 levels/relay/receiver.ts:79 · dial -->
+LINE
+
+### levels/relay/textures.ts
+
+<!-- T0611 levels/relay/textures.ts:170 · from · lines -->
+RELAY
+
+<!-- T0612 levels/relay/textures.ts:170 · from · lines -->
+NO
+
+<!-- T0613 levels/relay/textures.ts:175 · plate · lines -->
+SIGNAL
+
+<!-- T0614 levels/relay/textures.ts:175 · plate · lines -->
+SL 07
+
+<!-- T0615 levels/relay/textures.ts:175 · plate · lines -->
+24 V
+
+<!-- T0616 levels/relay/textures.ts:177 · danger · lines -->
+DANGER
+
+<!-- T0617 levels/relay/textures.ts:177 · danger · lines -->
+KEEP
+
+<!-- T0618 levels/relay/textures.ts:177 · danger · lines -->
+OUT
+
+<!-- T0619 levels/relay/textures.ts:179 · door · lines -->
+RELAY
+
+<!-- T0620 levels/relay/textures.ts:179 · door · lines -->
+NO 7
+
+<!-- T0621 levels/relay/textures.ts:181 · timetable · lines -->
+ROUTE 14
+
+<!-- T0622 levels/relay/textures.ts:181 · timetable · lines -->
+MON 0710
+
+<!-- T0623 levels/relay/textures.ts:181 · timetable · lines -->
+FRI 0710
+
+<!-- T0624 levels/relay/textures.ts:183 · finger · lines -->
+RELAY 1
+
+<!-- T0625 levels/relay/textures.ts:185 · phone · lines -->
+PHONE
+
+<!-- T0626 levels/relay/textures.ts:186 · passing · lines -->
+PASSING
+
+<!-- T0627 levels/relay/textures.ts:186 · passing · lines -->
+PLACE
+
+<!-- T0628 levels/relay/textures.ts:188 · private · lines -->
+PRIVATE
+
+<!-- T0629 levels/relay/textures.ts:188 · private · lines -->
+ROAD
+
+<!-- T0630 levels/relay/textures.ts:188 · private · lines -->
+NO 7
+
+<!-- T0631 levels/relay/textures.ts:190 · airstrip · lines -->
+AIRSTRIP
+
+<!-- T0632 levels/relay/textures.ts:192 · fuel · lines -->
+FUEL
+
+<!-- T0633 levels/relay/textures.ts:194 · strip · lines -->
+RELAY 7
+
+<!-- T0634 levels/relay/textures.ts:194 · strip · lines -->
+AIRSTRIP
+
+<!-- T0635 levels/relay/textures.ts:194 · strip · lines -->
+ONE WAY
+
+<!-- T0636 levels/relay/textures.ts:196 · climb · lines -->
+DANGER
+
+<!-- T0637 levels/relay/textures.ts:196 · climb · lines -->
+DO NOT
+
+<!-- T0638 levels/relay/textures.ts:196 · climb · lines -->
+CLIMB
+
+<!-- T0639 levels/relay/textures.ts:198 · volts · lines -->
+DANGER
+
+<!-- T0640 levels/relay/textures.ts:198 · volts · lines -->
+VOLTS
+
+<!-- T0641 levels/relay/textures.ts:200 · gas · lines -->
+GAS
+
+<!-- T0642 levels/relay/textures.ts:200 · gas · lines -->
+NO
+
+<!-- T0643 levels/relay/textures.ts:200 · gas · lines -->
+SMOKING
+
+## Will’s lines
 
 ### talk/overlook.ts
 
@@ -1513,7 +1494,6 @@ Red lights. *Very* red.
 # project:msla-and-fdm-3d-printing
 Twelve kilos of plastic and counting.
 
-
 ### talk/relay.ts
 
 <!-- T0501 talk/relay.ts:3 · words · script -->
@@ -1586,7 +1566,6 @@ It's so quiet up there, and it's *so* busy.
 [surprised] I did!
 [happy] Make a wish. I used mine on the cat.
 
-
 ### talk/switchback.ts
 
 <!-- T0502 talk/switchback.ts:3 · words · script -->
@@ -1595,12 +1574,21 @@ It's so quiet up there, and it's *so* busy.
 [wave] Hey! Cold enough for you? | Oh, hi! Don't mind me. | [happy] You found the lay-by.
 
 # trodden
-[surprised] Oof. | [surprised] Hey! | I'm not a parcel. | [surprised] Mind the console!
+[surprised] Oof. | [surprised] Hey! | There goes my last life. | [surprised] Mind the console!
+
+# air
+[surprised] That was the last lap. | [surprised] Give me a bit of warning next time.
+
+# warned
+[laugh] Cheers for the warning. | [happy] Again.
+
+# rolled
+[shake] Hang on. I'll turn the screen round.
 
 # start
 [wave] Hello! Welcome to the Switchback.
-I'm supposed to be delivering these.
-I'm *also* supposed to be on level four.
+I come here when the snow starts to stick.
+You can see the whole train from up here.
 -> menu
 
 # again
@@ -1615,17 +1603,16 @@ Still snowing? Good. | Back for more snow? | [happy] Hey again.
 > Stay warm. -> bye
 
 # truck
-It's warmer than it looks. Parcels are *excellent* insulation.
-And nobody asks you to do things when you're cargo.
+[think] Trying to beat this one level.
+Last time I looked up it was still light.
 
 # drive
 [nod] Keys are in it. I'll stay back here.
-Take the corners gently. I'm not strapped in.
-(He does not look worried.)
+[happy] If you get all four wheels off the ground, give me a bit of warning.
 
 # fox
 [happy] That's a fox.
-He knows somewhere good. Follow him if he goes.
+He used to sit a lot further away.
 
 # tunnel
 Up to the Relay. It's quiet up there. Good sky.
@@ -1638,16 +1625,16 @@ Up to the Relay. It's quiet up there. Good sky.
 // (soakin is what he says as he settles; soak is where talking to him there begins)
 
 # soakin
-[happy] Ohh. That's the stuff. | [happy] Now *this* is a delivery. | Don't tell the depot.
+[happy] Ohh. That's the stuff. | [happy] I can't feel my ears. | Is my hair frozen?
 
 # soak
-[happy] The parcels can wait. They're parcels. | [sleepy] I live here now. | [happy] Good, isn't it?
+[happy] I left my socks outside. | [sleepy] I live here now. | [happy] Good, isn't it?
 -> soakmenu
 
 # soakmenu
 > Whose bath is this? -> soakwhose
 > What are we looking at? -> soakview
-> Shouldn't we be delivering? -> soakwork
+> Ready to go? -> soakwork
 > Mm. -> soakbye
 
 # soakwhose
@@ -1672,152 +1659,231 @@ The tall one's the tower. It answers, sometimes.
 # answered
 [happy] Fur. In this weather. Good call. | [surprised] Whoa. | [happy] Oh, *much* warmer.
 
-
-## People
+## People and controls
 
 ### cast/pilot.ts
 
 <!-- T0008 cast/pilot.ts:242 · PILOT · name -->
 The pilot
 
-## Everywhere (prompts, hints and messages the engine itself shows)
+## Shared prompts and instruments
 
 ### engine/hud.ts
 
-<!-- T0009 engine/hud.ts:40 · TOUCH · full -->
+<!-- T0503 engine/hud.ts:41 · TOUCH · back -->
+Back
+
+<!-- T0009 engine/hud.ts:41 · TOUCH · full -->
 Full screen
 
-<!-- T0010 engine/hud.ts:40 · TOUCH · out -->
+<!-- T0504 engine/hud.ts:41 · TOUCH · note -->
+Note
+
+<!-- T0010 engine/hud.ts:41 · TOUCH · out -->
 Get out
 
-<!-- T0011 engine/hud.ts:400 · drawWalking · lines -->
-Lever: throttle
+<!-- T0505 engine/hud.ts:41 · TOUCH · view -->
+View
 
-<!-- T0012 engine/hud.ts:400 · drawWalking · lines -->
-Below its notch: brakes
+<!-- T0506 engine/hud.ts:41 · TOUCH · horn -->
+Horn
 
-<!-- T0013 engine/hud.ts:400 · drawWalking · lines -->
-Stick: roll; back to pull up
+<!-- T0507 engine/hud.ts:41 · TOUCH · radio -->
+Radio
 
-<!-- T0014 engine/hud.ts:400 · drawWalking · lines -->
-Roll, then pull, to turn
+<!-- T0508 engine/hud.ts:406 · drawWalking · hints -->
+Lever for throttle
 
-<!-- T0015 engine/hud.ts:400 · drawWalking · lines -->
-Drag: look round
+<!-- T0509 engine/hud.ts:406 · drawWalking · hints -->
+Pull back to climb
 
-<!-- T0016 engine/hud.ts:402 · drawWalking · lines -->
-Stick: ahead, astern and the tiller
+<!-- T0510 engine/hud.ts:408 · drawWalking · hints -->
+Stick to sail and steer
 
-<!-- T0017 engine/hud.ts:402 · drawWalking · lines -->
-Drag: look round
+<!-- T0511 engine/hud.ts:410 · drawWalking · hints -->
+Stick to drive
 
-<!-- T0018 engine/hud.ts:402 · drawWalking · lines -->
-Get out: any time
+<!-- T0512 engine/hud.ts:410 · drawWalking · hints -->
+Pull back to brake
 
-<!-- T0019 engine/hud.ts:404 · drawWalking · lines -->
-Stick: drive and steer (pull back to brake)
+<!-- T0513 engine/hud.ts:411 · drawWalking · hints -->
+Push far to run
 
-<!-- T0020 engine/hud.ts:404 · drawWalking · lines -->
-Drag: look round
+<!-- T0514 engine/hud.ts:411 · drawWalking · hints -->
+Drag to look
 
-<!-- T0021 engine/hud.ts:404 · drawWalking · lines -->
-Button: handbrake
+<!-- T0515 engine/hud.ts:411 · drawWalking · hints -->
+Tap to use
 
-<!-- T0022 engine/hud.ts:405 · drawWalking · lines -->
-Stick: walk (push it far to run)
+<!-- T0516 engine/hud.ts:413 · drawWalking · hints -->
+W S throttle    A D roll
 
-<!-- T0023 engine/hud.ts:405 · drawWalking · lines -->
-Drag: look
+<!-- T0517 engine/hud.ts:413 · drawWalking · hints -->
+Space pull up    Shift push down
 
-<!-- T0024 engine/hud.ts:405 · drawWalking · lines -->
-Tap: use
+<!-- T0518 engine/hud.ts:413 · drawWalking · hints -->
+V view    E get out    / keys
 
-<!-- T0025 engine/hud.ts:407 · drawWalking · lines -->
-W S throttle    A D roll    Space pull up    Shift push down
+<!-- T0519 engine/hud.ts:415 · drawWalking · hints -->
+W S sail    A D steer
 
-<!-- T0026 engine/hud.ts:407 · drawWalking · lines -->
-To turn: roll, then pull    Held, either goes right round
+<!-- T0520 engine/hud.ts:415 · drawWalking · hints -->
+V view    E get out    / keys
 
-<!-- T0027 engine/hud.ts:407 · drawWalking · lines -->
-Hold S: brakes    H horn    V view    E get out (any time)
+<!-- T0521 engine/hud.ts:417 · drawWalking · hints -->
+W S drive    A D steer    Space brake
 
-<!-- T0028 engine/hud.ts:407 · drawWalking · lines -->
-Arrow keys: a stick, for those who want one    Esc back
+<!-- T0522 engine/hud.ts:417 · drawWalking · hints -->
+R radio   H horn   V view   E get out   / keys
 
-<!-- T0029 engine/hud.ts:409 · drawWalking · lines -->
-W ahead    S astern    A D the tiller
+<!-- T0523 engine/hud.ts:418 · drawWalking · hints -->
+WASD move    Shift run    Space jump    E use
 
-<!-- T0030 engine/hud.ts:409 · drawWalking · lines -->
-E get out (any time)    V view    F full screen    Esc back
+<!-- T0524 engine/hud.ts:418 · drawWalking · hints -->
+Q dash    Hold R to grapple    / keys
 
-<!-- T0031 engine/hud.ts:411 · drawWalking · lines -->
-W drive    S brake, then back up    A D steer    Space handbrake
+<!-- T0525 engine/hud.ts:420 · drawWalking · push -->
+Roll then pull to turn
 
-<!-- T0032 engine/hud.ts:411 · drawWalking · lines -->
-H horn    E get out    V view    F full screen    Esc back
+<!-- T0526 engine/hud.ts:420 · drawWalking · push -->
+Hold S to brake    H horn
 
-<!-- T0033 engine/hud.ts:412 · drawWalking · lines -->
-W A S D move    Shift run    Space jump    E use
+<!-- T0527 engine/hud.ts:421 · drawWalking · push -->
+Right click also grapples
 
-<!-- T0034 engine/hud.ts:412 · drawWalking · lines -->
-F full screen    ${this.canNote ? 'N note    ' : ''}H these keys    Esc back
+<!-- T0528 engine/hud.ts:421 · drawWalking · push -->
+W reel in    S pay out
 
-<!-- T0035 engine/hud.ts:424 · drawWalking · line -->
+<!-- T0529 engine/hud.ts:422 · drawWalking · push -->
+M sound    F screen    ${this.canNote ? 'N note    ' : ''}Esc back
+
+<!-- T0035 engine/hud.ts:461 · drawWalking · line -->
 E talk    W A S D get up
 
-<!-- T0036 engine/hud.ts:424 · drawWalking · line -->
+<!-- T0036 engine/hud.ts:461 · drawWalking · line -->
 W A S D get up
 
-<!-- T0037 engine/hud.ts:538 · drawThumbs · label -->
+<!-- T0530 engine/hud.ts:543 · drawDash · text -->
+FM
+
+<!-- T0531 engine/hud.ts:543 · drawDash · text -->
+Radio
+
+<!-- T0532 engine/hud.ts:544 · drawDash · cue -->
+Off
+
+<!-- T0533 engine/hud.ts:551 · drawDash · text -->
+KM/H
+
+<!-- T0534 engine/hud.ts:576 · drawFlight · text -->
+KM/H
+
+<!-- T0535 engine/hud.ts:578 · drawFlight · text -->
+M
+
+<!-- T0536 engine/hud.ts:585 · drawFlight · word -->
+HORN
+
+<!-- T0537 engine/hud.ts:585 · drawFlight · word -->
+H: HOME
+
+<!-- T0538 engine/hud.ts:585 · drawFlight · word -->
+STALL
+
+<!-- T0037 engine/hud.ts:648 · drawThumbs · label -->
 Get up
 
-<!-- T0038 engine/hud.ts:546 · drawThumbs · label -->
+<!-- T0038 engine/hud.ts:649 · drawThumbs · label -->
 Jump out
+
+<!-- T0539 engine/hud.ts:649 · drawThumbs · button -->
+Get out
+
+<!-- T0540 engine/hud.ts:650 · drawThumbs · button -->
+Full
+
+<!-- T0541 engine/hud.ts:702 · bw2 · measure -->
+BRAKE
+
+<!-- T0542 engine/hud.ts:703 · drawThumbs · text -->
+BRAKE
+
+<!-- T0543 engine/hud.ts:713 · drawThumbs · word -->
+Brake
+
+<!-- T0544 engine/hud.ts:713 · drawThumbs · word -->
+Up
+
+<!-- T0545 engine/hud.ts:713 · drawThumbs · word -->
+Jump
+
+<!-- T0546 engine/hud.ts:725 · max · measure -->
+Hook
+
+<!-- T0547 engine/hud.ts:734 · drawThumbs · button -->
+Hook
+
+<!-- T0548 engine/hud.ts:736 · drawThumbs · button -->
+Dash
 
 ### engine/kit.ts
 
-<!-- T0039 engine/kit.ts:103 · label -->
+<!-- T0039 engine/kit.ts:104 · label -->
 Switch the radio off
 
-<!-- T0040 engine/kit.ts:103 · label -->
+<!-- T0040 engine/kit.ts:104 · label -->
 Switch the radio on
 
-<!-- T0041 engine/kit.ts:207 · label -->
+<!-- T0041 engine/kit.ts:210 · label -->
 Go to ${nextWorld(engine.level?.id).title}
 
 ### engine/people.ts
 
-<!-- T0042 engine/people.ts:93 · label -->
+<!-- T0042 engine/people.ts:98 · label -->
 Talk to Will
 
-<!-- T0043 engine/people.ts:93 · label -->
+<!-- T0043 engine/people.ts:98 · label -->
 Say hello
 
-<!-- T0044 engine/people.ts:115 · label -->
+<!-- T0044 engine/people.ts:120 · label -->
 Lie down beside him
 
-<!-- T0045 engine/people.ts:176 · converse · name -->
+<!-- T0045 engine/people.ts:181 · converse · name -->
 Will
 
 ### engine/plane.ts
 
-<!-- T0046 engine/plane.ts:389 ·  -->
+<!-- T0046 engine/plane.ts:387 · word -->
 Get out
 
-<!-- T0047 engine/plane.ts:510 · goHome · toast -->
+<!-- T0047 engine/plane.ts:508 · goHome · toast -->
 Back where it is kept
 
-<!-- T0048 engine/plane.ts:810 · aim · toast -->
+<!-- T0048 engine/plane.ts:808 · aim · toast -->
 This is as high as it goes
 
-<!-- T0049 engine/plane.ts:831 · aim · shout -->
-OFF THE MAP
-
-<!-- T0050 engine/plane.ts:1254 · plight · toast -->
+<!-- T0050 engine/plane.ts:1245 · plight · toast -->
 Stuck fast? The horn takes it home
 
-<!-- T0051 engine/plane.ts:1254 · plight · toast -->
+<!-- T0051 engine/plane.ts:1245 · plight · toast -->
 Stuck fast? H takes it home
+
+### engine/ropeway.ts
+
+<!-- T0549 engine/ropeway.ts:81 · push · label -->
+Cross the pass
+
+<!-- T0550 engine/ropeway.ts:81 · push · label -->
+Ring the bell
+
+<!-- T0551 engine/ropeway.ts:100 · push · label -->
+Pull the cord
+
+<!-- T0552 engine/ropeway.ts:100 · push · label -->
+Release the brake
+
+<!-- T0553 engine/ropeway.ts:100 · push · label -->
+Hold the brake
 
 ### engine/talk.ts
 
@@ -1827,18 +1893,23 @@ W S choose    E say it    Q leave
 <!-- T0053 engine/talk.ts:448 · draw · tip -->
 E go on    Q leave
 
+### engine/tracks.ts
+
+<!-- T0554 engine/tracks.ts:7 · dial -->
+Off
+
 ### engine/vehicle.ts
 
-<!-- T0054 engine/vehicle.ts:417 · label -->
+<!-- T0054 engine/vehicle.ts:420 · label -->
 Get out
 
-<!-- T0055 engine/vehicle.ts:417 · label -->
+<!-- T0055 engine/vehicle.ts:420 · label -->
 Put it back on its wheels
 
-<!-- T0056 engine/vehicle.ts:597 · drive · toast -->
+<!-- T0056 engine/vehicle.ts:609 · drive · toast -->
 Off its wheels? The horn sets it back on them
 
-<!-- T0057 engine/vehicle.ts:597 · drive · toast -->
+<!-- T0057 engine/vehicle.ts:609 · drive · toast -->
 Off its wheels? H sets it back on them
 
 ### engine/warp.ts
@@ -1866,35 +1937,41 @@ Relay
 <!-- T0064 engine/worlds.ts:18 · WORLDS · title -->
 Switchback
 
-## The page: buttons, notes and controls
+## Buttons on the page
 
 ### app/(default-layout)/components/WorldControls.tsx
 
-<!-- T0001 app/(default-layout)/components/WorldControls.tsx:116 · WorldControls -->
-Play: step into ${place || 'the world behind this page'} and walk about. Escape comes back.
+<!-- T0695 app/(default-layout)/components/WorldControls.tsx:48 · path · write -->
+PLAY
 
-<!-- T0002 app/(default-layout)/components/WorldControls.tsx:124 · WorldControls -->
+<!-- T0696 app/(default-layout)/components/WorldControls.tsx:112 · WorldControls · title -->
+Play (E)
+
+<!-- T0001 app/(default-layout)/components/WorldControls.tsx:113 · WorldControls -->
+Play: step into the world behind this page and walk about. Escape comes back.
+
+<!-- T0002 app/(default-layout)/components/WorldControls.tsx:121 · WorldControls -->
 Play full screen
 
-<!-- T0003 app/(default-layout)/components/WorldControls.tsx:124 · WorldControls -->
+<!-- T0003 app/(default-layout)/components/WorldControls.tsx:121 · WorldControls -->
 Play, filling the screen
 
-<!-- T0004 app/(default-layout)/components/WorldControls.tsx:134 · WorldControls -->
+<!-- T0004 app/(default-layout)/components/WorldControls.tsx:131 · WorldControls -->
 Sound is off (M)
 
-<!-- T0005 app/(default-layout)/components/WorldControls.tsx:134 · WorldControls -->
+<!-- T0005 app/(default-layout)/components/WorldControls.tsx:131 · WorldControls -->
 Sound is on: it starts with your first click or key press
 
-<!-- T0006 app/(default-layout)/components/WorldControls.tsx:134 · WorldControls -->
+<!-- T0006 app/(default-layout)/components/WorldControls.tsx:131 · WorldControls -->
 Sound is on (M)
 
-<!-- T0007 app/(default-layout)/components/WorldControls.tsx:135 · WorldControls -->
+<!-- T0007 app/(default-layout)/components/WorldControls.tsx:132 · WorldControls -->
 Music and sound
 
 ### runtime.ts
 
-<!-- T0498 runtime.ts:262 · setSound · toast -->
+<!-- T0498 runtime.ts:286 · setSound · toast -->
 Sound on
 
-<!-- T0499 runtime.ts:262 · setSound · toast -->
+<!-- T0499 runtime.ts:286 · setSound · toast -->
 Sound off

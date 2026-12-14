@@ -10,15 +10,17 @@ import { type Group, Mesh, type ShaderMaterial, Vector3 } from 'three';
 import { Builder, type V3 } from '../../engine/builder';
 import type { Engine, Interactable } from '../../engine/engine';
 import type { GlowBatch } from '../../engine/fx';
-import { type RGB, clamp, noise2, rng } from '../../engine/math';
+import { type RGB, clamp, noise2 } from '../../engine/math';
 import type { Player, Vehicle } from '../../engine/player';
 import type { Solid } from '../../engine/solid';
-import { CLOUD, LAYBY, ROAD, ROAD_HALF, type RoadPoint } from './land';
+import { Flock } from './flock';
+import { LAYBY, ROAD, ROAD_HALF, type RoadPoint } from './land';
 import { type Builders, makeBuilders, strut } from './station';
 import { type RelayTextures, SIGN } from './textures';
 
 export interface Below {
   /** lamps that light what is round them: where, how far, what colour */
+  flock: Flock;
   lamps: { p: V3; range: number; col: RGB }[];
   update(dt: number, time: number, glows: GlowBatch, under: number): void;
   walk(dt: number, pl: Player, v: Vehicle | null): void;
@@ -56,7 +58,6 @@ export function buildBelow(
   const hud = engine.hud;
   const lamps: Below['lamps'] = [];
   const things: Interactable[] = [];
-  const r = rng(4141);
   const thing = (id: string, label: string, at: V3, radius: number, onClick: () => void, reach = 3) =>
     things.push({ id, label, center: new Vector3(at[0], at[1], at[2]), radius, reach, walkOnly: true, marker: false, onClick });
 
@@ -203,7 +204,6 @@ export function buildBelow(
     a.tone({ f: 440, dur: 2.2, type: 'sine', gain: 0.11, attack: 0.02, lp: 1800, at: 0.2 });
     for (let i = 0; i < 4; i++) a.tone({ f: 1000, dur: 0.12, type: 'sine', gain: 0.1, lp: 1400, at: 3.4 + i * 2 });
     a.noise({ dur: 9, gain: 0.035, type: 'bandpass', f: 1200, q: 0.7, attack: 0.4, at: 3 });
-    hud.toast('A dialling tone. Then, faintly, the station: one pip every two seconds.', 7);
   });
 
   // one street lamp, at the down end of the lay-by
@@ -236,47 +236,15 @@ export function buildBelow(
   glows.add(kiosk[0], kiosk[1] - 0.5, kiosk[2], 0.8, [KIOSK[0] * 0.8, KIOSK[1] * 0.8, KIOSK[2] * 0.8]);
   glows.add(street[0], street[1], street[2], 1.6, [SODIUM[0] * 1.25, SODIUM[1] * 1.25, SODIUM[2] * 1.25]);
 
-  /* ---- where the road goes into the cloud: a cattle grid, an open gate, a notice ---- */
-  const top = ROAD.find((o) => o.y < CLOUD + 7.5) ?? ROAD[ROAD.length - 1];
-  const gy = Math.atan2(top.dx, top.dz);
-  const gr = b.grate.reset().translate(top.x, top.y + 0.05, top.z).rotateY(gy);
-  gr.quad([-ROAD_HALF, 0, 1.3], [ROAD_HALF, 0, 1.3], [ROAD_HALF, 0, -1.3], [-ROAD_HALF, 0, -1.3], [0, 0, 1.5, 9], [0.7, 0.72, 0.76]);
-  for (const s of [-1, 1]) {
-    b.wood.reset().translate(top.x, top.y - 0.2, top.z).rotateY(gy).translate(s * (ROAD_HALF + 0.25), 0, 0).box(0.16, 1.5, 0.16, [0.5, 0.46, 0.42], [0.72, 0.68, 0.62], 1);
-    for (let i = 1; i <= 4; i++) {
-      const [fx, fz] = [top.x + top.dz * s * (ROAD_HALF + 0.25 + i * 2.6), top.z - top.dx * s * (ROAD_HALF + 0.25 + i * 2.6)];
-      b.wood.reset().translate(fx, ground(fx, fz) - 0.2, fz).box(0.11, 1.4, 0.11, [0.46, 0.42, 0.38], [0.66, 0.62, 0.56], 1);
-    }
-  }
-  // the five-bar gate, swung right back
-  const fg = b.wood.reset().translate(top.x, top.y, top.z).rotateY(gy).translate(-(ROAD_HALF + 0.25), 0.15, 0).rotateY(-1.9);
-  for (let i = 0; i < 5; i++) fg.push().translate(-1.9, i * 0.24, 0).box(3.8, 0.07, 0.04, [0.5, 0.46, 0.42], [0.7, 0.66, 0.6], 1).pop();
-  for (const lx of [-0.04, -3.76]) fg.push().translate(lx, -0.05, 0).box(0.08, 1.15, 0.06, [0.5, 0.46, 0.42]).pop();
-  b.sign.reset().translate(top.x, top.y + 0.6, top.z).rotateY(gy).translate(ROAD_HALF + 0.95, 0.2, 0.3);
-  panel(b.sign, 0.9, 0.72, SIGN.private);
-  b.wood.reset().translate(top.x, top.y - 0.2, top.z).rotateY(gy).translate(ROAD_HALF + 0.95, 0, 0.25).box(0.08, 1.1, 0.08, [0.5, 0.46, 0.42]);
-
-  /* ---- reflector posts down the outside of the road ---- */
-  for (let i = 0; i < ROAD.length; i += 9) {
-    const o = ROAD[i];
-    if (o.y > CLOUD + 6) continue;
-    const s: 1 | -1 = o.dz * o.x - o.dx * o.z > 0 ? 1 : -1;
-    // (none in the mouth of the lay-by: there is gravel there to pull onto, and nothing to mark the edge of)
-    if (s === out && Math.abs(o.s - p.s) < L + 2) continue;
-    const [px, pz] = beside(o, s, ROAD_HALF + 0.7);
-    b.wood.reset().translate(px, o.y - 0.7, pz).box(0.09, 1.55, 0.09, [1.1, 1.1, 1.05], [1.5, 1.5, 1.45], 1);
-    b.paint.reset().translate(px, o.y + 0.62, pz).box(0.1, 0.12, 0.1, [1.6, 0.25, 0.2]);
-  }
-
-  /* ---- the bottom: another road, going both ways into nothing ---- */
+  /* ---- the bottom: the junction at the old halt ---- */
   const end = ROAD[ROAD.length - 1];
   const ey = Math.atan2(end.dx, end.dz);
   const far = b.gravel.reset().translate(end.x + end.dx * 3, end.y + 0.03, end.z + end.dz * 3).rotateY(ey);
-  far.quad([-70, 0, 3.2], [70, 0, 3.2], [70, 0, -3.2], [-70, 0, -3.2], [0, 0, 50, 2.5], [0.34, 0.35, 0.38]);
-  far.quad([-70, 0, -3.2], [70, 0, -3.2], [70, -1.4, -5.6], [-70, -1.4, -5.6], [0, 0, 50, 1], [0.3, 0.33, 0.26]);
-  far.quad([-70, -1.4, 5.6], [70, -1.4, 5.6], [70, 0, 3.2], [-70, 0, 3.2], [0, 0, 50, 1], [0.3, 0.33, 0.26]);
+  far.quad([-24, 0, 3.2], [70, 0, 3.2], [70, 0, -3.2], [-24, 0, -3.2], [0, 0, 50, 2.5], [0.34, 0.35, 0.38]);
+  far.quad([-24, 0, -3.2], [70, 0, -3.2], [70, -1.4, -5.6], [-24, -1.4, -5.6], [0, 0, 50, 1], [0.3, 0.33, 0.26]);
+  far.quad([-24, -1.4, 5.6], [70, -1.4, 5.6], [70, 0, 3.2], [-24, 0, 3.2], [0, 0, 50, 1], [0.3, 0.33, 0.26]);
   // a broken white line along it, and one across the mouth of the hill road
-  for (let lx = -68; lx < 70; lx += 6) far.quad([lx, 0.02, 0.08], [lx + 2.6, 0.02, 0.08], [lx + 2.6, 0.02, -0.08], [lx, 0.02, -0.08], [0, 0, 0.2, 0.05], [2.2, 2.2, 2.1]);
+  for (let lx = -20; lx < 70; lx += 6) far.quad([lx, 0.02, 0.08], [lx + 2.6, 0.02, 0.08], [lx + 2.6, 0.02, -0.08], [lx, 0.02, -0.08], [0, 0, 0.2, 0.05], [2.2, 2.2, 2.1]);
   for (let lx = -2; lx < 2; lx += 0.9) far.quad([lx, 0.02, 3.1], [lx + 0.5, 0.02, 3.1], [lx + 0.5, 0.02, 2.9], [lx, 0.02, 2.9], [0, 0, 0.1, 0.05], [2.2, 2.2, 2.1]);
   const jx = end.x + end.dx * 9 - end.dz * 4;
   const jz = end.z + end.dz * 9 + end.dx * 4;
@@ -287,26 +255,7 @@ export function buildBelow(
   lamps.push({ p: junction, range: 27, col: SODIUM });
   glows.add(jx, end.y + 6.45, jz, 1.6, [SODIUM[0] * 1.25, SODIUM[1] * 1.25, SODIUM[2] * 1.25]);
 
-  /* ---- sheep, here and there, which is where sheep are ---- */
-  const flock: { at: V3; yaw: number }[] = [];
-  for (let i = 0; i < 9; i++) {
-    const o = ROAD[Math.floor(ROAD.length * (0.48 + 0.5 * r()))];
-    const s: 1 | -1 = r() < 0.5 ? 1 : -1;
-    const [sx, sz] = beside(o, s, 7 + r() * 16, (r() - 0.5) * 12);
-    const sy = ground(sx, sz);
-    const fy = r() * 6.3;
-    flock.push({ at: [sx, sy, sz], yaw: fy });
-    const w = b.rock.reset().translate(sx, sy + 0.62, sz).rotateY(fy);
-    w.blob(0.42, { seed: i + 3, detail: 1, jitter: 0.12, squash: [0.8, 0.72, 1.25], color: [1.5, 1.5, 1.45], colorTop: [2.1, 2.1, 2.05], uvScale: 1.5 });
-    const f = b.felt.reset().translate(sx, sy, sz).rotateY(fy);
-    f.push().translate(0, 0.72, 0.56).box(0.2, 0.22, 0.3, [0.35, 0.33, 0.33]).pop();
-    for (const [lx, lz] of [[-0.16, -0.3], [0.16, -0.3], [-0.16, 0.32], [0.16, 0.32]] as const) f.push().translate(lx, 0, lz).box(0.07, 0.36, 0.07, [0.3, 0.29, 0.29]).pop();
-    thing(`sheep-${i}`, 'A sheep', [sx, sy + 0.7, sz], 0.7, () => {
-      const f0 = 420 + (i % 4) * 46;
-      a.tone({ f: [f0, f0 * 0.86], dur: 0.6, type: 'sawtooth', gain: 0.17, attack: 0.03, vib: [11, 46], lp: 1700, send: 0.3 });
-    }, 4);
-  }
-  void flock;
+  const flock = new Flock(engine, parent, ground, mats.paint, things);
 
   // into meshes
   for (const key of Object.keys(b) as (keyof Builders)[]) {
@@ -321,9 +270,10 @@ export function buildBelow(
 
   let nextTink = 3;
   return {
-    lamps,
+    lamps, flock,
     update(dt, time, gb, under) {
       ph?.tick(dt);
+      flock.update(dt, time);
       // the tube never quite settles
       const n = noise2(time * 7.3, 0.4, 77);
       const dip = n > 0.82 ? 0.25 : n > 0.74 ? 0.7 : 1;
@@ -340,6 +290,8 @@ export function buildBelow(
         }
       }
     },
-    walk() {},
+    walk(_dt, _pl, v) {
+      if (v && engine.controls.horn) flock.horn();
+    },
   };
 }

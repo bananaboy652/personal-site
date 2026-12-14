@@ -1,29 +1,3 @@
-/* The opening block: the name, a greeting and the contact icons, hung under
-   the nav in the top-left corner like the title on a title screen. The rest of
-   the window is left to the view. */
-.main{
-    width: var(--col);
-    max-width: calc(100% - var(--edge-x));
-    margin-left: var(--edge);
-    margin-top: var(--title-top);
-}
-
-.titlecard{
-    font-family: var(--font-display);
-    color: var(--ink);
-    font-size: 4.9rem;
-    font-weight: 500;
-    letter-spacing: -0.035em;
-    line-height: 1.1;
-    min-width: 0;
-    text-shadow: 0 2px 18px rgba(0, 0, 0, 0.55);
-}
-
-.titlecard h1{
-    white-space: nowrap;
-}
-
-
 .titlecard_h2{
     font-size: 2.6rem;
     font-weight: 400;
@@ -37,50 +11,7 @@
     line-height: 3rem;
 }
 
-.VCButton{
-    display: flex;
-    color: #b0b0b0;
-    margin-top: 1.1rem;
-}
-
-.VCButton:hover{
-    color: white;
-}
-
-.VCButton p{
-    font-weight: 250;
-    font-size: 1.2rem;
-    margin-top: 0.825rem;
-    margin-left: 0.3rem;
-}
-
-.VCButtonFrame{
-    padding: 0.2rem;
-    border-radius: 2rem;
-    box-shadow: inset 0 0 0 1px #b0b0b0,0 2px 8px rgba(0, 0, 0, 0.101);
-    width: 2.8rem;
-    height: 1.4rem;
-    margin-top: 1rem;
-    background-color: black;
-}
-
-.VCButtonDot{
-    padding: 0rem;
-    width: 1rem;
-    height: 1rem;
-    border-radius: 2rem;
-    background-color: white;
-}
-
-.highlight{
-    color: var(--accent);
-}
-
-/* Tablet & compact screens: scale the title down so it stays airy over the world. */
 @media (max-width: 68rem) {
-    .titlecard{
-        font-size: clamp(2.8rem, 6vw, 4.1rem);
-    }
     .titlecard_h2{
         font-size: clamp(1.45rem, 3vw, 2.1rem);
         line-height: 1.25;
@@ -90,25 +21,25 @@
 
 /* Narrow screens: the same block, set smaller. */
 @media (max-width: 46rem) {
-    .titlecard{
-        font-size: min(3.3rem, 13.6vw);
-    }
     .titlecard_h2{
         font-size: 1.7rem;
         line-height: 2.1rem;
         margin-bottom: 0.6rem;
     }
 }
+@media (orientation: landscape) and (max-height: 33rem) {
+    .titlecard_h2{
+        max-width: 19rem;
+        margin-bottom: 0.45rem;
+        font-size: 1.25rem;
+        line-height: 1.12;
+    }
+}
 
-/* Phones and tablets open as a clean title screen over the world, with the
-   intro cards starting below the fold instead of covering the scene. */
-@media (max-aspect-ratio: 9/10), (max-width: 68rem) {
-    .main{
-        box-sizing: border-box;
-        margin-top: 0;
-        padding-top: var(--title-top);
-        min-height: 100vh;
-        min-height: 100svh;
-        min-height: var(--svh, 100svh);
+@media (max-width: 46rem) and (orientation: portrait) and (max-height: 48rem) {
+    .titlecard_h2{
+        font-size: min(6.6vw, 3.15svh);
+        line-height: 1.14;
+        margin-bottom: 0.32rem;
     }
 }

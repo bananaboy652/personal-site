@@ -7,6 +7,7 @@ interface Saved {
   /** the visitor has switched the sound on (kept under `heard`: an older `sound` flag, which was on
    *  unless switched off and was written along with anything else that was saved, is not read) */
   sound: boolean;
+  station?: 0 | 1 | 2;
   /** by world: things it has asked to be remembered */
   notes: Record<string, string[]>;
 }
@@ -20,7 +21,7 @@ function read(): Saved {
     const notes: Record<string, string[]> = {};
     if (v.notes && typeof v.notes === 'object') for (const [world, list] of Object.entries(v.notes)) notes[world] = strings(list);
     // (sound is off until somebody has switched it on)
-    return { sound: (v as { heard?: unknown }).heard === true, notes };
+    return { sound: (v as { heard?: unknown }).heard === true, station: v.station === 0 || v.station === 2 ? v.station : 1, notes };
   } catch {
     return { sound: false, notes: {} };
   }
@@ -28,7 +29,7 @@ function read(): Saved {
 
 function write(v: Saved) {
   try {
-    window.localStorage.setItem(KEY, JSON.stringify({ heard: v.sound, notes: v.notes }));
+    window.localStorage.setItem(KEY, JSON.stringify({ heard: v.sound, station: v.station, notes: v.notes }));
   } catch {
     /* private window, or storage turned off */
   }
@@ -40,6 +41,12 @@ export const store = {
   },
   set sound(on: boolean) {
     write({ ...read(), sound: on });
+  },
+  get station() {
+    return read().station ?? 1;
+  },
+  set station(station: 0 | 1 | 2) {
+    write({ ...read(), station });
   },
   /** The small things a world has asked to have remembered (a round finished, something found). */
   notes(world: string): string[] {

@@ -4,22 +4,16 @@
 // would be: the red of the lamps on the masts. They are seen only at the edge
 // of the grey. These are the rules, and there are no others:
 //
-//   They never come nearer than about twelve metres, and never move while
-//   anybody is looking at them. When nobody is, they move to stay at the edge
-//   of sight. They always face whoever is there.
+//   They walk the verge, slow enough that at first it could just be the
+//   cloud moving. Turn to face one and they stop. When your back is turned
+//   and you stand still a while they can take one pace in your direction.
+//   They are never put down in the picture, even if you outrun them.
 //
-//   There is one after about a minute under the cloud, and slowly more, up to
-//   seven: look round and there is a loose ring of them.
+//   Walk straight at one and the lamp slowly goes out. They are gone
+//   before you can get near, however fast you were going. There might be a
+//   post where one of them stood, next time you look.
 //
-//   Walk at one and it stands until about twelve metres. Then its lamp goes
-//   out, the grey closes for a breath, and it is a marker post with a
-//   reflector, of the pattern that stands all down the hill road.
-//
-//   Stand still for a while and each time they are looked away from they are a
-//   pace nearer, down to their twelve metres, where they dip their lamps and
-//   wait.
-//
-//   When the station's horn sounds overhead every one of them turns toward it
+////   When the station's horn sounds overhead every one of them turns toward it
 //   and its lamp blinks once in answer, the nearest to the station first. Then
 //   they are gone, and it starts again from none.
 //
@@ -32,10 +26,10 @@ import { type Kit, RED_LAMP, type Sense } from './lowkit';
 
 /** never nearer than this, metres */
 const NEAR = 12;
-const MOST = 7;
+const MOST = 4;
 /** seconds under the cloud before there is one, and from each one to the next */
-const FIRST = 60;
-const EVERY = 45;
+const FIRST = 31;
+const EVERY = 78;
 /** where the neck is, and where on the head the lamp is (up from the neck, and out in front) */
 const NECK = 2.13;
 const LAMP: [number, number] = [0.12, 0.118];
@@ -45,9 +39,15 @@ interface Figure {
   y: number;
   z: number;
   yaw: number;
-  /** its place in the ring: a bearing from whoever is there, and how much further or nearer than the rest */
   slot: number;
-  far: number;
+  boots: Mesh[];
+  phase: number;
+  gait: number;
+  bearing: number;
+  wait: number;
+  pace: number;
+  age: number;
+  direction: number;
   root: Group;
   head: Group;
   lens: Mesh;
@@ -67,9 +67,8 @@ interface Figure {
   from: number;
   to: number;
   order: number;
-  /** seconds since its lamp began to go out for good (or -1), and whether a post is left where it stood */
+  /** seconds since its lamp began to go out for good (or -1), including the coat fading */
   ending: number;
-  post: boolean;
 }
 
 interface Post {
@@ -86,6 +85,7 @@ export class Staff {
   private posts: Post[] = [];
   private body: BufferGeometry;
   private skull: BufferGeometry;
+  private boot: BufferGeometry;
   private lensG: BufferGeometry;
   private postG: BufferGeometry;
   /** their clock: seconds under the cloud since there were none */
@@ -101,13 +101,16 @@ export class Staff {
     const shine = (y: number): BakedLight[] => [{ pos: [0, y, 0.22], color: [3.0, 0.24, 0.16], range: 1.7 }];
     // the coat: its skirt, the chest, the slope of the shoulders, a collar turned up; narrower front to back than across
     const b = new Builder();
-    b.push().translate(0, 0.1, 0).scale(1, 1, 0.68).prism(0.31, 0.2, 1.25, 8, { color: lo, colorTop: c, twist: 0.5 }).pop();
+    b.push().translate(0, 0.29, 0).scale(1, 1, 0.68).prism(0.29, 0.2, 1.06, 8, { color: lo, colorTop: c, twist: 0.5 }).pop();
     b.push().translate(0, 1.35, 0).scale(1, 1, 0.62).prism(0.2, 0.26, 0.62, 8, { color: c, twist: 0.5 }).pop();
     b.push().translate(0, 1.97, 0).scale(1, 1, 0.62).prism(0.26, 0.1, 0.1, 8, { color: c, capTop: true, twist: 0.5 }).pop();
     b.push().translate(0, 2.03, 0).prism(0.1, 0.115, 0.12, 8, { color: c, twist: 0.5 }).pop();
     // sleeves hanging straight, a little clear of it; boots
     for (const sx of [-1, 1]) b.push().translate(sx * 0.3, 1.02, 0).rotateZ(sx * 0.04).prism(0.062, 0.085, 0.95, 6, { color: lo, colorTop: c }).pop();
-    for (const sx of [-1, 1]) b.push().translate(sx * 0.09, 0, 0.05).box(0.11, 0.12, 0.26, dark).pop();
+    const foot = new Builder();
+    foot.push().translate(0, 0, 0.056).box(0.118, 0.11, 0.29, dark).pop();
+    foot.prism(0.059, 0.087, 0.42, 6, { color: dark, colorTop: lo });
+    this.boot = foot.bake([]).build();
     this.body = b.bake(shine(NECK + LAMP[0])).build();
     // the head, with no face on it: a peaked cap, and the fitting a lamp sits in
     const h = new Builder();
@@ -166,12 +169,12 @@ export class Staff {
       if (!this.figs.length) return;
     }
     const who = s.who;
-    const edge = clamp(1.65 * s.vis, 34, 92);
+    const edge = clamp(1.07 * s.vis, 36, 63);
     if (this.leaving && !this.figs.length) {
       this.leaving = false;
       this.t = 0;
     }
-    // one after a minute, and slowly more
+    // one at first, and slowly more
     const want = this.leaving || this.t < FIRST ? 0 : Math.min(MOST, 1 + Math.floor((this.t - FIRST) / EVERY));
     this.pause -= dt;
     if (deep && this.figs.length < want && this.pause <= 0) this.arrive(s, edge, clear);
@@ -180,18 +183,25 @@ export class Staff {
       const f = this.figs[i];
       const dx = who.x - f.x, dz = who.z - f.z;
       const d = Math.hypot(dx, dz);
-      // (far enough into the grey, not even its lamp shows: that is as good as nobody looking)
-      const hidden = !s.seen(f.x, f.y + 1.3, f.z, 1.4) || d > 3.3 * s.vis;
+      const hidden = !s.seen(f.x, f.y + 1.3, f.z, 1.5);
+      const facing = (-dx * s.fx - dz * s.fz) / Math.max(d, 0.01);
+      f.age += dt;
       f.away = hidden ? f.away + dt : 0;
       if (!hidden) f.stepped = false;
 
+      // A player can cover thirty metres in a fraction of a second.
+      // Fade the figure itself with distance. Never blind the player
+      // with a wall of fog, never plant a solid post in their path.
+      if (d < NEAR || d > 3.2 * edge || (d > edge * 1.61 && f.away > 0.9)) {
+        if (d < NEAR && hidden && d > 5) this.plant(f);
+        this.drop(i);
+        this.pause = Math.max(this.pause, 4);
+        continue;
+      }
       if (f.ending >= 0) {
-        // its lamp goes out, the grey closes for a breath, and when it opens there is a post. Or nothing.
         f.ending += dt;
         f.want = 0;
-        if (f.ending < 0.8) kit.closing = Math.max(kit.closing, 1);
-        if (f.ending > 0.55 && (kit.closed > 0.86 || hidden || f.ending > 1.3)) {
-          if (f.post) this.plant(f);
+        if (f.ending > 3.2) {
           this.drop(i);
           continue;
         }
@@ -203,88 +213,83 @@ export class Staff {
         const at = 2.1 + f.order * 0.3;
         f.want = t < at ? 1 : t < at + 0.18 ? 0 : t < at + 0.55 ? 1.8 : t < 5 + f.order * 0.3 ? 1 : 0;
         if (t > 6.6 + f.order * 0.3) {
-          // (gone as soon as nobody can see it go, and the grey comes in to see to that)
-          kit.closing = Math.max(kit.closing, 0.55);
-          if (hidden || d > 2.6 * s.vis) {
-            this.drop(i);
-            continue;
-          }
-          if (t > 13) {
-            f.heard = -1;
-            f.ending = 0;
-            f.post = false;
-          }
+          f.ending = 0;
         }
       } else {
         f.yaw = Math.atan2(dx, dz);
-        if (d < NEAR + 0.4 && !hidden) {
-          // walked at: it has stood until about twelve metres
-          f.ending = 0;
-          f.post = true;
-        } else if (f.away > 0.3 || (hidden && d < NEAR + 1.5)) this.shift(f, s, edge, d, clear);
-        f.want = f.dipped ? 0.32 : 1;
+        this.patrol(f, dt, s, d, facing, hidden, clear);
+        f.want = f.dipped ? 0.28 : 0.82;
       }
 
+      const show = smooth(NEAR, 21, d) * smooth(0, 1.6, f.age) * smooth(3.2 * edge, 1.65 * edge, d)
+        * (f.ending < 0 ? 1 : smooth(3.2, 0, f.ending));
+      f.mat.uniforms.uAlpha.value = show;
       f.lamp += (f.want - f.lamp) * Math.min(1, dt * 10);
-      const bow = f.dipped ? 0.38 : 0;
+      f.head.rotation.x += ((f.dipped ? 0.38 : 0) - f.head.rotation.x) * Math.min(1, 3 * dt);
+      const bow = f.head.rotation.x;
       f.mat.uniforms.uBaked.value = f.lamp;
-      f.root.position.set(f.x, f.y, f.z);
-      f.root.rotation.y = f.yaw;
-      f.head.rotation.x = bow;
-      f.lens.visible = f.lamp > 0.05;
+      const swing = Math.sin(f.phase) * f.gait;
+      const rise = Math.abs(Math.cos(f.phase)) * 0.028 * f.gait;
+      f.root.position.set(f.x, f.y + rise, f.z);
+      const aim = turn(f.yaw, f.bearing, f.gait * 0.79);
+      f.root.rotation.y = aim;
+      f.root.rotation.z = swing * 0.013;
+      for (let j = 0; j < 2; j++) {
+        const side = j === 0 ? 1 : -1;
+        const lift = Math.max(0, side * Math.cos(f.phase)) * f.gait;
+        f.boots[j].position.set(side * 0.096, lift * 0.089 - rise, side * swing * 0.232);
+        f.boots[j].rotation.x = 0.26 * lift;
+      }
+      f.head.rotation.y = f.yaw - aim;
+      f.lens.visible = f.lamp * show > 0.36;
       const up = NECK + LAMP[0] * Math.cos(bow) - LAMP[1] * Math.sin(bow);
       const fwd = LAMP[0] * Math.sin(bow) + LAMP[1] * Math.cos(bow) + 0.07;
       const lx = f.x + Math.sin(f.yaw) * fwd, lz = f.z + Math.cos(f.yaw) * fwd;
-      const k = f.lamp * smooth(3.3 * s.vis, 2.4 * s.vis, d);
-      kit.glows.pos(f.glow, lx, f.y + up, lz);
-      kit.glows.pos(f.halo, lx, f.y + up, lz);
+      const k = f.lamp * show * smooth(3.3 * s.vis, 1.3 * s.vis, d);
+      kit.glows.pos(f.glow, lx, f.y + up + rise, lz);
+      kit.glows.pos(f.halo, lx, f.y + up + rise, lz);
       kit.glows.color(f.glow, RED_LAMP[0] * k, RED_LAMP[1] * k, RED_LAMP[2] * k);
       kit.glows.color(f.halo, RED_LAMP[0] * 0.2 * k, RED_LAMP[1] * 0.2 * k, RED_LAMP[2] * 0.2 * k);
     }
   }
 
-  /** Nobody is looking at it: it keeps to the edge of sight; or, if they have stood still a while, comes a pace nearer. */
-  private shift(f: Figure, s: Sense, edge: number, d: number, clear: (x: number, z: number) => boolean) {
-    const who = s.who;
-    const kit = this.kit;
-    const put = (x: number, z: number) => {
-      f.x = x;
-      f.z = z;
-      f.y = kit.ground(x, z);
-    };
-    if (s.still > 6) {
-      if (f.stepped) return;
+  /** A few steps across the line of sight. No jumps between positions,
+   * even behind you. While you look at them, only their head moves. */
+  private patrol(f: Figure, dt: number, s: Sense, d: number, facing: number, hidden: boolean, clear: (x: number, z: number) => boolean) {
+    f.wait -= dt;
+    if (f.wait <= 0) {
+      f.wait = 7 + 10 * Math.random();
+      f.pace = 2.8 + Math.random() * 4;
+      f.bearing = f.yaw + f.direction * 1.52;
+    }
+    const nearer = f.away > 0.65 && s.still > 5 && !f.stepped && d > 21;
+    f.dipped = d < 23;
+    if (nearer) {
       f.stepped = true;
-      const to = Math.max(NEAR + 0.6, d - Math.max(1.6, (d - NEAR) * 0.22));
-      if (to < d - 0.05) put(who.x + ((f.x - who.x) / d) * to, who.z + ((f.z - who.z) / d) * to);
-      f.dipped = to <= NEAR + 0.65;
+      f.pace = 1.35;
+      f.bearing = f.yaw;
+    }
+    const walking = f.pace > 0 && !f.dipped && (hidden || facing < 0.916);
+    const stride = walking ? Math.min(f.pace, dt * 1.23) : 0;
+    f.gait += ((walking ? 1 : 0) - f.gait) * Math.min(1, 6 * dt);
+    if (!walking) return;
+    if (Math.cos(f.bearing - f.yaw) > 0.8 && (!hidden || s.still < 5)) {
+      f.pace = 0;
       return;
     }
-    f.dipped = false;
-    const r = edge * f.far;
-    const at = (a: number): [number, number] => [who.x + Math.sin(a) * r, who.z + Math.cos(a) * r];
-    const free = ([x, z]: [number, number]) => !s.seen(x, kit.ground(x, z) + 1.3, z, 1.4) && clear(x, z);
-    let spot = at(f.slot);
-    if (!free(spot)) {
-      // its own place in the ring is in the picture. It stays where it is, unless that is too near or has been left behind
-      if (d > NEAR + 3 && d < r * 1.6) return;
-      let found = false;
-      for (let k = 1; k <= 6 && !found; k++) {
-        for (const sg of [1, -1]) {
-          spot = at(f.slot + sg * k * 0.45);
-          if (free(spot)) {
-            found = true;
-            break;
-          }
-        }
-      }
-      // (nowhere: straight back from whoever it is, which is at least no nearer)
-      if (!found) {
-        if (d >= NEAR + 3 || d < 0.01) return;
-        spot = [who.x + ((f.x - who.x) / d) * r, who.z + ((f.z - who.z) / d) * r];
-      }
+    const tx = f.x + stride * Math.sin(f.bearing), tz = f.z + stride * Math.cos(f.bearing);
+    const ty = this.kit.ground(tx, tz);
+    if (Math.abs(ty - f.y) > stride * 0.45 + 0.01 || !clear(tx, tz)) {
+      f.pace = 0;
+      f.direction *= -1;
+    } else {
+      f.x = tx;
+      f.z = tz;
+      f.y = ty;
+      f.phase += stride * TAU / 1.36;
+      f.pace -= stride;
     }
-    put(spot[0], spot[1]);
+    if (f.pace <= 0) f.bearing = f.yaw + f.direction * 1.52;
   }
 
   /** One more of them, somewhere nobody is looking. */
@@ -305,15 +310,19 @@ export class Staff {
       const head = new Group();
       head.position.y = NECK;
       const lens = new Mesh(this.lensG, kit.mats.glow);
-      const mat = kit.own('paint');
+      const mat = kit.own('paint', true);
+      const boots = [new Mesh(this.boot, mat), new Mesh(this.boot, mat)];
+      const yaw = Math.atan2(who.x - x, who.z - z);
+      const direction = Math.random() < 0.5 ? 1 : -1;
       head.add(new Mesh(this.skull, mat), lens);
-      root.add(new Mesh(this.body, mat), head);
+      root.add(new Mesh(this.body, mat), head, ...boots);
       root.position.set(x, y, z);
       kit.c.root.add(root);
       this.figs.push({
-        x, y, z, yaw: Math.atan2(who.x - x, who.z - z), slot: a, far, root, head, lens, mat,
+        x, y, z, yaw, slot: a, root, head, lens, mat, boots, direction,
+        bearing: yaw + direction * 1.55, gait: 0, age: 0, phase: 0, wait: 4 + Math.random() * 7, pace: 4.6,
         glow: kit.glows.take(x, y + NECK, z, 0.24), halo: kit.glows.take(x, y + NECK, z, 1.15),
-        lamp: 1, want: 1, away: 0, stepped: true, dipped: false, heard: -1, from: 0, to: 0, order: 0, ending: -1, post: false,
+        lamp: 1, want: 1, away: 0, stepped: true, dipped: false, heard: -1, from: 0, to: 0, order: 0, ending: -1,
       });
       this.pause = 6;
       return;
@@ -390,6 +399,6 @@ export class Staff {
 
   dispose() {
     this.clear(true);
-    for (const g of [this.body, this.skull, this.lensG, this.postG]) g.dispose();
+    for (const g of [this.body, this.skull, this.lensG, this.postG, this.boot]) g.dispose();
   }
 }

@@ -4,12 +4,12 @@
 // stepping into the world to walk about (pointer lock, full screen, thumbs).
 // It knows nothing about React; World.tsx is a thin shell round it (and so is
 // the little test page the levels are built with).
-import { DEFAULTS, Engine, type IntroKind, type Level, type Settings, stageShare } from './engine/engine';
+import { DEFAULTS, Engine, type IntroKind, type Level, type Passage, type Settings, stageShare } from './engine/engine';
 import { clamp } from './engine/math';
 import { store } from './engine/store';
 import { Notes } from './notes';
 import type { TouchSpot } from './engine/hud';
-import { WORLDS, worldForPath, worldOf } from './engine/worlds';
+import { WORLDS, type WorldDef, worldForPath, worldOf } from './engine/worlds';
 
 // Anything the page itself owns. The scene only reacts to the gaps between.
 const UI = 'a, button, input, textarea, select, label, iframe, img, video, nav, footer, h1, h2, h3, h4, p, li, svg, [class*="glassFrame"], [class*="resinKey"], [data-world-ui]';
@@ -65,12 +65,15 @@ export class Runtime {
   world = 'overlook';
   /** the first frame has been drawn */
   live = false;
+  lost = false;
   /** between worlds */
   travelling = false;
+  private passage?: { id: string; via: Passage };
   /** the page is out of the way: looking through a telescope */
   scope = false;
   /** somebody is walking about in the world */
   exploring = false;
+  onFailure: ((reason: unknown) => void) | null = null;
   /** something the shell should re-read has changed */
   onChange: (() => void) | null = null;
   onDebugKey: (() => void) | null = null;
@@ -97,7 +100,7 @@ export class Runtime {
   private notBefore = 0;
   /** Escape has been asked of the browser for as long as the screen is filled (keys) */
   private escape = false;
-  private touches = new Map<number, { role: 'move' | 'look' | 'jump' | 'button' | 'lever'; spot: TouchSpot | null; x0: number; y0: number; x: number; y: number; t0: number; far: number }>();
+  private touches = new Map<number, { role: 'move' | 'look' | 'jump' | 'hook' | 'dash' | 'button' | 'lever'; spot: TouchSpot | null; x0: number; y0: number; x: number; y: number; t0: number; far: number }>();
   /** reads the phone's notch and home-bar margins (see insets()) */
   private probe: HTMLElement | null = null;
   private timers: number[] = [];
@@ -108,7 +111,7 @@ export class Runtime {
     this.engine = new Engine(canvas, host, { ...options.settings, motion: !still });
     const e = this.engine;
     e.onFirstFrame = () => {
-      this.live = true;
+      this.live = !this.lost;
       this.onChange?.();
     };
     e.onCursor = (pointing) => {
@@ -122,10 +125,11 @@ export class Runtime {
       this.exploring = on;
       this.onChange?.();
     };
-    e.onTravel = (id) => this.go(id);
+    e.onTravel = (id, via) => this.go(id, via);
     e.audio.onChange = () => this.onChange?.();
-    // sound is on unless it was switched off on an earlier visit (it starts at the first click, tap or key)
+    // A remembered choice. The browser may wait for the first click.
     e.audio.wanted = store.sound;
+    e.audio.station = store.station;
     e.onSound = () => this.onChange?.();
     // (the frame can change size without the window doing so: a page that was laid out before it was shown)
     e.onResize = () => {
@@ -154,11 +158,13 @@ export class Runtime {
     e.shotName = SHOTS[pathname] ?? 'home';
     e.people.route(pathname);
     const o = this.options;
-    const id = worldOf(o.world ?? worldForPath(pathname)?.id).id;
+    const def = worldOf(o.world ?? worldForPath(pathname)?.id);
     // The opening plays every time the page is opened. It is left out only with motion turned off, or when
-    // the address asks for a view of its own: a camera, to start on foot, or (see load) another time of day.
+    // the address asks for a view of its own: a camera, to start on foot, or (see mount) another time of day.
     const kind: IntroKind = !e.settings.motion ? 'none' : o.intro ?? (o.cam || o.walk ? 'none' : 'full');
-    await this.load(id, kind, o.intro ? undefined : o.mood ?? undefined);
+    const mod = await def.load();
+    if (this.disposed) return;
+    this.mount(def, mod, kind, o.intro ? undefined : o.mood ?? undefined);
     // Sound is asked for as soon as there is a world to hear, and not only at the first click: there are
     // times a browser allows it straight away (audio.ready), and it cannot say so until it is asked.
     e.audio.ready();
@@ -170,14 +176,13 @@ export class Runtime {
     }
     if (o.walk) this.enterExplore();
     e.start();
+    // A navigation can beat even the first level's import.
+    if (pathname !== window.location.pathname) this.setRoute(window.location.pathname);
   }
 
   /** `mood` is one the address asked for: the opening ends in the mood the world rests in, so if another
    *  of its moods was asked for, the opening is left out and the world simply shows that one. */
-  private async load(id: string, kind: IntroKind, mood?: string) {
-    const def = worldOf(id);
-    const mod = await def.load();
-    if (this.disposed) return;
+  private mount(def: WorldDef, mod: Awaited<ReturnType<WorldDef['load']>>, kind: IntroKind, mood?: string) {
     const level = new mod.default(this.engine);
     this.level = level;
     this.world = def.id;
@@ -192,16 +197,16 @@ export class Runtime {
 
   /** The gate was used. Worlds belong to pages, so going to a world means
    *  going to its page; the page change then brings the world up. */
-  go(id: string) {
+  go(id: string, via?: Passage) {
     const def = WORLDS.find((w) => w.id === id);
     if (!def) return;
+    this.passage = via ? { id, via } : undefined;
     if (this.onNavigate && def.path !== window.location.pathname) this.onNavigate(def.path);
     else void this.travel(def.id);
   }
 
   /** Dissolve to another world. */
   async travel(id: string) {
-    const e = this.engine;
     const def = WORLDS.find((w) => w.id === id);
     if (!def) return;
     if (this.travelling) {
@@ -209,30 +214,49 @@ export class Runtime {
       return;
     }
     if (def.id === this.world) return;
+    const via = this.passage?.id === id ? this.passage.via : undefined;
+    this.passage = undefined;
     this.travelling = true;
     this.onChange?.();
-    const walking = e.exploring;
-    e.audio.ui('travel');
-    await e.fadeTo(1, 0.9);
-    if (this.disposed) return;
-    const old = this.level;
-    this.level = null;
-    e.level = null;
-    e.hovered = null;
-    old?.dispose();
     try {
-      // a world plays its opening every time it is come to, unless you arrive on foot
-      const kind: IntroKind = !e.settings.motion ? 'none' : walking ? 'quick' : 'full';
-      await this.load(def.id, kind);
-      e.audio.ui('arrive');
-      if (walking) e.enterExplore();
+      await this.cross(def, via);
+    } catch (reason) {
+      if (!this.onFailure) throw reason;
+      this.onFailure(reason);
+      return;
     } finally {
       this.travelling = false;
-      this.onChange?.();
+      if (!this.disposed) this.onChange?.();
     }
     const next = this.wanted;
     this.wanted = null;
-    if (next && next !== this.world) void this.travel(next);
+    if (!this.disposed && next && next !== this.world) void this.travel(next);
+  }
+
+  private async cross(def: WorldDef, via?: Passage) {
+    const e = this.engine;
+    // The view through the windows changes in cloud. Keep the old scene
+    // until the other hillside is in memory, with no fade or gate sound.
+    const mod = await def.load();
+    if (this.disposed) return;
+    const walking = e.exploring;
+    const crossing = walking && via === 'lift' ? this.level?.walk?.lift?.passage() : undefined;
+    const car = walking && via ? this.level?.walk?.services?.find(l => l.bay.via === via) : undefined;
+    if (!crossing) {
+      if (!car) e.audio.ui('travel');
+      await e.fadeTo(1, this.lost ? 0 : car ? 0.361 : 0.9);
+      if (this.disposed) return;
+    }
+    const transit = car?.passage();
+    this.level = null;
+    e.releaseLevel();
+    // Escape during the fade has already handed the mouse and screen
+    // back to the page. Do not put the visitor back on foot unasked.
+    const again = walking && this.exploring;
+    const kind: IntroKind = !e.settings.motion ? 'none' : again ? 'quick' : 'full';
+    this.mount(def, mod, crossing ? 'none' : kind);
+    if (!crossing && !car) e.audio.ui('arrive');
+    if (again && this.exploring && !this.lost) e.enterExplore(via, crossing, transit);
   }
 
   /** Play the current world's opening again, from the top. */
@@ -247,7 +271,7 @@ export class Runtime {
     e.shotName = SHOTS[pathname] ?? 'home';
     // (on a project's page, whoever sits in the world behind it has something to say about it)
     e.people.route(pathname);
-    if (def && def.id !== this.world && this.level) void this.travel(def.id);
+    if (def && (this.travelling || (def.id !== this.world && this.level))) void this.travel(def.id);
     else e.goTo(e.shotName);
     this.later(() => this.frame(), 300);
   }
@@ -266,6 +290,21 @@ export class Runtime {
     this.setSound(!this.engine.audio.wanted);
   }
 
+  private tune() {
+    const e = this.engine;
+    if (e.explore.vehicle?.o.kind !== 'car') return;
+    const a = e.audio;
+    if (!a.enabled) {
+      if (!a.station) a.station = 1;
+      e.setSound(true);
+    } else {
+      a.station = a.station === 1 ? 2 : a.station === 2 ? 0 : 1;
+      a.ui(a.station ? 'pick' : 'off');
+    }
+    store.station = a.station;
+    e.hud.tuner = 2.35;
+  }
+
   /** Whether the browser can fill the screen (an iPhone cannot). */
   get canFullscreen() {
     return document.fullscreenEnabled;
@@ -276,7 +315,7 @@ export class Runtime {
   /** Step into the world. The page gets out of the way; Escape comes back. */
   enterExplore(fullscreen = false) {
     const e = this.engine;
-    if (!e.enterExplore()) return;
+    if (this.lost || this.travelling || !e.enterExplore()) return;
     // (asked for by a button of the page's: the same click reaches the window a moment later)
     this.stepping = true;
     this.later(() => (this.stepping = false), 0);
@@ -395,6 +434,11 @@ export class Runtime {
       case 'd': case 'arrowright': c.r = down ? 1 : c.r > 0 ? 0 : c.r; break;
       case 'a': case 'arrowleft': c.r = down ? -1 : c.r < 0 ? 0 : c.r; break;
       case 'shift': c.run = down; break;
+      case 'q': if (down && !e.explore.vehicle && !e.down) c.dash = true; break;
+      case 'r':
+        if (down && e.explore.vehicle) this.tune();
+        c.hook = down && !e.explore.vehicle && !e.down;
+        break;
       case 'c': case 'control': c.up = down ? -1 : c.up < 0 ? 0 : c.up; break;
       case ' ':
         c.jump = down;
@@ -402,11 +446,16 @@ export class Runtime {
         break;
       case 'e': case 'enter': if (down) e.use(); break;
       case 'f': if (down) this.fullscreen(); break;
+      case 'm': if (down) this.toggleSound(); break;
       case 'v': if (down) e.explore.seat = !e.explore.seat; break;
-      case 'h':
-        // the horn of whatever is being driven; on foot, the reminder of which keys do what
-        if (down && e.explore.vehicle) c.horn = true;
-        else if (down) e.explore.hint = 10;
+      case 'h': case '/': case '?':
+        if (!down) break;
+        if (key.toLowerCase() === 'h' && e.explore.vehicle) c.horn = true;
+        else {
+          const open = e.explore.hint > 0 && e.explore.help;
+          e.explore.help = !open;
+          e.explore.hint = open ? 0 : 12;
+        }
         break;
       case 'escape': if (down) this.exitExplore(); break;
       default: return false;
@@ -520,7 +569,7 @@ export class Runtime {
     // not count every one of those (audio.wake), so all of them ask, before anything on the page can
     // keep the event to itself, until the sound is out.
     const wake = () => {
-      e.audio.wake();
+      if (!this.lost) e.audio.wake();
     };
     for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) on(window, type, wake, { capture: true, passive: true });
     /** The stick, pushed to a place on the frame: work out what it is asking for. */
@@ -583,20 +632,44 @@ export class Runtime {
       e.hud.leverBrake = braking;
     };
 
+    on(window, 'contextmenu', (ev: MouseEvent) => {
+      if (e.exploring && !this.notes.writing && !overUi(ev.target)) ev.preventDefault();
+    });
+    // Back reveals the page on pointerup. Its follow-up click can land
+    // on the newly uncovered Home link. Consume just that click in capture,
+    // before it reaches the page. A fresh press always stands on its own.
+    let back: { x: number; y: number } | null = null;
+    on(window, 'click', (ev: MouseEvent) => {
+      const tap = back;
+      back = null;
+      if (!tap || !ev.detail || Math.hypot(tap.x - ev.clientX, tap.y - ev.clientY) > 8) return;
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+    }, { capture: true });
     on(window, 'pointerdown', (ev: PointerEvent) => {
+      back = null;
       e.touch = ev.pointerType === 'touch';
       // (while a note is being written the world is held: nothing in it is touched, pressed or looked round)
       if (this.notes.writing) return;
+      if (e.exploring && !e.explore.vehicle && !e.touch && ev.button === 2 && !overUi(ev.target)) {
+        this.walkKey('r', true);
+        ev.preventDefault();
+        return;
+      }
       if (e.exploring && e.touch) {
         const hud = e.hud;
         const [fx, fy] = e.frameXY(ev.clientX, ev.clientY);
         const spot = hud.menu ? null : hud.touchSpot(fx, fy);
-        const t = { role: 'look' as 'move' | 'look' | 'jump' | 'button' | 'lever', spot, x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY, t0: performance.now(), far: 0 };
+        const t = { role: 'look' as 'move' | 'look' | 'jump' | 'hook' | 'dash' | 'button' | 'lever', spot, x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY, t0: performance.now(), far: 0 };
         const moving = Array.from(this.touches.values()).some((o) => o.role === 'move');
         if (spot === 'throttle') {
           t.role = 'lever';
           hud.leverHeld = true;
           pushLever(fy);
+        } else if (spot === 'dash' || spot === 'hook') {
+          // Like Jump these are also a surface to look around on.
+          t.role = spot;
+          this.walkKey(spot === 'dash' ? 'q' : 'r', true);
         } else if (spot === 'jump') {
           // (the same thumb can go on to look about; the button stays down until it lifts)
           t.role = 'jump';
@@ -616,6 +689,7 @@ export class Runtime {
       if ((e.free.on || e.exploring) && !overUi(ev.target)) this.drag = true;
     });
     const up = (ev: PointerEvent) => {
+      if (ev.button === 2 || (ev.type === 'pointercancel' && ev.pointerType !== 'touch')) this.walkKey('r', false);
       this.drag = false;
       const t = this.touches.get(ev.pointerId);
       if (!t) return;
@@ -633,6 +707,10 @@ export class Runtime {
         e.controls.f = 0;
         return;
       }
+      if (t.role === 'dash' || t.role === 'hook') {
+        this.walkKey(t.role === 'dash' ? 'q' : 'r', false);
+        return;
+      }
       if (t.role === 'jump') {
         hud.jumpHeld = false;
         this.walkKey(' ', false);
@@ -643,8 +721,10 @@ export class Runtime {
         // (a browser only lets the screen be filled as a finger lifts, so that is when all of these act)
         if (ev.type !== 'pointerup' || t.far > 30) return;
         e.audio.ui('pick');
-        if (t.spot === 'back') this.exitExplore();
-        else if (t.spot === 'full') this.fullscreen();
+        if (t.spot === 'back') {
+          back = { x: ev.clientX, y: ev.clientY };
+          this.exitExplore();
+        } else if (t.spot === 'full') this.fullscreen();
         else if (t.spot === 'note') this.note();
         else if (t.spot === 'out') {
           if (e.down) e.rise();
@@ -652,10 +732,11 @@ export class Runtime {
         }
         else if (t.spot === 'view') e.explore.seat = !e.explore.seat;
         else if (t.spot === 'horn') e.controls.horn = true;
+        else if (t.spot === 'radio') this.tune();
         return;
       }
       // a touch that did not go anywhere is a tap: choose from the menu, or use what is in front
-      if (t.far > 12 || performance.now() - t.t0 > 350) return;
+      if (ev.type !== 'pointerup' || t.far > 12 || performance.now() - t.t0 > 350) return;
       if (hud.menu) {
         const [fx, fy] = e.frameXY(ev.clientX, ev.clientY);
         hud.click(fx, fy);
@@ -670,6 +751,8 @@ export class Runtime {
     on(window, 'pointermove', (ev: PointerEvent) => {
       e.touch = ev.pointerType === 'touch';
       if (this.notes.writing) return;
+      // A change of buttons while another is held arrives as a move.
+      if (e.exploring && !e.explore.vehicle && !e.touch && ev.button === 2 && !overUi(ev.target)) this.walkKey('r', !!(ev.buttons & 2));
       const t = this.touches.get(ev.pointerId);
       if (t && e.exploring) {
         const dx = ev.clientX - t.x;
@@ -722,7 +805,7 @@ export class Runtime {
     });
     on(document.documentElement, 'pointerleave', () => e.clearPointer());
     on(window, 'click', (ev: MouseEvent) => {
-      if (this.stepping || this.notes.writing) return;
+      if (this.lost || this.stepping || this.notes.writing) return;
       if (e.exploring) {
         if (e.touch) return;                          // taps are handled as touches
         if (!this.locked && !document.pointerLockElement) this.lock();
@@ -767,7 +850,7 @@ export class Runtime {
       window.location.reload();
     });
     on(window, 'keydown', (ev: KeyboardEvent) => {
-      if (ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+      if (this.lost || ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement || ev.metaKey || ev.ctrlKey || ev.altKey) return;
       const f = e.free;
       // (whatever a note cost of the mouse and the full screen comes back with the next key that is pressed)
       if (ev.key !== 'Escape') this.retake();
@@ -797,13 +880,27 @@ export class Runtime {
       if (e.free.on) this.flyKey(ev.key, false);
       if (e.exploring) this.walkKey(ev.key, false);
     });
-    on(window, 'blur', () => Object.assign(e.controls, { f: 0, r: 0, run: false, jump: false, up: 0, stick: 0 }));
+    on(window, 'blur', () => {
+      Object.assign(e.controls, { f: 0, r: 0, run: false, jump: false, up: 0, stick: 0 });
+      this.touches.clear();
+      e.hud.jumpHeld = e.hud.stick.held = this.drag = false;
+      e.dropLine();
+    });
     const lost = () => {
+      this.lost = true;
       this.live = false;
+      e.exitScope();
+      this.exitExplore();
+      e.stop();
+      e.audio.pause(true);
+      document.documentElement.style.cursor = '';
       this.onChange?.();
     };
     const restored = () => {
-      this.live = true;
+      this.lost = false;
+      this.live = !!this.level;
+      e.audio.pause(document.hidden);
+      if (!document.hidden) e.start();
       this.onChange?.();
     };
     on(this.canvas, 'webglcontextlost', lost);
@@ -838,7 +935,10 @@ export class Runtime {
   }
 
   dispose() {
+    if (this.disposed) return;
     this.disposed = true;
+    this.onChange = null;
+    this.exitExplore();
     this.undo.forEach((f) => f());
     this.timers.forEach((t) => window.clearTimeout(t));
     cancelAnimationFrame(this.framing);

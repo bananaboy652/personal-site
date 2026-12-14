@@ -1,11 +1,12 @@
+import { FORK, serviceRoad } from './serviceRoad';
+import { scarp } from './scarp';
+import { cutting } from './cutting';
+import { passWalk } from './passWalk';
+import { onTrace } from './traverse';
 // THE SWITCHBACK, FURTHER AFIELD
-// Everything that is only there for somebody who steps into the scene and goes
-// somewhere: the loop bridge down from the lay-by, the road below made into
-// something a truck can be driven on, the town at the bottom with three doors
-// waiting on a parcel, the things that are not on the way to anywhere, and up
-// the closed road the other way, the airfield (see airfield.ts).
-// It all hangs on one group that is hidden unless somebody is walking about,
-// and its lights are out then too: the framed view never sees any of it.
+// The valley is visible from the lay-by. Close up, the bridge carries
+// the road to the bath and down to the town on the ice. The closed
+// road in the other direction climbs to the airfield.
 import { type Group, type Material, Mesh, type ShaderMaterial, Vector3 } from 'three';
 import { person } from '../../cast/human';
 import type { BakedLight } from '../../engine/builder';
@@ -13,34 +14,33 @@ import { Builder } from '../../engine/builder';
 import { Deck, DeckShape } from '../../engine/deck';
 import type { Engine, Interactable } from '../../engine/engine';
 import { Figure } from '../../engine/figure';
-import { G } from '../../engine/font';
 import type { GlowBatch, Particles } from '../../engine/fx';
-import { EMBER as HUD_EMBER, type Hud, INK, MUTED } from '../../engine/hud';
+import type { Hud } from '../../engine/hud';
 import type { FarTower, Gate } from '../../engine/kit';
-import { type RGB, clamp, lerp, smooth } from '../../engine/math';
+import { type RGB, clamp, hash2, lerp, mixRGB, smooth } from '../../engine/math';
+import type { Roofs } from '../../engine/roofs';
 import { Plane } from '../../engine/plane';
 import type { Player, Vehicle } from '../../engine/player';
 import { psxMaterial } from '../../engine/shaders';
-import { store } from '../../engine/store';
 import type { Surface } from '../../engine/surface';
 import type { Textures } from '../../engine/textures';
 import { type Airfield, STRIP, buildAirfield, buildSock } from './airfield';
 import type { Drive } from './drive';
 import { Bath, bathNook } from './bath';
+import { Garden } from './garden';
 import { type Wreck, buildWreck } from './finds';
-import type { Truck } from './props';
 import { type Ground, Hull, LOOP_GATE_AZ, type P3, ROAD, ROAD_W, across, banks, benchPath, descentPath, inGap, loopEnds, loopPath, loopWorks, nearest, poles, ribbon } from './road';
 import { Rail } from './ride';
-import { Run } from './run';
 import { Passage, type Shrine, buildShrine } from './shrine';
-import { D, FLOOR, at, nOf, polar, railLine, riverN, tOf, springGlade } from './terrain';
+import { D, FLOOR, at, biome, nOf, polar, railLine, riverN, rillAt, tOf, springGlade } from './terrain';
 import type { LocalTextures } from './textures';
 import { BRIDGE, ICE_Y, MAIN_T, RIVER_HALF, type Spark, type Town, buildLevees } from './town';
-import { Wayside, heapSites, ridgeBy } from './wayside';
+import { Wayside, heapSites, ridgeBy, standard } from './wayside';
 
 export interface Ctx {
+  roofs: Roofs;
   engine: Engine;
-  /** hung in the world, but only shown while somebody is walking about */
+  /** the valley, visible from the lay-by and on foot */
   root: Group;
   tex: Textures;
   local: LocalTextures;
@@ -49,7 +49,6 @@ export interface Ctx {
   /** the height of the land as it is drawn */
   floor(x: number, z: number): number;
   puffs: Particles;
-  truck: Truck;
   drive: Drive;
   gate: Gate;
   /** where the gate stands (the middle of its threshold), and the way it faces */
@@ -64,10 +63,8 @@ export interface Ctx {
   lamps: BakedLight[];
   /** where the train's nose is along the line, and whether one is passing */
   train(): { t: number; on: boolean };
-  /** The night's one train, as the level keeps it: where its nose is along the line, how long until it
-   *  comes again when it is away, how long it has still to stand at the platform, and whether it has
-   *  left for good with somebody aboard (ride.ts). */
-  line: { t: number; wait: number; dwell: number; gone: boolean };
+  /** One train, measured along the rails from the valley survey origin. */
+  line: { t: number; wait: number; dwell: number };
   whistle(): void;
   rand(): number;
 }
@@ -85,7 +82,7 @@ const WARM: RGB = [1.5, 0.9, 0.42];
 const LANTERNS = 34;
 
 /** where the town's streets come out into its main street (t, n): the plough leaves no ridge across them */
-const MOUTHS: [number, number][] = [[MAIN_T, 2283], [MAIN_T, 2350.5]];
+const MOUTHS: [number, number][] = [FORK, [MAIN_T, 623], [MAIN_T, 690.5]];
 
 const v3 = (p: P3, lift = 0) => new Vector3(p.x, p.y + lift, p.z);
 
@@ -95,30 +92,20 @@ const PLOUGHMAN = person(
   { tee: '#e0762c', mark: '#f4ead8', markShape: 'moon', sleeve: 2, loose: 1.2, cargo: '#27303e', belt: '#14181e', console: '#30323a' },
 );
 
-// What this world remembers between visits that is nobody's business but its
-// own: 'round' once the three parcels have been delivered, 'shrine' once the
-// old one has.
-const kept = () => store.notes('switchback');
-const keep = (what: string) => store.note('switchback', what);
-
 export class Afield {
   readonly interactables: Interactable[] = [];
   readonly shrine: Shrine;
+  readonly garden: Garden;
   /** the road down, as it is driven: from where the bench road runs into it to the foot of the bridge in the town */
   readonly road: P3[];
+  private roadside: ReturnType<typeof cutting>;
   /** how far down it the plough turns off into the yard in front of the lower shrine, at the top of its beat */
   top = 0;
   /** the loop bridge down from the lay-by, and the road from its foot to the old road */
   readonly loopWay: P3[];
   readonly benchWay: P3[];
-  /** which of the three doors have had their parcel */
-  readonly done = [false, false, false];
-  /** the parcel in the wreck: 0 still there, 1 being carried, 2 left at the shrine */
-  old = 0;
   /** the ski plane on the snowfield behind the spur (see airfield.ts): something else to drive */
   readonly plane: Plane;
-  /** the round against the clock (see run.ts), and what is in the road to be driven at on the way (see wayside.ts) */
-  readonly run: Run;
   private wayside: Wayside;
 
   private town: Town;
@@ -132,7 +119,7 @@ export class Afield {
   private darkMats: ShaderMaterial[] = [];
   private warm = [0, 0, 0];
   private windows: number[][] = [];
-  private still = [0, 0, 0];
+  private answering = [0, 0, 0];
   /** the shrine's three stones and the gate on its stage: a way to the other places (shrine.ts) */
   private passage: Passage;
   private hearth = 0;
@@ -140,11 +127,8 @@ export class Afield {
   private blinker = 0;
   private lanterns: { id: number; x: number; y: number; z: number; vy: number; seed: number; t: number }[] = [];
   private lanternT = -1;
-  private manifest = 0;
   private atGate = false;
   private shown = false;
-  /** what has been done here on earlier visits (see `kept`) */
-  private memory = kept();
   /** how far along the road each of its points is; and how far round the yard each point of the plough's way there */
   private roadAt: number[] = [];
   private loopAt: number[] = [];
@@ -194,18 +178,15 @@ export class Afield {
     };
     hull.add(snowB, () => banks(snowB, road, 7.6, BANK, floor, 3.8, windrow(road, () => c.loop)), true, false);
     poles(bits, road, 7.6, 58);
+    serviceRoad(road, floor, hull, snowB, bits);
     // its lamps were only ever lights hanging in the air: give each a standard to hang from
     c.lamps.forEach((l, i) => {
       const [x, ly, z] = l.pos;
       const top = ly + 2.5;                                 // where its glow is
-      const n = nearest(road, x, z);
-      const [ax, az] = across(road, n.i);
-      const side = i % 2 ? 1 : -1;
-      const p = road[n.i];
-      const [px, pz] = [lerp(p.x, road[n.i + 1].x, n.k) + ax * 4.5 * side, lerp(p.z, road[n.i + 1].z, n.k) + az * 4.5 * side];
+      const { x: px, z: pz, y } = standard(road, heaps, x, z, i);
       const reach = Math.hypot(x - px, z - pz);
       const steel: RGB = [0.36, 0.38, 0.46];
-      hull.add(conc, () => conc.reset().translate(px, n.y - 2.4, pz).box(0.2, top - n.y + 2.6, 0.2, steel), false);
+      hull.add(conc, () => conc.reset().translate(px, y - 2.4, pz).box(0.2, top - y + 2.6, 0.2, steel), false);
       conc.reset().translate(px, top + 0.14, pz).rotateY(Math.atan2(x - px, z - pz)).translate(0, 0, reach / 2).box(0.1, 0.1, reach + 0.3, steel);
       conc.reset().translate(x, top + 0.02, z).box(0.42, 0.12, 0.42, [0.26, 0.28, 0.34]);
     });
@@ -215,7 +196,7 @@ export class Afield {
     const [ex, ez] = at(47, 26);
     const landing = Math.max(floor(ex, ez), floor(ex + D[0] * 2.7, ez + D[1] * 2.7), floor(ex - D[0] * 2.7, ez - D[1] * 2.7)) + 0.45;
     // (it sets off clear of the snow that is heaped along the rim)
-    const rim = Math.max(...[20.3, 20.9, 21.4, 21.8, 22.2].map((r) => floor(...polar(LOOP_GATE_AZ, r)))) + 0.2;
+    const rim = Math.max(...[20.3, 20.9, 21.4, 21.8, 22.2].map((r) => floor(...polar(LOOP_GATE_AZ, r)))) + 0.322;
     const loop = loopPath(rim, landing);
     this.loopWay = loop.pts;
     hull.add(roadB, () => ribbon(roadB, loop.pts, ROAD_W, DECK));
@@ -236,29 +217,44 @@ export class Afield {
       const h = ROAD_W / 2 + 0.16;
       const cA: RGB = [0.62, 0.65, 0.74];
       const cB: RGB = [0.86, 0.89, 0.98];
-      // The run-in from the lay-by: the road's surface carried back onto the lay-by's own packed snow
-      // and lost in it. Where it meets the deck it is the deck's colour; over a few lengths back, and
-      // out to either side, it pales to the lay-by's, so that there is no edge to it anywhere. (It was
-      // one dark slab, square at every corner.) The middle of it is the ramp that feet and wheels climb.
+      // Dirty snow between the ploughed apron and the bridge deck.
+      // The four ruts continue onto the snow and peter out at
+      // different lengths, as tyres spread out to make the turn.
       {
         const w = ROAD_W / 2;
-        const LAY: RGB = [0.69, 0.74, 0.9];
-        const back = [0, 1.2, 3.2, 5.8];                       // metres back the way the bridge has come
-        const tone: RGB[] = [DECK, [0.46, 0.49, 0.62], [0.6, 0.65, 0.8], LAY];
-        const far = (s: number) => floor(p0.x + ax * w * s - az * 3.2, p0.z + az * w * s + ax * 3.2) + 0.03;
-        const at0 = (s: number, k: number): [number, number, number] => {
-          const [x, z] = [p0.x + ax * w * s - az * back[k], p0.z + az * w * s + ax * back[k]];
-          const g = floor(x, z) + (Math.abs(s) > 1 ? 0.02 : 0.03);
-          // (down from the deck to the lay-by in one even fall, and on the lay-by's own surface after that)
-          return [x, k === 0 ? (Math.abs(s) > 1 ? g : p0.y) : back[k] < 3.2 && Math.abs(s) <= 1 ? Math.max(g, lerp(p0.y, far(s), back[k] / 3.2)) : g, z];
+        const back = [0, 0.9, 1.99, 3.21, 4.33, 5.22, 6.34];
+        const at0 = (offset: number, k: number): [number, number, number] => {
+          const x = p0.x + ax * offset;
+          const z = p0.z + az * offset;
+          const end = floor(x - az * 4.33, z + ax * 4.33) + 0.024;
+          const u = x - az * back[k], v = z + ax * back[k];
+          const land = floor(u, v) + 0.024;
+          const y = k < 4 ? Math.max(land, lerp(p0.y, end, back[k] / 4.33)) : land;
+          return [u, y, v];
         };
-        const out = 1 + 1.5 / w;
+        const section = (i: number, k: number) => {
+          const offset = w * (i / 9 - 1);
+          const out = Math.abs(offset) > w;
+          const pos = at0(offset, k);
+          const noise = hash2(i, k, 82);
+          const dirty = 0.11 + 0.58 * Math.abs(offset) / w;
+          const track = Math.abs(Math.abs(Math.abs(offset / w) - 0.46) - 0.2) < 0.081;
+          const fade = smooth(0, track ? 5.78 : 4.13, back[k] + noise * 0.9);
+          const lay = biome(pos[0], pos[2], 0, 0.5);
+          if (out) pos[1] = floor(pos[0], pos[2]) + 0.016;
+          const grey = (track ? 0.124 : 0.202) + 0.063 * noise + 0.08 * dirty;
+          const c = mixRGB([grey, grey * 1.07, grey * 1.29], lay, out ? 1 : fade);
+          return { pos, c };
+        };
+        snowB.reset();
         for (let k = 0; k + 1 < back.length; k++) {
-          hull.add(roadB, () => roadB.reset().quad(at0(-1, k + 1), at0(1, k + 1), at0(1, k), at0(-1, k), [0, k * 0.4, 1, k * 0.4 + 0.4], tone[k + 1], tone[k + 1], tone[k], tone[k]));
-          // (beside it, from where the parapets' piers are passed: thinning out sideways to nothing)
-          if (k > 0) {
-            roadB.reset().quad(at0(1, k + 1), at0(out, k + 1), at0(out, k), at0(1, k), [0, 0, 0.4, 0.4], tone[k + 1], LAY, LAY, tone[k]);
-            roadB.reset().quad(at0(-out, k + 1), at0(-1, k + 1), at0(-1, k), at0(-out, k), [0, 0, 0.4, 0.4], LAY, tone[k + 1], tone[k], LAY);
+          const shoulder = k > 0 ? 4 : 0;
+          for (let i = -shoulder; i < 18 + shoulder; i++) {
+            const a = section(i, k + 1), b = section(i + 1, k + 1);
+            const c = section(i + 1, k), d = section(i, k);
+            const lay = () => snowB.quad(a.pos, b.pos, c.pos, d.pos, [i / 15, back[k] / 5, (i + 1) / 15, back[k + 1] / 5], a.c, b.c, c.c, d.c);
+            if (i >= 0 && i < 18) hull.add(snowB, lay, true, false);
+            else lay();
           }
         }
       }
@@ -329,7 +325,12 @@ export class Afield {
 
     /* ---- off the road ---- */
 
-    this.bath = new Bath({ engine, root, tex, glows, drive: c.drive, bench }, kit);
+    this.bath = new Bath({ engine, root, tex, glows, roofs: c.roofs, drive: c.drive, bench }, kit);
+    this.garden = new Garden(c, this.bath.level.t);
+    passWalk(c);
+    scarp(c, this.bath.level.t);
+    this.roadside = cutting(c, road);
+    this.interactables.push(...this.garden.interactables);
     lights.push(...this.bath.lights);
     this.wreck = buildWreck(kit);
     this.blinker = glows.add(this.wreck.blinker.x, this.wreck.blinker.y, this.wreck.blinker.z, 0.75, [0, 0, 0]);
@@ -383,8 +384,8 @@ export class Afield {
       hull.commit(ground, b, mesh.geometry);
       return mesh;
     };
-    add(roadB, psxMaterial(shared, { map: local.snow, vertexColors: true, baked: true, texFade: [80, 300] }));
-    add(snowB, psxMaterial(shared, { map: local.snow, vertexColors: true, baked: true, texFade: [60, 240] }));
+    add(roadB, psxMaterial(shared, { map: local.grit, roadShade: true, vertexColors: true, baked: true, texFade: [80, 300] }));
+    add(snowB, psxMaterial(shared, { map: local.snow, roadShade: true, vertexColors: true, baked: true, texFade: [60, 240] }));
     {
       // The drifts and the cracks lie a finger's breadth over the ice. From a height, or a long way off,
       // that is less than the depth buffer can tell apart, and they flickered against it: so they are
@@ -396,10 +397,10 @@ export class Afield {
       frost.bake(lights);
       add(frost, mat);
     }
-    add(conc, psxMaterial(shared, { map: local.concrete, vertexColors: true, baked: true, twoSided: true, texFade: [140, 420] }));
+    add(conc, psxMaterial(shared, { roadShade: true, map: local.concrete, vertexColors: true, baked: true, twoSided: true, texFade: [140, 420] }));
     add(wood, psxMaterial(shared, { map: tex.wood, vertexColors: true, baked: true, twoSided: true }));
     add(bits, psxMaterial(shared, { map: local.panel, vertexColors: true, baked: true }));
-    add(lit, psxMaterial(shared, { map: local.house, vertexColors: true, baked: true, emissive: [1.2, 0.8, 0.4] }));
+    add(lit, psxMaterial(shared, { map: local.house, vertexColors: true, baked: true, emissive: [0.058, 0.081, 0.105] }));
     dark.forEach((b, i) => {
       const mat = psxMaterial(shared, { map: local.house, vertexColors: true, baked: true, emissive: [0.02, 0.03, 0.05] });
       add(b, mat);
@@ -499,18 +500,14 @@ export class Afield {
     // (the strip is snow like the field round it, but packed: said here so that it is plain what it is)
     boxed(field.strip, STRIP.width / 2 + 0.4, 'snow');
 
-    // The round against the clock, and what there is in the road to drive at on the way down. A truck
-    // that is to go again is set down in the lay-by a few lengths short of the bridge, pointing down it.
-    {
-      const [l0, l1] = [loop.pts[0], loop.pts[1]];
-      const ll = Math.hypot(l1.x - l0.x, l1.z - l0.z);
-      const [sx, sz] = [l0.x - ((l1.x - l0.x) / ll) * 8, l0.z - ((l1.z - l0.z) / ll) * 8];
-      const start = { x: sx, y: floor(sx, sz), z: sz, heading: (Math.atan2(l1.x - l0.x, -(l1.z - l0.z)) * 180) / Math.PI };
-      this.run = new Run({ engine, truck: c.drive.vehicle, loop: loop.pts, start, wayside: () => this.wayside });
-      this.wayside = new Wayside({ engine, root, local, glows, ground, puffs: c.puffs, road, heaps, lamps: c.lamps, on: this.run.on });
-      this.interactables.push(...this.wayside.interactables);
-    }
-
+    this.wayside = new Wayside({
+      engine, root, local, glows, ground, puffs: c.puffs, road, heaps, lamps: c.lamps,
+      on: {
+        down: (flying) => engine.audio.chime(flying ? 14 : 7, { gain: 0.026, decay: 0.44, octave: 1 }),
+        strike: () => this.release(),
+      },
+    });
+    this.interactables.push(...this.wayside.interactables);
     this.things();
     this.interactables.push(...this.rail.interactables);
   }
@@ -532,8 +529,11 @@ export class Afield {
 
   private groundAt(x: number, z: number, y: number): Surface {
     // (the station's boards and stone, and the floor of the train wherever it is)
-    const own = this.rail.surfaceAt(x, z, y);
+    const own = this.garden.surface(x, z, y) ?? this.rail.surfaceAt(x, z, y);
+    if (onTrace(tOf(x, z), nOf(x, z), 1.13, y)) return 'wood';
     if (own) return own;
+    const up = -7.6 - nOf(x, z);
+    if (up > 0.67 && up < 35 && Math.abs(tOf(x, z) - rillAt(up)) < 0.727 + up * 0.051) return 'ice';
     if (y < FLOOR + 12) {
       const t = tOf(x, z);
       const n = nOf(x, z);
@@ -559,10 +559,6 @@ export class Afield {
     this.lamps.push({ id: this.c.glows.add(at0.x, at0.y, at0.z, size, [0, 0, 0]), color, flame });
   }
 
-  get delivered() {
-    return this.done.filter(Boolean).length;
-  }
-
   /* ---- things you can do out there ---- */
 
   private say(lines: string[], seconds = 5) {
@@ -586,23 +582,21 @@ export class Afield {
     town.addresses.forEach((ad, i) => {
       this.interactables.push({
         id: `door-${i}`,
-        label: () => (this.done[i] ? ad.name : `${ad.name}: waiting on a parcel`),
+        label: 'Knock',
         center: v3(ad.door, 0.9),
         radius: 1.2,
-        reach: 10,
+        reach: 3,
         walkOnly: true,
         marker: false,
         onClick: () => this.knock(i),
       });
     });
     this.interactables.push(
-      { id: 'depot', label: 'The depot', center: v3(town.depot), radius: 1.4, walkOnly: true, marker: false, onClick: () => this.depot() },
+      { id: 'depot', label: 'Unmoor the lanterns', center: v3(town.depot), radius: 1.4, walkOnly: true, marker: false, onClick: () => this.release() },
       ...this.bath.interactables,
-      { id: 'wreck', label: () => (this.old ? 'The old truck' : 'Look in the cab'), center: v3(this.wreck.cab), radius: 1.0, reach: 6, walkOnly: true, marker: false, onClick: () => this.search() },
-      { id: 'notice', label: 'Read the notice', center: v3(this.shrine.notice), radius: 0.6, walkOnly: true, marker: false, onClick: () => this.readNotice() },
+      { id: 'wreck', label: 'Try the radio', center: v3(this.wreck.cab), radius: 1.0, reach: 6, walkOnly: true, marker: false, onClick: () => this.tune() },
       { id: 'bell', label: 'Ring the bell', center: v3(this.shrine.bell), radius: 0.45, walkOnly: true, marker: false, onClick: () => this.ring() },
-      { id: 'offering', label: () => (this.old === 1 ? 'Leave the old parcel' : 'The offering box'), center: v3(this.shrine.box), radius: 0.6, walkOnly: true, marker: false, onClick: () => this.offer() },
-      { id: 'hearth', label: 'The little house', center: v3(this.shrine.hearth), radius: 0.5, walkOnly: true, marker: false, onClick: () => this.readHearth() },
+      { id: 'offering', label: 'Toss a coin', center: v3(this.shrine.box), radius: 0.6, walkOnly: true, marker: false, onClick: () => this.offer() },
     );
     const e = this.c.engine;
     const bench = this.shrine.bench;
@@ -633,73 +627,35 @@ export class Afield {
     this.say(['"Road closed for the winter."', '"Airfield: follow the lamps down."'], 6);
   }
 
-  private depot() {
-    this.manifest = 8;
-    this.c.engine.audio.noise({ dur: 0.05, gain: 0.08, f: 500, q: 2 });
-    // (somebody who has done the round before is known here)
-    if (this.memory.includes('round') && this.delivered < 3) this.say(['"You again. Same three as ever:"', '"No. 3, the bakery, the station."']);
-    else this.say(['"Last round of the night:"', '"No. 3, the bakery, the station."']);
-  }
-
-  private readNotice() {
-    this.c.engine.audio.noise({ dur: 0.014, gain: 0.05, f: 2000, q: 3.5 });
-    this.say(['"To the shrine. Mind the steps."', '"If lost, follow the fox."']);
-  }
-
-  /** Somebody is at a door. If the truck is outside, that is the parcel. */
+  // Knock once and someone crosses to the door. Knock again while the light
+  // is still on and they return the rhythm you're playing on the wood.
   private knock(i: number) {
     const a = this.c.engine.audio;
-    const ad = this.town.addresses[i];
-    for (const at0 of [0, 0.16]) a.tone({ f: [190, 150], dur: 0.06, gain: 0.07, at: at0, lp: 600 });
-    if (this.done[i]) return this.say([`${ad.name}: all is well`], 3);
-    const v = this.c.drive.vehicle;
-    if (Math.hypot(v.x - ad.stop.x, v.z - ad.stop.z) < 16) return this.deliver(i);
-    this.say([`${ad.name}: nobody answers`, 'The parcel is on the truck'], 4);
+    const lit = this.answering[i] > 0 && this.answering[i] < 9;
+    const f = [152, 133, 208][i];
+    a.noise({ dur: 0.037, gain: 0.15, f: 1100, q: 1.5 });
+    a.tone({ f: [f * 1.4, f], dur: 0.105, gain: 0.105, type: 'triangle', lp: 620 });
+    if (lit) {
+      a.tone({ f: [f * 0.94, f * 0.8], dur: 0.12, gain: 0.06, type: 'triangle', lp: 320, at: 0.68, send: 0.4 });
+      a.noise({ dur: 0.05, gain: 0.032, f: 530, at: 0.68 });
+    }
+    if (!this.answering[i] || lit) this.answering[i] = lit ? 8.9 : 10.1 + i * 0.32;
   }
 
-  deliver(i: number) {
-    if (this.done[i]) return;
-    const e = this.c.engine;
-    const a = e.audio;
-    const ad = this.town.addresses[i];
-    this.done[i] = true;
-    const n = this.delivered;
-    this.c.truck.parcels.forEach((p, k) => (p.visible = k >= n));
-    this.manifest = 9;
-    this.run.drop(ad.name, 3 - n);
-    // a knock, the door, and the lights coming on
-    for (const at0 of [0, 0.16]) a.tone({ f: [190, 150], dur: 0.06, gain: 0.07, at: at0, lp: 600 });
-    a.noise({ dur: 0.12, gain: 0.1, type: 'lowpass', f: 500, at: 0.5 });
-    [0, 7, 12, 14 + i * 2].forEach((s, k) => a.chime(s, { at: 0.75 + k * 0.11, gain: 0.09 }));
-    e.hud.toast(`${ad.name}:`, 6);
-    e.hud.toast(ad.thanks, 6);
-    if (n < 3) e.hud.toast(n === 2 ? 'One to go' : 'Two to go', 6);
-    else this.lastOne();
-  }
-
-  /** The round is done: the town lets its lanterns go, and the tower sees them. */
-  private lastOne() {
-    const e = this.c.engine;
-    const a = e.audio;
-    this.lanternT = 0;
-    keep('round');
-    this.memory = kept();
-    // (on the clock, the run has already said so, and what the time was)
-    if (this.run.state !== 'done') e.hud.toast('The round is done', 6);
-    [0, 2, 7, 9, 14, 12, 19].forEach((s, k) => a.chime(s, { at: 1.6 + k * 0.42, gain: 0.08, decay: 4.5 }));
-    a.tone({ f: [a.hz(-12), a.hz(0)], dur: 3.2, type: 'sine', gain: 0.07, attack: 1.4, at: 1.2, send: 0.9 });
-  }
-
-  private search() {
+  private release() {
+    if (this.lanternT >= 0) return;
     const a = this.c.engine.audio;
-    a.noise({ dur: 0.2, gain: 0.07, f: [700, 300], q: 1.2 });
-    a.tone({ f: [140, 90], dur: 0.25, type: 'sawtooth', gain: 0.025, lp: 400, at: 0.1 });
-    if (this.old === 1) return this.say(['Its last parcel is under your arm', 'Label: "The shrine, above the bend"'], 5);
-    if (this.old) return this.say(['The same truck as yours, years older', 'Somebody took the bend too fast'], 5);
-    this.old = 1;
-    this.manifest = 12;
-    this.say(['A delivery note, years old:', '"Three places. Three parcels."', '"One tower."'], 7);
-    a.chime(-5, { at: 0.5, gain: 0.08, decay: 3 });
+    this.lanternT = 0;
+    [0, 2, 7, 9, 14, 12, 19].forEach((s, k) => a.chime(s, { at: 1.6 + k * 0.42, gain: 0.045, decay: 4.5 }));
+    a.tone({ f: [a.hz(-12), a.hz(0)], dur: 3.2, type: 'sine', gain: 0.035, attack: 1.4, at: 1.2, send: 0.9 });
+  }
+
+  private tune() {
+    const a = this.c.engine.audio;
+    a.noise({ dur: 0.045, gain: 0.065, f: 2630, q: 1 });
+    a.noise({ dur: 2.6, gain: 0.046, f: [1700, 710], q: 0.8, at: 0.16 });
+    a.tone({ f: [3250, 350], dur: 0.47, gain: 0.018, at: 0.21 });
+    for (const at of [0.8, 0.95, 1.4, 1.7]) a.tone({ f: 806, type: 'square', dur: 0.09, gain: 0.017, lp: 1000, send: 0.38, at });
   }
 
   private ring() {
@@ -712,29 +668,12 @@ export class Afield {
 
   private offer() {
     const a = this.c.engine.audio;
-    if (this.old !== 1) {
-      a.noise({ dur: 0.03, gain: 0.06, f: 1400, q: 2 });
-      if (this.old === 2) return this.say(['The parcel is theirs now']);
-      // (nothing to leave: what it is waiting for is on the slip stuck to it, and where that went)
-      this.passage.shout('The box is owed one parcel.', 'It is below the bend.');
-      return this.say(['A delivery slip, years old:', '"One parcel. Truck left the road."'], 6);
+    for (const at of [0.1, 0.27, 0.32, 0.34]) {
+      a.noise({ dur: 0.018, gain: 0.06, f: 4100, q: 1, at });
+      a.tone({ f: [2900, 3010], dur: 0.15, gain: 0.055 - at / 9, at, send: 0.4 });
     }
-    this.old = 2;
-    this.manifest = 0;
-    this.hearthK = 1.6;
-    keep('shrine');
-    this.memory = kept();
-    a.noise({ dur: 0.1, gain: 0.1, type: 'lowpass', f: 420 });
-    this.ring();
-    [0, 7, 9, 14].forEach((s, k) => a.chime(s, { at: 0.5 + k * 0.2, gain: 0.08, decay: 4 }));
-    this.say(['Delivered. Some years late.', 'The little house is warm inside'], 6);
-    this.c.tower.flash();
-  }
-
-  private readHearth() {
-    this.c.engine.audio.noise({ dur: 0.014, gain: 0.05, f: 2000, q: 3.5 });
-    const home = this.old === 2 || this.memory.includes('shrine');
-    this.say([`${G.rune(5)}  Three places, one way round`, home ? 'A light is on inside' : 'Its doors are shut. Nobody home'], 6);
+    a.tone({ f: [155, 94], dur: 0.16, gain: 0.067, at: 0.38 });
+    this.hearthK = 1;
   }
 
   /* ---- every frame ---- */
@@ -746,7 +685,6 @@ export class Afield {
     const x = v ? v.x : pl.x;
     const y = v ? v.y : pl.y;
     const z = v ? v.z : pl.z;
-    this.manifest = Math.max(0, this.manifest - dt);
     this.passage.tick(dt, pl);
     this.bath.tick(dt, pl, v);
 
@@ -760,21 +698,7 @@ export class Afield {
       c.gate.open();
     } else if (gd > 11) this.atGate = false;
 
-    // the truck standing outside a door that is waiting: that is a delivery
-    const t = c.drive.vehicle;
-    if (c.drive.away) {
-      this.town.addresses.forEach((ad, i) => {
-        if (this.done[i]) return;
-        const near = Math.hypot(t.x - ad.stop.x, t.z - ad.stop.z) < 11.5 && Math.abs(t.speed) < 1.3 && !t.airborne;
-        this.still[i] = near ? this.still[i] + dt : 0;
-        if (this.still[i] > 0.45) this.deliver(i);
-      });
-      // and, the round done, standing outside the depot it came from: load up and go again
-      const d = this.town.depot;
-      if (this.run.over && v === t && Math.hypot(t.x - d.x, t.z - d.z) < 13 && Math.abs(t.speed) < 1.3 && !t.airborne) this.again();
-    }
     this.wayside.tick(dt, pl, v, this.plough);
-    this.run.tick(dt, v);
 
     // The plough is as solid as it looks, and can be heard coming. (To somebody on foot it is a deck:
     // walked into, jumped onto, and ridden. See ploughDeck. Something driven is shouldered aside.)
@@ -803,6 +727,7 @@ export class Afield {
     const g = c.glows;
     if (!shown && !this.shown) return;
     this.shown = shown;
+    if (shown) this.roadside(this.c.engine.camera.position);
     this.wayside.update(time, shown);
     // The plough's driver: there once the plough has come near enough for anybody to see into its
     // cab, and worked out only while it is. (On the right, hips on the seat, facing the way the
@@ -832,22 +757,23 @@ export class Afield {
       const f = on * (l.flame ? 1 - l.flame + l.flame * (0.6 + 0.4 * Math.sin(time * 9 + l.id) * Math.sin(time * 5.3 + l.id * 2)) : 1);
       g.setColor(l.id, l.color[0] * f, l.color[1] * f, l.color[2] * f);
     }
-    // the three doors: dark until the parcel comes, then lit like their neighbours
+    // lights behind the doors for the few seconds someone stands there
     this.darkMats.forEach((mat, i) => {
-      const w = (this.warm[i] += ((this.done[i] ? 1 : 0) - this.warm[i]) * Math.min(1, dt * 1.6));
+      const left = (this.answering[i] = Math.max(0, this.answering[i] - dt));
+      if (left < 9 && left + dt >= 9) c.engine.audio.noise({ dur: 0.08, gain: 0.027, f: 720 });
+      const w = (this.warm[i] += ((left > 0 && left < 9 ? 0.72 : 0) - this.warm[i]) * Math.min(1, dt * 1.6));
       (mat.uniforms.uEmissive.value as Vector3).set(lerp(0.02, 1.25, w), lerp(0.03, 0.84, w), lerp(0.05, 0.42, w));
       for (const id of this.windows[i]) g.setColor(id, WARM[0] * w * on * 0.7, WARM[1] * w * on * 0.7, WARM[2] * w * on * 0.7);
     });
-    // the shrine's stones and its gate (shrine.ts); the little house behind them is lit once the
-    // parcel that was owed it has been left (and for a while after the bell is rung)
     this.passage.update(dt, time, on);
-    this.hearthK = Math.max(this.old === 2 || this.memory.includes('shrine') ? 0.8 : 0, this.hearthK - dt * 0.5);
+    this.hearthK = Math.max(0, this.hearthK - dt * 0.16);
     const hk = this.hearthK * on * (0.85 + 0.15 * Math.sin(time * 7));
     g.setColor(this.hearth, 1.5 * hk, 0.85 * hk, 0.36 * hk);
     // the wreck's one indicator, in time with nothing
     const bl = on * (Math.floor(time / 0.61) % 2 ? 0.55 : 0.03);
     g.setColor(this.blinker, 1.5 * bl, 0.7 * bl, 0.14 * bl);
     this.bath.update(dt, time, shown);
+    this.garden.update(dt, time);
 
     // the windsock streams downwind and never hangs still; smoke goes the same way from the hut's stove
     const af = this.airfield;
@@ -894,7 +820,6 @@ export class Afield {
     // a while after they are up, the tower lets the town know it has seen them
     if (this.lanternT > 14 && this.lanternT - dt <= 14) {
       c.tower.flash();
-      c.engine.hud.toast('The tower has seen them', 6);
     }
     if (!alive) this.lanternT = -1;
   }
@@ -952,31 +877,16 @@ export class Afield {
     return { head: { x: p.x + p.fx * 2.4, y: p.y + 1.1, z: p.z + p.fz * 2.4 }, tail: { x: p.x - p.fx * 2.8, y: p.y + 1.1, z: p.z - p.fz * 2.8 }, wait };
   }
 
-  /** The round is done and the truck is back at the depot: the same three parcels are on it again
-   *  (they always are), the three doors go dark and wait for them, and the plough tows the truck up
-   *  to the top of the road. */
-  private again() {
-    this.done.fill(false);
-    this.still.fill(0);
-    for (const p of this.c.truck.parcels) p.visible = true;
-    this.manifest = 10;
-    this.run.again();
-  }
-
   /** Somebody has stepped in, or back out: on the way out everything is as it was found. */
   explore(on: boolean) {
     this.rail.explore(on);
-    this.manifest = on ? 0 : this.manifest;
     this.passage.explore(on);
-    this.run.explore();
+    if (!on) this.wayside.reset();
     this.bath.explore(on);
     this.airfield.explore(on);
     if (on) return;
-    this.done.fill(false);
-    this.still.fill(0);
+    this.answering.fill(0);
     this.warm.fill(0);
-    this.old = 0;
-    this.manifest = 0;
     this.atGate = false;
     this.hearthK = 0;
     this.lanternT = -1;
@@ -984,43 +894,20 @@ export class Afield {
       l.t = -1;
       this.c.glows.setColor(l.id, 0, 0, 0);
     }
-    for (const p of this.c.truck.parcels) p.visible = true;
     this.plough.mesh.visible = false;
     this.plough.near = false;
     this.c.glows.setColor(this.plough.beacon, 0, 0, 0);
   }
 
-  /** Remind whoever is driving what is on the truck. */
-  showManifest(seconds: number) {
-    this.manifest = Math.max(this.manifest, seconds);
+  dispose() {
+    this.rail.dispose();
+    this.airfield.dispose();
+    this.bath.dispose();
+    this.garden.pond.dispose();
   }
 
   hud(hud: Hud) {
     this.rail.hud(hud);
-    const e = this.c.engine;
     this.passage.hud(hud);
-    if (!e.exploring || hud.menu || e.inScope) return;
-    // (what the run has to say is for whoever is looking, in the truck or out of it)
-    this.run.hud(hud);
-    // (it is the truck's sheet: at its wheel it is always up, on foot when there is reason, in the plane never)
-    const v = e.explore.vehicle;
-    if (v ? v !== this.c.drive.vehicle : this.manifest <= 0) return;
-    // the delivery sheet, in the corner
-    const u = hud.unit;
-    const x = Math.round(hud.safe.x0 * hud.w + 7 * u);
-    // (on a narrow frame, below where the messages come up)
-    let y = Math.round(hud.safe.y0 * hud.h + (hud.w < 340 * u ? 56 : 6) * u);
-    hud.text('Last delivery', x, y, HUD_EMBER);
-    y += 11 * u;
-    this.town.addresses.forEach((ad, i) => {
-      hud.text(`${this.done[i] ? G.dot : G.ring} ${ad.name}`, x, y, this.done[i] ? MUTED : INK);
-      y += 10 * u;
-    });
-    if (this.old === 1) {
-      hud.text(`${G.hollow} The shrine, above the bend`, x, y, INK);
-      y += 10 * u;
-    }
-    // and under it, the clock
-    this.run.sheet(hud, x, y + 3 * u);
   }
 }

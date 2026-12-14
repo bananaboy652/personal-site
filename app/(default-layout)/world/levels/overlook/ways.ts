@@ -45,6 +45,8 @@ export interface Way {
   margin?: number;
   /** how bare it is trodden, from 0 (not at all) to 1 (a road: the default) */
   wear?: number;
+  /** The upper trail is packed with light crushed stone. */
+  gravel?: boolean;
   /** it comes and goes: whole stretches of it have grown over */
   patchy?: boolean;
   seed?: number;
@@ -83,6 +85,7 @@ function beneath(x: number, z: number, fire: [number, number]): RGB {
   return landColour(x, z, fire);
 }
 
+const GRIT = hex('#9e9278');
 const DIRT = hex('#7a6753');
 /** the texture's own scale on the land (terrain.ts), and how much brighter than its colour the land is drawn */
 const US = 0.22;
@@ -91,6 +94,7 @@ const LIT = 1.22;
 /** Lay a way along a line: bare in the middle, thinning to the colour of the land at its edges.
  *  What comes back is how high its surface is at a spot along it, for whatever is to be set in it. */
 export function layWay(b: Builder, line: [number, number][], o: Way): (x: number, z: number) => number {
+  const soil = o.gravel ? GRIT : DIRT;
   const pts = rounded(line);
   let total = 0;
   const far = pts.map((p, i) => (i ? (total += Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1])) : 0));
@@ -131,7 +135,7 @@ export function layWay(b: Builder, line: [number, number][], o: Way): (x: number
       const px = x + rx * (off + Math.sign(off) * wob);
       const pz = z + rz * (off + Math.sign(off) * wob);
       const grass = land(px, pz);
-      const bare: RGB = [DIRT[0] * LIT * (kind === 'mid' ? 1.06 : 0.96), DIRT[1] * LIT * (kind === 'mid' ? 1.05 : 0.96), DIRT[2] * LIT * (kind === 'mid' ? 1.02 : 0.96)];
+      const bare: RGB = [soil[0] * LIT * (kind === 'mid' ? 1.06 : 0.96), soil[1] * LIT * (kind === 'mid' ? 1.05 : 0.96), soil[2] * LIT * (kind === 'mid' ? 1.02 : 0.96)];
       const c = kind === 'edge' ? grass : mixRGB(grass, bare, worn * (kind === 'mid' ? 0.95 : kind === 'side' ? 0.8 : 0.5));
       // (the foot of a bank is a little under the land, so that it goes into it and not up to it)
       const py = !L ? o.ground(px, pz) + 0.045 : kind === 'edge' ? o.ground(px, pz) - 0.06 : high + 0.045;

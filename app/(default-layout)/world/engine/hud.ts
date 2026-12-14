@@ -8,6 +8,7 @@ import type { Engine, Interactable } from './engine';
 import type { Plane } from './plane';
 import { CELL, COLS, G, ROWS, advance, cellXY, fontAtlas, glyphSize, shift } from './font';
 import { hudMaterial } from './shaders';
+import { dial } from './tracks';
 
 export type RGBA = [number, number, number, number];
 
@@ -37,9 +38,9 @@ const AW = COLS * CELL;
 const AH = ROWS * CELL;
 
 /** what the touch buttons say */
-const TOUCH: Record<string, string> = { back: 'Back', full: 'Full screen', note: 'Note', out: 'Get out', view: 'View', horn: 'Horn' };
+const TOUCH: Record<string, string> = { back: 'Back', full: 'Full screen', note: 'Note', out: 'Get out', view: 'View', horn: 'Horn', radio: 'Radio' };
 
-export type TouchSpot = 'back' | 'full' | 'note' | 'out' | 'view' | 'horn' | 'jump' | 'stick' | 'throttle';
+export type TouchSpot = 'back' | 'full' | 'note' | 'out' | 'view' | 'horn' | 'radio' | 'jump' | 'hook' | 'dash' | 'stick' | 'throttle';
 interface Rect { x: number; y: number; w: number; h: number }
 
 export class Hud {
@@ -79,6 +80,7 @@ export class Hud {
   private n = 0;
   private mesh: Mesh;
   private material: ShaderMaterial;
+  private offerTop = Infinity;
   private toasts: { text: string; t: number; life: number }[] = [];
   private card: { title: string; sub: string; t: number; life: number } | null = null;
   private sel = -1;
@@ -209,6 +211,10 @@ export class Hud {
   }
 
   /* ---- things that stay up for a while ---- */
+
+  clearToasts() {
+    this.toasts.length = 0;
+  }
 
   toast(text: string, seconds = 3.4) {
     this.toasts.push({ text, t: 0, life: seconds });
@@ -361,6 +367,7 @@ export class Hud {
   /** On foot: a dot to aim with, what the thing in front of you does, and
    *  for the first few seconds, which keys do what. */
   private drawWalking(dt: number) {
+    this.offerTop = Infinity;
     const u = this.unit;
     const e = this.engine;
     const ex = e.explore;
@@ -372,51 +379,81 @@ export class Hud {
     if (hover !== this.hovered) {
       this.hovered = hover;
       this.hoverT = 0;
-      if (hover) e.audio.ui('hover');
     }
+    // Selection is immediate. Let the dot change colour first, then
+    // sound the little note if the eye actually comes to rest here.
+    const dwell = 0.093;
+    if (hover && this.hoverT < dwell && this.hoverT + dt >= dwell && !hover.quiet?.()) e.audio.ui('hover');
     this.hoverT += dt;
     if (!this.menu && !talking && !e.resting && !(ex.vehicle && !ex.seat)) {
       const c: RGBA = hover ? [EMBER[0], EMBER[1], EMBER[2], 1] : [INK[0], INK[1], INK[2], 0.7];
       this.rect(cx - u, cy - u, 2 * u, 2 * u, c);
+      const motion = e.player.motion;
+      if (!ex.vehicle && motion.recovery) {
+        const len = Math.ceil((1 - motion.ready) * 5) * u;
+        this.rect(cx - 3 * u - len, cy, len, u, EMBER);
+        this.rect(cx + 3 * u, cy, len, u, EMBER);
+      }
     }
-    if (hover) {
-      const label = `${typeof hover.label === 'function' ? hover.label() : hover.label}`;
-      const key = e.touch ? 'Tap' : 'E';
-      const kw = this.measure(key);
-      const bw = kw + this.measure(label) + 22 * u;
-      const x = Math.round(cx - bw / 2);
-      const y = cy + (ex.vehicle && !ex.seat ? Math.round(this.h * 0.26) : 14 * u);
-      this.panel(x, y, bw, 13 * u);
-      this.text(key, x + 6 * u, y + 3 * u, EMBER, 1, false);
-      this.text(label, x + 12 * u + kw, y + 3 * u, INK, 1, false);
-    }
-    if (ex.hint > 0 && !this.menu && !talking) {
+    let hintTop = this.safe.y1 * this.h;
+    if (ex.hint > 0 && !this.menu && !talking && !(e.touch && this.toasts.length)) {
       const a = Math.ceil(Math.min(1, ex.hint / 0.8) * 4) / 4;
       const flying = ex.vehicle?.o.kind === 'plane';
       // (a boat has no handbrake, and is not driven)
       const sailing = ex.vehicle?.o.kind === 'boat';
-      const lines = e.touch
+      const hints = e.touch
         ? flying
-          ? ['Lever: throttle', 'Below its notch: brakes', 'Stick: roll; back to pull up', 'Roll, then pull, to turn', 'Drag: look round']
+          ? ['Lever for throttle', 'Pull back to climb']
           : sailing
-            ? ['Stick: ahead, astern and the tiller', 'Drag: look round', 'Get out: any time']
+            ? ['Stick to sail and steer']
           : ex.vehicle
-            ? ['Stick: drive and steer (pull back to brake)', 'Drag: look round', 'Button: handbrake']
-            : ['Stick: walk (push it far to run)', 'Drag: look', 'Tap: use']
+            ? ['Stick to drive', 'Pull back to brake']
+            : ['Push far to run', 'Drag to look', 'Tap to use']
         : flying
-          ? ['W S throttle    A D roll    Space pull up    Shift push down', 'To turn: roll, then pull    Held, either goes right round', 'Hold S: brakes    H horn    V view    E get out (any time)', 'Arrow keys: a stick, for those who want one    Esc back']
+          ? ['W S throttle    A D roll', 'Space pull up    Shift push down', 'V view    E get out    / keys']
           : sailing
-            ? ['W ahead    S astern    A D the tiller', 'E get out (any time)    V view    F full screen    Esc back']
+            ? ['W S sail    A D steer', 'V view    E get out    / keys']
           : ex.vehicle
-            ? ['W drive    S brake, then back up    A D steer    Space handbrake', 'H horn    E get out    V view    F full screen    Esc back']
-            : ['W A S D move    Shift run    Space jump    E use', `F full screen    ${this.canNote ? 'N note    ' : ''}H these keys    Esc back`];
+            ? ['W S drive    A D steer    Space brake', 'R radio   H horn   V view   E get out   / keys']
+            : ['WASD move    Shift run    Space jump    E use', 'Q dash    Hold R to grapple    / keys'];
+      if (ex.help && !e.touch) {
+        if (flying) hints.push('Roll then pull to turn', 'Hold S to brake    H horn');
+        else if (!ex.vehicle) hints.push('Right click also grapples', 'W reel in    S pay out');
+        hints.push(`M sound    F screen    ${this.canNote ? 'N note    ' : ''}Esc back`);
+      }
+      const lines: string[] = [];
+      const available = this.w * (this.safe.x1 - this.safe.x0) - 24 * u;
+      for (const row of hints) {
+        if (this.measure(row) <= available) {
+          lines.push(row);
+          continue;
+        }
+        let current = '';
+        for (const part of row.split(/ {3,}/)) {
+          for (const word of this.measure(part) > available ? part.split(' ') : [part]) {
+            const gap = word === part ? '    ' : ' ';
+            const next = current ? current + gap + word : word;
+            if (current && this.measure(next) > available) {
+              lines.push(current);
+              current = word;
+            } else current = next;
+          }
+        }
+        if (current) lines.push(current);
+      }
       const bw = Math.max(...lines.map((l) => this.measure(l))) + 16 * u;
       const bh = (lines.length * 10 + 7) * u;
       const x = Math.round(cx - bw / 2);
       // (thumbs have the foot of the screen: there the lines go up under the buttons at the top)
-      const y = e.touch ? Math.round(this.safe.y0 * this.h + this.css(64) + (this.thumbRows - 1) * this.css(40)) : Math.round(this.safe.y1 * this.h - bh - 12 * u);
+      const dash = flying ? 77 : ex.vehicle && !sailing ? 56 : 0;
+      const lift = dash && x < this.safe.x0 * this.w + (dash + 12) * u ? 20 : 0;
+      const y = e.touch ? Math.round(this.safe.y0 * this.h + this.css(64) + (this.thumbRows - 1) * this.css(40)) : Math.round(this.safe.y1 * this.h - bh - (12 + lift) * u);
+      if (!e.touch) hintTop = y;
       this.panel(x, y, bw, bh, a);
       lines.forEach((l, i) => this.text(l, Math.round(cx - this.measure(l) / 2), y + (4 + i * 10) * u, [INK[0], INK[1], INK[2], a], 1, false));
+    }
+    if (hover && !(ex.help && ex.hint > 0) && this.hoverT >= dwell && !hover.quiet?.()) {
+      this.offer(typeof hover.label === 'function' ? hover.label() : hover.label, hintTop);
     }
     this.restT = e.down ? this.restT + dt : 0;
     if (e.down && !talking && !e.touch && this.restT > 1.5 && this.restT < 9) {
@@ -424,13 +461,69 @@ export class Hud {
       const line = e.downUse ? 'E talk    W A S D get up' : 'W A S D get up';
       this.text(line, Math.round(cx - this.measure(line) / 2), Math.round(this.safe.y1 * this.h - 16 * u), [MUTED[0], MUTED[1], MUTED[2], a]);
     }
+    this.tuner = Math.max(0, this.tuner - dt);
     if (ex.vehicle?.o.kind === 'car' && !this.menu) this.drawDash(ex.vehicle);
     else if (ex.vehicle?.o.kind === 'plane' && !this.menu) this.drawFlight(ex.vehicle as Plane);
     if (e.touch) this.drawThumbs();
     else this.spots = {};
   }
 
+  /** Break a caption on spaces, keeping short engraved labels intact. */
+  private wrap(label: string, available: number) {
+    if (this.measure(label) <= available) return [label];
+    const lines: string[] = [];
+    let line = '';
+    for (const word of label.split(/ +/)) {
+      const next = line ? line + ' ' + word : word;
+      if (line && this.measure(next) > available) {
+        lines.push(line);
+        line = word;
+      } else line = next;
+    }
+    if (line) lines.push(line);
+    return lines;
+  }
+
+  /** Keep faces and instruments clear. On a wide phone the label fits
+   * between the thumbs. On a narrow one, set it above them. */
+  private offer(label: string, bottom: number) {
+    const u = this.unit;
+    const e = this.engine;
+    const cx = Math.round(this.w / 2), cy = Math.round(this.h / 2);
+    const key = e.touch ? 'Tap' : 'E';
+    const kw = this.measure(key);
+    let left = this.safe.x0 * this.w, right = this.safe.x1 * this.w;
+    if (e.touch && !e.down && this.w > this.h) {
+      const stick = this.spots.stick;
+      if (stick) left = Math.max(left, stick.x + stick.w + this.css(9));
+      for (const spot of [this.spots.hook, this.spots.dash, this.spots.jump]) {
+        if (spot) right = Math.min(right, spot.x - this.css(9));
+      }
+    }
+    const available = Math.max(57 * u, right - left - kw - 26 * u);
+    const lines = this.wrap(label, available);
+    const bw = kw + Math.max(...lines.map(s => this.measure(s))) + 20 * u;
+    const x = Math.round(Math.max(left, Math.min(cx - bw / 2, right - bw)));
+    const bh = (lines.length * 10 + 3) * u;
+    if (e.touch && !e.down) {
+      for (const spot of [this.spots.hook, this.spots.dash, this.spots.stick, this.spots.jump]) {
+        if (!spot || x >= spot.x + spot.w || x + bw <= spot.x) continue;
+        bottom = Math.min(bottom, spot.y - this.css(9));
+      }
+    }
+    const ex = e.explore;
+    const target = cy + Math.round(this.h * (ex.vehicle && !ex.seat ? 0.26 : 0.195));
+    const limit = Math.floor(bottom - bh - 4 * u);
+    const y = limit < cy + 10 * u ? cy - 18 * u - bh : Math.min(target, limit);
+    this.offerTop = y;
+    this.panel(x, y, bw, bh);
+    this.text(key, x + 5 * u, y + 3 * u, EMBER, 1, false);
+    lines.forEach((line, i) => this.text(line, x + 11 * u + kw, y + (3 + 10 * i) * u, INK, 1, false));
+  }
+
   /** For whoever is driving: the gear, the speed and a row of lamps for the revs. As little as will do. */
+  tuner = 0;
+
   private drawDash(v: { gear: number; rpm: number; vx: number; vz: number }) {
     const u = this.unit;
     const s = this.safe;
@@ -438,15 +531,24 @@ export class Hud {
     const gear = v.gear < 0 ? 'R' : `${v.gear}`;
     const speed = `${kmh}`;
     const LAMPS = 8;
-    const bw = 44 * u;
+    const bw = 56 * u;
     const bh = 19 * u;
     // bottom left of the clear part; with thumbs on the screen, between the stick and the button
     const x = this.engine.touch ? Math.round(this.w / 2 - bw / 2) : Math.round(s.x0 * this.w + 8 * u);
-    const y = Math.round(s.y1 * this.h - bh - (this.engine.touch ? this.css(18) : 8 * u));
+    const y = Math.round(s.y1 * this.h - bh - (this.engine.touch ? this.css(3) : 8 * u));
     this.panel(x, y, bw, bh, 0.8);
+    if (this.tuner > 0 && !this.engine.touch) {
+      const { audio } = this.engine;
+      const ch = audio.enabled ? audio.station : 0;
+      const text = ch ? 'FM ' + dial[ch] : 'Radio';
+      const cue = ch || this.tuner > 0.95 ? 'R' : 'Off';
+      this.panel(x, y - 15 * u, bw, 13 * u, 0.8);
+      this.text(text, x + 4 * u, y - 12 * u, INK, 1, false);
+      this.text(cue, x + bw - 4 * u - this.measure(cue), y - 12 * u, EMBER, 1, false);
+    }
     this.text(gear, x + 5 * u, y + 4 * u, EMBER, 1, false);
-    this.text(speed, x + bw - 19 * u - this.measure(speed), y + 4 * u, INK, 1, false);
-    this.text('KM', x + bw - 16 * u, y + 4 * u, [MUTED[0], MUTED[1], MUTED[2], 0.9], 1, false);
+    this.text(speed, x + bw - 31 * u - this.measure(speed), y + 4 * u, INK, 1, false);
+    this.text('KM/H', x + bw - 28 * u, y + 4 * u, [MUTED[0], MUTED[1], MUTED[2], 0.9], 1, false);
     const lit = Math.round(Math.max(0, Math.min(1, v.rpm)) * LAMPS);
     for (let i = 0; i < LAMPS; i++) {
       const on = i < lit;
@@ -463,15 +565,15 @@ export class Hud {
     const speed = `${Math.round(v.airspeed * 3.6)}`;
     const high = `${Math.max(0, Math.round(v.height))}`;
     const LAMPS = 8;
-    const bw = 66 * u;
+    const bw = 77 * u;
     const bh = 19 * u;
     // bottom left of the clear part; with thumbs on the screen, between the stick and the lever
     const x = this.engine.touch ? Math.round(this.w / 2 - bw / 2) : Math.round(s.x0 * this.w + 8 * u);
-    const y = Math.round(s.y1 * this.h - bh - (this.engine.touch ? this.css(18) : 8 * u));
+    const y = Math.round(s.y1 * this.h - bh - (this.engine.touch ? this.css(3) : 8 * u));
     const dim: RGBA = [MUTED[0], MUTED[1], MUTED[2], 0.9];
     this.panel(x, y, bw, bh, 0.8);
     this.text(speed, x + 19 * u - this.measure(speed), y + 4 * u, INK, 1, false);
-    this.text('KM', x + 22 * u, y + 4 * u, dim, 1, false);
+    this.text('KM/H', x + 22 * u, y + 4 * u, dim, 1, false);
     this.text(high, x + bw - 11 * u - this.measure(high), y + 4 * u, INK, 1, false);
     this.text('M', x + bw - 8 * u, y + 4 * u, dim, 1, false);
     const lit = Math.round(Math.max(0, Math.min(1, v.power)) * LAMPS);
@@ -516,48 +618,46 @@ export class Hud {
     const k = this.thumb;
     const top = Math.round(s.y0 * this.h + 2 * u);
     // (the words along the top stay small; it is the boxes that are made big enough for a finger)
-    const bh = Math.max(15 * u, this.css(34));
+    const bh = Math.max(15 * u, this.css(38));
     const spots: Partial<Record<TouchSpot, Rect>> = {};
-    const label = (name: TouchSpot, x: number, right = false, word = TOUCH[name], row = 0) => {
-      const w = Math.max(this.measure(word) + 16 * u, this.css(52));
-      const r = { x: right ? x - w : x, y: top + row * (bh + 5 * u), w, h: bh };
-      spots[name] = r;
-      this.panel(r.x, r.y, r.w, r.h, 0.78);
-      this.text(word, Math.round(r.x + (w - this.measure(word)) / 2), Math.round(r.y + (bh - 7 * u) / 2), [INK[0], INK[1], INK[2], 0.9], 1, false);
-      return w;
-    };
     const left = Math.round(s.x0 * this.w + 2 * u);
-    const bw = label('back', left);
-    let fw = this.canFull ? label('full', left + bw + 5 * u) + 5 * u : 0;
-    // (for whoever is building the place: leave a note about what is on the screen)
-    if (this.canNote) fw += label('note', left + bw + 5 * u + fw) + 5 * u;
-    this.thumbRows = 1;
-    // Lying on your back, the whole screen is sky: one button to get up, and nothing else in the way.
-    // (A tap is still "use", which is talking to whoever lies beside you; a drag still looks about.)
+    const right = Math.round(s.x1 * this.w - 2 * u);
+    const compact = right - left < 338 * u;
+    const gap = (compact ? 3 : 5) * u;
+    const start = [left], end = [right];
+    const button = (name: TouchSpot, fromRight: boolean, word = TOUCH[name]) => {
+      const w = Math.max(this.measure(word) + (compact ? 9 : 16) * u, this.css(52));
+      let row = 0;
+      while (row < start.length && end[row] - start[row] < w) row++;
+      if (row === start.length) {
+        start.push(left);
+        end.push(right);
+      }
+      const r = { x: fromRight ? end[row] - w : start[row], y: top + row * (bh + gap), w, h: bh };
+      if (fromRight) end[row] -= w + gap;
+      else start[row] += w + gap;
+      spots[name] = r;
+      const ch = e.audio.station;
+      const tuned = name === 'radio' && this.tuner > 0 && e.audio.enabled;
+      const face = tuned ? dial[ch] : word;
+      this.panel(r.x, r.y, w, bh, 0.78);
+      this.text(face, Math.round(r.x + (w - this.measure(face)) / 2), Math.round(r.y + (bh - 7 * u) / 2), tuned ? EMBER : INK, 1, false);
+    };
+    button('back', false);
+    const v = e.explore.vehicle;
+    if (e.down) button('out', true, 'Get up');
+    else if (v) button('out', true, v.o.kind === 'plane' && v.airborne ? 'Jump out' : 'Get out');
+    if (this.canFull) button('full', false, compact ? 'Full' : TOUCH.full);
+    if (this.canNote) button('note', false);
+    if (v && !e.down) {
+      button('view', true);
+      button('horn', true);
+      if (v.o.kind === 'car') button('radio', true);
+    }
+    this.thumbRows = start.length;
     if (e.down) {
-      label('out', Math.round(s.x1 * this.w - 2 * u), true, 'Get up');
       this.spots = spots;
       return;
-    }
-    if (driving) {
-      const right = Math.round(s.x1 * this.w - 2 * u);
-      // (an aeroplane can be got out of in the air: the button says what that is)
-      const v = e.explore.vehicle;
-      const ow = label('out', right, true, v?.o.kind === 'plane' && v.airborne ? 'Jump out' : TOUCH.out);
-      // (a narrow phone has no room along the top for all of them beside the two on the left: what
-      // does not fit goes in a second row under "Get out")
-      let x = right - ow - 5 * u;
-      let row = 0;
-      for (const name of ['view', 'horn'] as const) {
-        const w = Math.max(this.measure(TOUCH[name]) + 16 * u, this.css(52));
-        if (row === 0 && x - w < left + bw + fw + 5 * u) {
-          row = 1;
-          x = right;
-        }
-        label(name, x, true, TOUCH[name], row);
-        x -= w + 5 * u;
-      }
-      this.thumbRows = row + 1;
     }
 
     // (in a conversation the thumbs have nothing to steer, and the foot of the screen is the talk's)
@@ -567,8 +667,10 @@ export class Hud {
     }
 
     // the stick: a dish with a knob in it, bottom left
-    const foot = s.y1 * this.h;
-    const R = this.css(54);
+    // On a narrow phone, keep a strip below both thumbs for the dials.
+    const reserve = compact && (v?.o.kind === 'plane' || v?.o.kind === 'car') ? 18 * u : 0;
+    const foot = s.y1 * this.h - reserve;
+    const R = Math.min(this.css(54), Math.round(this.w * 0.13));
     this.home = { x: Math.round(s.x0 * this.w + this.css(26) + R), y: Math.round(foot - this.css(34) - R), r: R };
     const st = this.stick;
     const bx = st.at?.x ?? this.home.x;
@@ -584,7 +686,7 @@ export class Hud {
 
     // flying, the right thumb has a lever in place of the button: the throttle, which stays where it is left
     if (e.explore.vehicle?.o.kind === 'plane') {
-      const v = e.explore.vehicle as Plane;
+      const plane = e.explore.vehicle as Plane;
       const half = this.css(24);
       const lx = Math.round(s.x1 * this.w - this.css(30) - half);
       const shut = Math.round(foot - this.css(78));
@@ -599,7 +701,7 @@ export class Hud {
       this.rect(lx - half + 3 * u, notch, half * 2 - 6 * u, u, [EDGE[0], EDGE[1], EDGE[2], 0.45]);
       const bw2 = this.measure('BRAKE');
       if (!this.leverBrake) this.text('BRAKE', Math.round(lx - bw2 / 2), notch + 3 * u, [MUTED[0], MUTED[1], MUTED[2], 0.8], 1, false);
-      const ky = this.leverBrake ? notch + Math.round(half * 0.75) : Math.round(shut - (shut - open) * Math.max(0, Math.min(1, v.power)));
+      const ky = this.leverBrake ? notch + Math.round(half * 0.75) : Math.round(shut - (shut - open) * Math.max(0, Math.min(1, plane.power)));
       const kr = Math.round(half * 0.78);
       this.disc(lx, ky, kr + u, [0, 0, 0, 0.45]);
       this.disc(lx, ky, kr, this.leverHeld ? [EMBER[0], EMBER[1], EMBER[2], 0.95] : [INK[0], INK[1], INK[2], 0.6]);
@@ -617,20 +719,43 @@ export class Hud {
     this.disc(j.x, j.y, r - u, this.jumpHeld ? [EMBER[0], EMBER[1], EMBER[2], 0.95] : [PANEL[0], PANEL[1], PANEL[2], 0.7]);
     const ink: RGBA = this.jumpHeld ? [0.06, 0.05, 0.05, 1] : [INK[0], INK[1], INK[2], 0.9];
     this.text(word, Math.round(j.x - this.measure(word, k) / 2), Math.round(j.y - 3.5 * k * u), ink, k, false);
+    if (!driving && !e.down && !e.player.flying) {
+      // The same thumb can steer the view while holding on. Leave room
+      // between the running stick and the buttons on a narrow phone.
+      const pad = Math.max(this.css(26), this.measure('Hook') / 2 + 4 * u);
+      const button = (id: 'hook' | 'dash', label: string, x: number, y: number, active: boolean) => {
+        const r = pad;
+        spots[id] = { x: x - r, y: y - r, w: 2 * r, h: 2 * r };
+        this.disc(x, y, r + u, [EDGE[0], EDGE[1], EDGE[2], 0.42]);
+        this.disc(x, y, r - u, active ? [EMBER[0], EMBER[1], EMBER[2], 0.91] : [PANEL[0], PANEL[1], PANEL[2], 0.61]);
+        this.text(label, Math.round(x - this.measure(label) / 2), Math.round(y - 3.5 * u), active ? [0.06, 0.05, 0.05, 1] : INK, 1, false);
+      };
+      const gap = r + pad + this.css(8);
+      button('hook', 'Hook', j.x, j.y - gap, !!e.controls.hook);
+      const narrow = j.x - gap - pad < this.home.x + R * 1.35;
+      button('dash', 'Dash', j.x - gap, j.y - (narrow ? gap : this.css(24)), e.player.motion.recovery > 0);
+    }
     this.spots = spots;
   }
 
   /** Which of the thumb controls, if any, is at this spot of the frame. */
   touchSpot(x: number, y: number): TouchSpot | null {
     const g = this.css(10);
-    for (const name of ['back', 'full', 'note', 'out', 'view', 'horn'] as const) {
-      const r = this.spots[name];
-      if (r && x >= r.x - g && x < r.x + r.w + g && y >= r.y - g && y < r.y + r.h + g) return name;
+    // A hit on a button always wins over a neighbour's padding.
+    for (const pad of [0, g]) {
+      for (const name of ['back', 'full', 'note', 'out', 'view', 'horn', 'radio'] as const) {
+        const r = this.spots[name];
+        if (r && x >= r.x - pad && x < r.x + r.w + pad && y >= r.y - pad && y < r.y + r.h + pad) return name;
+      }
     }
     const lv = this.spots.throttle;
     if (lv && x >= lv.x && x < lv.x + lv.w && y >= lv.y && y < lv.y + lv.h) return 'throttle';
     const j = this.jumpAt;
     if (this.spots.jump && Math.hypot(x - j.x, y - j.y) < j.r + g) return 'jump';
+    for (const name of ['dash', 'hook'] as const) {
+      const r = this.spots[name];
+      if (r && Math.hypot(x - r.x - r.w / 2, y - r.y - r.h / 2) < r.w / 2 + g) return name;
+    }
     const st = this.spots.stick;
     if (st && x >= st.x && x < st.x + st.w && y >= st.y && y < st.y + st.h) return 'stick';
     return null;
@@ -696,21 +821,33 @@ export class Hud {
   }
 
   private drawToasts(dt: number) {
-    const u = this.unit;
-    const s = this.safe;
-    const cx = ((s.x0 + s.x1) / 2) * this.w;
-    // (somebody on foot with thumbs on the screen has buttons along the top: below those)
+    if (!this.toasts.length) return;
+    const u = this.unit, s = this.safe;
+    const cx = (s.x0 + s.x1) * this.w / 2;
+    const span = (s.x1 - s.x0) * this.w;
+    const thumbs = this.engine.exploring && this.engine.touch;
     let y = Math.round(s.y0 * this.h + 6 * u);
-    if (this.engine.exploring && this.engine.touch) y += this.css(44) + (this.card ? 30 * u : 0);
+    // The top buttons may have wrapped onto a second row.
+    if (thumbs) {
+      for (const key of ['back', 'full', 'out', 'note', 'view', 'radio', 'horn'] as const) {
+        const spot = this.spots[key];
+        if (spot) y = Math.max(y, spot.y + spot.h + 5 * u);
+      }
+    }
     this.toasts = this.toasts.filter((t) => (t.t += dt) < t.life);
-    for (const t of this.toasts) {
+    // Prefer the most recent line when the others would cover the sight.
+    const bottom = Math.min((s.y0 + s.y1) * this.h / 2, thumbs ? this.offerTop : Infinity) - 6 * u;
+    for (let i = this.toasts.length - 1; i >= 0; i--) {
+      const t = this.toasts[i];
       const a = Math.ceil(Math.min(1, t.t / 0.12, (t.life - t.t) / 0.6) * 4) / 4;
-      const tw = this.measure(t.text);
-      const bw = tw + 14 * u;
+      const lines = this.wrap(t.text, Math.max(60 * u, span - 20 * u));
+      const bw = Math.max(...lines.map(line => this.measure(line))) + 14 * u;
+      const bh = (3 + 10 * lines.length) * u;
+      if (i < this.toasts.length - 1 && y + bh > bottom) break;
       const x = Math.round(Math.max(3 * u, Math.min(this.w - bw - 3 * u, cx - bw / 2)));
-      this.panel(x, y, bw, 13 * u, a);
-      this.text(t.text, x + 7 * u, y + 3 * u, [INK[0], INK[1], INK[2], a], 1, false);
-      y += 15 * u;
+      this.panel(x, y, bw, bh, a);
+      lines.forEach((line, j) => this.text(line, x + 7 * u, y + (3 + 10 * j) * u, [INK[0], INK[1], INK[2], a], 1, false));
+      y += bh + 2 * u;
     }
   }
 

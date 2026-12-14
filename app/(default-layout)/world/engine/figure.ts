@@ -36,6 +36,7 @@ import {
   Quaternion,
   type ShaderMaterial,
   Vector3,
+  type Vector4,
 } from 'three';
 import type { Engine } from './engine';
 import { type RGB, TAU, clamp, hex, lerp, smooth } from './math';
@@ -64,7 +65,7 @@ export type Part = 'body' | 'head' | 'top' | 'bare';
 export type Face = 'neutral' | 'happy' | 'focus' | 'surprised' | 'sleepy' | 'wink';
 
 /** Something it does once, over whatever pose it is in, and then stops. */
-export type Emote = 'wave' | 'nod' | 'shake' | 'shrug' | 'laugh' | 'think' | 'reach';
+export type Emote = 'wave' | 'nod' | 'shake' | 'shrug' | 'laugh' | 'think' | 'reach' | 'catch';
 
 export type V3 = [number, number, number];
 /** A patch of a texture as texture coordinates: u0, v0, u1, v1 (v runs up). */
@@ -701,7 +702,7 @@ const SELF_BACK = 0.25;
 const SELF_DOWN = 0.22;
 const HIDDEN = new MeshBasicMaterial({ visible: false });
 const FACES: Face[] = ['neutral', 'happy', 'focus', 'surprised', 'sleepy', 'wink'];
-const EMOTE_TIME: Record<Emote, number> = { wave: 1.9, nod: 1.0, shake: 1.1, shrug: 1.3, laugh: 1.6, think: 2.6, reach: 2.9 };
+const EMOTE_TIME: Record<Emote, number> = { wave: 1.9, nod: 1.0, shake: 1.1, shrug: 1.3, laugh: 1.6, think: 2.6, reach: 2.9, catch: 0.72 };
 
 const E = new Euler(0, 0, 0, 'YXZ');
 const M4 = new Matrix4();
@@ -743,6 +744,7 @@ export class Figure {
   bare = false;
   /** what is in its hands: a games console it is playing, or nothing */
   holding: 'handheld' | null = null;
+  readonly passenger = { hold: 0, lift: 0, sway: 0 };
   /** For 'walk': how it is moving. Whoever owns its feet writes these every frame: metres a second
    *  over the ground, whether it is on the ground, swimming, and how fast it is rising or falling. */
   readonly motion = {
@@ -893,6 +895,15 @@ export class Figure {
 
   get look() {
     return this.current;
+  }
+
+  /** Give one light to a figure whose surroundings are lit by lamps
+   * baked into the scenery. Keep the other three with the world and
+   * never move a light for anyone sharing the same scene. */
+  underLamp(pos: Vector4, color: Vector3) {
+    const u = this.mat.uniforms;
+    u.uPointPos = { value: [...this.engine.shared.uPointPos.value.slice(0, 3), pos] };
+    u.uPointCol = { value: [...this.engine.shared.uPointCol.value.slice(0, 3), color] };
   }
 
   /** Change the model for another look of the same character, keeping what it is doing. */
@@ -1506,10 +1517,11 @@ export class Figure {
     const m = r.m;
     const t = this.clock;
     const breath = Math.sin(t * 1.25) * 0.012;
-    o.root.set(0, m.seat, 0.07);
+    const { hold, lift, sway } = this.passenger;
+    o.root.set(0, m.seat + lift, 0.07);
     // the back is a curve: the hips rolled back, the chest further, until the shoulders rest on what is behind
     this.eul(o, J.hips, 0.3, 0, 0.02);
-    this.eul(o, J.chest, 0.16 + breath, 0, -0.02);
+    this.eul(o, J.chest, 0.16 + breath - 0.23 * hold, 0, -0.02 + sway);
     o.hy = 0.04;
     o.hp = -0.5;
     o.hr = 0.05;
@@ -1523,7 +1535,7 @@ export class Figure {
     const kr = this.wp[J.shin[1]];
     if (this.held > 0.02) {
       // the console rests across the knees, tipped up to the face
-      this.hold(o, (kl.x + kr.x) / 2, Math.max(kl.y, kr.y) + m.knee + 0.05, (kl.z + kr.z) / 2 + 0.06, this.held);
+      this.hold(o, (kl.x + kr.x) / 2 - 0.17 * sway, Math.max(kl.y, kr.y) + m.knee + 0.05 + hold * 0.042, (kl.z + kr.z) / 2 + 0.06 + hold * 0.104, this.held);
       this.watch(o, this.held);
       o.hy += Math.sin(t * 0.33) * 0.02;
       o.face = 'focus';
@@ -2027,6 +2039,16 @@ export class Figure {
       o.hr -= 0.16 * w;
       o.hy += 0.12 * w;
       o.hp += 0.08 * w;
+    } else if (em === 'catch') {
+      this.reachOut(o, smooth(0, 0.14, u) * (1 - smooth(0.55, 1, u)));
+      // Close on the line, then throw the empty hand up after it.
+      const throwUp = smooth(0.28, 0.48, u) * (1 - smooth(0.54, 1, u));
+      const grip = smooth(0.07, 0.16, u) * (1 - smooth(0.34, 0.45, u));
+      this.toward(o, J.fing[1], grip, 0, 0, -1.1);
+      this.toward(o, J.thumb[1], grip, 0, 0, 0.73);
+      this.toward(o, J.arm[1], throwUp, lying ? 1.88 : 2.41, 0, 0.49);
+      this.toward(o, J.fore[1], throwUp, 0.41, 0, 0.12);
+      o.hp += throwUp * 0.18;
     } else if (em === 'reach') this.reachOut(o, w);
   }
 

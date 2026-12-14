@@ -261,32 +261,3 @@ export class Particles {
     a.position.needsUpdate = a.aCol.needsUpdate = a.aSize.needsUpdate = true;
   }
 }
-
-/* ---- Morse ---------------------------------------------------------------- */
-
-const MORSE: Record<string, string> = {
-  A: '.-', B: '-...', C: '-.-.', D: '-..', E: '.', F: '..-.', G: '--.', H: '....', I: '..', J: '.---', K: '-.-',
-  L: '.-..', M: '--', N: '-.', O: '---', P: '.--.', Q: '--.-', R: '.-.', S: '...', T: '-', U: '..-', V: '...-',
-  W: '.--', X: '-..-', Y: '-.--', Z: '--..',
-  0: '-----', 1: '.----', 2: '..---', 3: '...--', 4: '....-', 5: '.....', 6: '-....', 7: '--...', 8: '---..', 9: '----.',
-};
-
-/** Turns a message into a list of on/off units (true = light on), ending in a
- *  long pause so the loop has an obvious start. */
-export function morse(message: string): boolean[] {
-  const out: boolean[] = [];
-  const words = message.toUpperCase().split(' ');
-  words.forEach((word, wi) => {
-    word.split('').forEach((ch, ci) => {
-      const code = MORSE[ch] ?? '';
-      code.split('').forEach((sym, si) => {
-        for (let k = 0; k < (sym === '-' ? 3 : 1); k++) out.push(true);
-        if (si < code.length - 1) out.push(false);
-      });
-      if (ci < word.length - 1) out.push(false, false, false);
-    });
-    if (wi < words.length - 1) for (let k = 0; k < 7; k++) out.push(false);
-  });
-  for (let k = 0; k < 16; k++) out.push(false);
-  return out;
-}

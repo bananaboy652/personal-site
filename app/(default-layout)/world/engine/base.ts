@@ -2,7 +2,7 @@
 // to hang things on, the shared textures, a batch of glows, a cutscene
 // timeline, an atmosphere that can be blended from one state to another, and
 // cleaning up afterwards. A level extends this and fills in the world.
-import { type BufferGeometry, Group, type Material, Mesh, type ShaderMaterial } from 'three';
+import { type BufferGeometry, Group, InstancedMesh, type Material, Mesh, type ShaderMaterial } from 'three';
 import { type Atmos, applyAtmos, blend } from './atmos';
 import { Builder } from './builder';
 import type { Engine, Interactable } from './engine';
@@ -122,6 +122,7 @@ export abstract class BaseLevel<A extends Atmos = Atmos> {
     this.engine.scene.remove(this.root);
     this.root.traverse((o) => {
       const mesh = o as Mesh;
+      if (mesh instanceof InstancedMesh) mesh.dispose();
       mesh.geometry?.dispose();
       const mat = mesh.material as ShaderMaterial | ShaderMaterial[] | undefined;
       if (Array.isArray(mat)) mat.forEach((x) => x.dispose());

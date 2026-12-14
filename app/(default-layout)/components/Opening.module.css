@@ -1,0 +1,76 @@
+.opening {
+    box-sizing: border-box;
+    margin-left: var(--edge);
+    max-width: calc(100% - var(--edge-x));
+    min-height: 100vh;
+    min-height: var(--svh, 100svh);
+    padding-top: var(--title-top);
+    padding-bottom: calc(var(--safe-bottom) + var(--edge-y));
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1.5rem;
+}
+
+.block {
+    width: fit-content;
+    max-width: 100%;
+    font-family: var(--font-display);
+    color: var(--ink);
+    text-shadow: 0 2px 18px rgba(0, 0, 0, 0.55);
+}
+
+.title, .name {
+    font-size: clamp(2.8rem, 5.25vw, 4rem);
+    font-weight: 500;
+    letter-spacing: -0.035em;
+    line-height: 1.1;
+    text-wrap: balance;
+}
+
+.name {
+    font-size: clamp(2.8rem, 6vw, 4.9rem);
+    white-space: nowrap;
+}
+
+.more {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    gap: 0.625rem;
+    padding: 0 1rem 0 0.55rem;
+    margin-top: auto;
+    color: var(--ink);
+    font: 500 0.75rem/1.3 var(--font-label);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    text-shadow: 0 1px 4px #000, 0 0 12px #070815;
+}
+
+.more svg {
+    color: var(--accent);
+    filter: drop-shadow(0 1px 3px black);
+}
+
+.more:is(:hover, :focus-visible) {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+}
+
+@media (max-width: 46rem) {
+    .name { font-size: min(3.3rem, 13.6vw); }
+    .title { font-size: min(3.15rem, 9.9vw); }
+}
+
+@media (orientation: landscape) and (max-height: 33rem) {
+    .opening { gap: 0.25rem; }
+    .title, .name { font-size: min(6vw, 2.5rem); }
+    .block { --controls-gap: 0.6rem; }
+}
+
+/* Keep a strip of sky between the buttons and the moon on short phones. */
+@media (max-width: 46rem) and (orientation: portrait) and (max-height: 48rem) {
+    .opening { padding-top: calc(var(--safe-top) + clamp(4.85rem, 13svh, 6.2rem)); }
+    .name { font-size: min(13.6vw, 6.25svh); }
+    .block { --controls-gap: clamp(0.5rem, calc(4svh - 0.9rem), 1.05rem); }
+}

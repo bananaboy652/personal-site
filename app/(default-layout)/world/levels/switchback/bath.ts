@@ -33,6 +33,7 @@ import { type BakedLight, Builder, type V3 } from '../../engine/builder';
 import type { Engine, Interactable } from '../../engine/engine';
 import { FlameBatch, type GlowBatch } from '../../engine/fx';
 import { type RGB, clamp, hex, lerp, rad, rng, smooth } from '../../engine/math';
+import type { Roofs } from '../../engine/roofs';
 import type { Player, Vehicle } from '../../engine/player';
 import { type Uniforms, customMaterial, psxMaterial } from '../../engine/shaders';
 import type { Textures } from '../../engine/textures';
@@ -87,7 +88,7 @@ const BRUSH: RGB = [0.3, 0.24, 0.18];
 const BAMBOO: RGB = [0.6, 0.66, 0.36];
 const INDIGO: RGB = [0.16, 0.22, 0.52];
 const CREAM: RGB = [1.0, 0.96, 0.86];
-const PAPER: RGB = [2.3, 1.55, 0.8];
+const PAPER: RGB = [1.12, 0.9, 0.66];
 
 /** A place on the terrace given the way the bath looks: `a` metres on toward the valley from the middle
  *  of the pool, `l` metres to the right of that (the road's side). In road coordinates. */
@@ -252,6 +253,7 @@ function poolWater(shared: Uniforms, noise: Textures['waterNoise']) {
 }
 
 export interface BathCtx {
+  roofs: Roofs;
   engine: Engine;
   /** hung in the world, but only shown while somebody is walking about */
   root: Group;
@@ -350,6 +352,7 @@ interface Wisp {
  *  the moment it is all there it thins, until nothing is left. What lights it is what lights the bath:
  *  the cold of the night everywhere, and near either lantern the lantern, more on the side toward it. */
 class Steam {
+  readonly sheet = wispSheet();
   readonly mesh: Mesh;
   private mat: ShaderMaterial;
   /** each wisp: x y z, vx vy vz, age, life, width (first, last), height (first, last), alpha, shape (and a half if turned about), wander, a number of its own */
@@ -372,7 +375,7 @@ class Steam {
     g.setAttribute('aCard', new BufferAttribute(this.card, 4).setUsage(DynamicDrawUsage));
     g.setAttribute('aLook', new BufferAttribute(this.look, 4).setUsage(DynamicDrawUsage));
     this.mat = customMaterial(shared, {
-      uniforms: { map: { value: wispSheet() }, uLampA: { value: new Vector4() }, uLampB: { value: new Vector4() } },
+      uniforms: { map: { value: this.sheet }, uLampA: { value: new Vector4() }, uLampB: { value: new Vector4() } },
       blend: 'alpha',
       twoSided: true,
       vertex: /* glsl */ `
@@ -488,12 +491,13 @@ export class Bath {
   /** the stone lantern's flame, and the paper lantern under the hut's eave */
   private lamp = new Vector3();
   private paper = new Vector3();
-  private level = { t: 0, w: 0 };
+  readonly level = { t: 0, w: 0 };
   /** where the water comes in, and the trough the spout runs into: steam, rings, the sound of it */
   private inlet = new Vector3();
   /** the middle of the pool, just over the water */
   private pool = new Vector3();
   private trough = new Vector3();
+  private drain = new Vector3();
   /** where a top can be left folded: the three baskets on the hut's shelf */
   private baskets: V3[] = [];
   /** the visitor's own arms as they see them, sat in the water (see `elbow`): a forearm and a paw for each side */
@@ -775,6 +779,8 @@ export class Bath {
     const FRONT = HN + 1.15;
     const BACK = HN - 1.55;
     const MID = (FRONT + BACK) / 2;
+    const [hx, hz] = at(HT, MID + 0.25);
+    c.roofs.add([hx, T + 1.27, hz], [4.4, 2.71, FRONT - BACK + 1.03], YAW_N);
     /** how high the roof is over the terrace at a place: it falls to the back */
     const roofAt = (n: number) => T + 2.44 + (n - BACK) * Math.tan(0.115);
     hull.add(wood, () => put(wood, HT, MID, T).box(3.9, 0.12, FRONT - BACK, DARK, TIMBER, 1), true, false);
@@ -852,13 +858,51 @@ export class Bath {
     };
     fall(pt(1.46, 0.92, T + 0.78), W - 0.02, 0.05);
     fall(rc(32.2, 134.3 + 0.44 + 0.03, T + 0.1 + 0.72), T + 0.37, 0.025);
+    // The overflow passes through a scupper below the lip. An open
+    // chute keeps the hot water off the stonework before it drops
+    // into the grated return below the wall.
+    const out = 34.83, end = NN + 0.843;
+    const grate = ground(...at(out, end + 0.21)) + 0.234;
+    const lip = T - 0.452;
+    const green: RGB = [0.25, 0.47, 0.42];
+    // Recessed flume, with dressed courses either side and a black
+    // tide mark where the snow melts at the base of the wall.
+    const course = rng(391);
+    for (let i = 0; i < 9; i++) {
+      const y = T - 0.48 - i * 0.286;
+      let t = out - 2.64 + (i % 2) * 0.345;
+      while (t < out + 2.36) {
+        const w = 0.432 + course() * 0.563;
+        const dark = i > 6 || Math.abs(t + w / 2 - out) < 0.365 && i > 1;
+        const k = (0.79 + 0.42 * course()) * (dark ? 0.37 : 0.67);
+        put(stone, t + w / 2, NN + 0.04 + 0.009 * i + 0.05 * course(), y)
+          .box(w - 0.017, 0.277, 0.198, [0.67 * k, 0.71 * k, 0.8 * k], [0.89 * k, 0.92 * k, k], 1.49);
+        t += w;
+      }
+    }
+    put(stone, out, NN + 0.416, lip - 0.065).box(0.353, 0.066, 0.863, ROCK_A, WET);
+    for (const side of [-1, 1]) {
+      put(bits, out + side * 0.16, NN + 0.42, lip - 0.03).box(0.062, 0.137, 0.85, WET, green);
+      put(bits, out + side * 0.187, NN + 0.126, lip - 0.35).rotateX(0.91).box(0.043, 0.532, 0.032, green);
+    }
+    hull.add(stone, () => put(stone, out, end + 0.12, grate - 0.72).box(1.374, 0.721, 1.57, WALL_A, ROCK_A), true, false);
+    put(bits, out, end + 0.18, grate - 0.07).box(0.99, 0.079, 1.12, WET, [0.07, 0.09, 0.098]);
+    for (let j = -6; j <= 6; j++) put(bits, out + j * 0.076, end + 0.18, grate - 0.035).box(0.036, 0.05, 1.11, WALL_A, green);
+    falls.reset().quad(rc(out - 0.102, NN, lip + 0.012), rc(out + 0.102, NN, lip + 0.012),
+      rc(out + 0.092, end, lip + 0.013), rc(out - 0.092, end, lip + 0.013), [0, 1.8, 1, 1]);
+    const jet = (s: number, side: number) => rc(out + side * (0.091 - 0.039 * s), end + 0.234 * s, lerp(lip + 0.013, grate, s * s));
+    for (let i = 0; i < 6; i++) {
+      const s = i / 6, t = (i + 1) / 6;
+      falls.reset().quad(jet(s, -1), jet(s, 1), jet(t, 1), jet(t, -1), [0, 1 - s * 3, 1, 1 - t * 3]);
+    }
+    this.drain.set(...jet(1, 0));
     const run = new Mesh(falls.build(), psxMaterial(shared, { map: tex.waterNoise, lit: false, twoSided: true, tint: [0.7, 0.95, 1.0], uv: [1, 1, 0, 1.7] }));
     run.frustumCulled = false;
     root.add(run);
 
     /* ---- light, steam, and what moves ---- */
 
-    this.lights.push({ pos: [this.lamp.x, this.lamp.y, this.lamp.z], color: [2.0, 1.2, 0.52], range: 8 }, { pos: [this.paper.x, this.paper.y - 0.1, this.paper.z], color: [1.9, 1.15, 0.55], range: 9 });
+    this.lights.push({ pos: [this.lamp.x, this.lamp.y, this.lamp.z], color: [0.93, 0.74, 0.52], range: 6.3 }, { pos: [this.paper.x, this.paper.y - 0.1, this.paper.z], color: [0.68, 0.57, 0.44], range: 7.8 });
     this.glow = [glows.add(this.lamp.x, this.lamp.y, this.lamp.z, 0.4, [0, 0, 0]), glows.add(this.paper.x, this.paper.y, this.paper.z, 0.46, [0, 0, 0])];
     this.flames = new FlameBatch(shared, tex.waterNoise, 2);
     this.flame = this.flames.add(this.lamp.x, this.lamp.y - 0.1, this.lamp.z, 0.12, 0.2, 0);
@@ -1075,8 +1119,8 @@ export class Bath {
     // out of reach from the bath, so while somebody is near it two of the world's moving lights are
     // the bath's (the level sets its own again every frame, before this).
     if (far < 70) {
-      pointLight(e.shared, 1, this.lamp.x, this.lamp.y, this.lamp.z, 8.5, 1.7 * f, 1.0 * f, 0.44 * f);
-      pointLight(e.shared, 3, this.paper.x, this.paper.y - 0.2, this.paper.z, 12.5, 2.0, 1.2, 0.56);
+      pointLight(e.shared, 1, this.lamp.x, this.lamp.y, this.lamp.z, 5.8, 0.83 * f, 0.59 * f, 0.34 * f);
+      pointLight(e.shared, 3, this.paper.x, this.paper.y - 0.2, this.paper.z, 6.5, 0.58, 0.51, 0.41);
     }
     (this.water.uniforms.uLamp.value as Vector4).set(this.lamp.x, this.lamp.y, this.lamp.z, f);
     const r = this.r;
@@ -1096,7 +1140,7 @@ export class Bath {
       }
       // ...and where the hot water runs in, and over the trough by the washing slab, more of it and quicker.
       if (r() < dt * 4.5) {
-        const p = r() < 0.72 ? this.inlet : this.trough;
+        const p = r() < 0.636 ? this.inlet : r() > 0.44 ? this.trough : this.drain;
         this.steam.spawn({ x: p.x, y: p.y, z: p.z, vx: 0.08 + 0.06 * r(), vy: 0.4 + r() * 0.2, vz: 0.03, life: 1.7 + r() * 1.1, w: [0.26, 0.6 + r() * 0.2], h: [0.36, 1.25 + r() * 0.5], alpha: 0.95, shape: Math.floor(r() * 3) % 3, flip: r() < 0.5, wander: 0.22 });
       }
     }
@@ -1135,6 +1179,10 @@ export class Bath {
       m.position.y -= (1 - k) * 0.26;
       m.rotation.set(0, turnOf(side * splay), 0);
     });
+  }
+
+  dispose() {
+    this.steam.sheet.dispose();
   }
 
   /** Somebody stepped in, or back out: on the way out everything is as it was found. */

@@ -5,7 +5,8 @@
 import { Builder, type V3 } from '../../engine/builder';
 import { type RGB, TAU, clamp, hash2, lerp, rad, rng } from '../../engine/math';
 import { BACKGATE, DOOR, FENCE, GATEWAY, HUT, MAST, MAST_H, WALL_GAP, WALL_Z, YARD } from './land';
-import { SIGN } from './textures';
+import { NUMBER, SIGN } from './textures';
+import { DISHES, type End, PLINTH, fittings } from './links';
 
 export interface Builders {
   /** cast concrete */
@@ -91,10 +92,7 @@ export const GUY_AT = [21, 43, 61];
 /** how far out the galleries reach from the mast's middle */
 export const DECK_R = 2.7;
 /** the plinth the mast stands on */
-export const PLINTH = 0.45;
-/** the anchor blocks, on the diagonals */
-export const ANCHOR_R = 41;
-
+export { PLINTH };
 /** Painted in bands, the way everything tall is. */
 export const bandColour = (y: number): RGB => (Math.floor(y / 8) % 2 === 0 ? RED : WHITE);
 
@@ -127,8 +125,42 @@ export function mastFaces(b: Builder) {
 /** height of the beacon above the yard */
 export const BEACON_Y = PLINTH + MAST_H + 1.9;
 
-/** the dishes: how far up the mast (above its plinth), which way each looks, how big */
-export const DISHES = [{ y: 30, az: -34, r: 1.3 }, { y: 40.5, az: 21, r: 1.1 }, { y: 47, az: -104, r: 1.2 }, { y: 26, az: 165, r: 0.9 }];
+// A covered point-to-point antenna. Two brackets come off the nearest
+// face of the lattice. The tube between them carries the trunnions. Only
+// the drum beyond them tilts. The feeder meets the back of the head.
+function microwave(b: Builders, d: End, x: number, z: number, hw: number) {
+  const [u, y, v] = d.at;
+  const p = b.paint;
+  const r = d.r;
+  const s = Math.sin(d.az), c = Math.cos(d.az);
+  const east = Math.abs(u - x) > Math.abs(v - z);
+  const foot = (side: number, h: number): V3 => [
+    x + (east ? Math.sign(u - x) : side) * hw, y + h,
+    z + (east ? side : Math.sign(v - z)) * hw,
+  ];
+  const bearing = Math.atan2(s, -c);
+  const post: V3 = [u - 0.14 * s, y, v + 0.14 * c];
+  for (const h of [-r * 0.52, r * 0.52]) {
+    for (const side of [-1, 1]) strut(p.reset(), foot(side, h), [post[0], y + h, post[2]], 0.085, GALV);
+    strut(p, foot(-1, h), foot(1, h), 0.094, STEEL);
+    p.reset().translate(post[0], y + h - 0.05, post[2]).rotateY(bearing).box(0.2, 0.1, 0.2, DARK);
+  }
+  p.reset().translate(post[0], y - r * 0.68, post[2]).prism(0.07, 0.07, r * 1.36, 7, { color: GALV, capTop: true });
+  p.reset().translate(...d.at).rotateY(bearing).translate(0, -0.22, -0.09).box(0.36, 0.44, 0.23, DARK, STEEL);
+  const head = () => p.reset().translate(...d.at).rotateY(bearing).rotateX(Math.PI / 2 - d.el).scale(r);
+  const rim: RGB = [0.92, 0.95, 0.94];
+  const face: RGB = [1.38, 1.42, 1.44];
+  head().prism(0.21, 0.6, 0.19, 14, { color: DARK, colorTop: GALV, capBottom: true });
+  head().translate(0, 0.19, 0).prism(0.6, 1, 0.25, 14, { color: STEEL, colorTop: rim });
+  head().translate(0, 0.44, 0).prism(1, 1, 0.52, 14, { color: GALV, colorTop: rim });
+  head().translate(0, 0.96, 0).prism(1, 0.968, 0.017, 14, { color: DARK, colorTop: face, capTop: true });
+  for (const at of [0.46, 0.91]) head().translate(0, at, 0).prism(1.009, 1.009, 0.034, 14, { color: STEEL, colorTop: DARK });
+  // Turnbuckle from the rim to the opposite leg.
+  const side = -Math.sign(east ? s : c) || -1;
+  const a: V3 = [u - c * r * 0.94 + s * r * 0.49, y, v - s * r * 0.94 - c * r * 0.49];
+  strut(p.reset(), foot(side, 0), a, 0.048, GALV);
+}
+
 /** Where the feeders go up: a cable ladder on the inside of the east face (the hut's side), a little north
  *  of its middle. `x` is where the cables themselves are, `z` the middle of the ladder, `half` half its width. */
 export const RISER = { x: MAST[0] + MAST_HW - 0.145, z: MAST[1] - 0.3, half: 0.34 };
@@ -158,7 +190,7 @@ export function sideLamps(): V3[] {
 
 /** What stays on the mast at any distance: the plinth, the galleries, the
  *  dishes, the aerials at its head, the horns, the red lamps. */
-export function mastFittings(b: Builders, dishes: { y: number; az: number; r: number }[]) {
+export function mastFittings(b: Builders) {
   const [mx, mz] = MAST;
   // plinth, with the feet of the legs bolted to it
   b.conc.reset().translate(mx, YARD - 0.4, mz).box(3.4, PLINTH + 0.4, 3.4, [0.8, 0.8, 0.8], CONC, 0.5);
@@ -188,20 +220,7 @@ export function mastFittings(b: Builders, dishes: { y: number; az: number; r: nu
       strut(b.paint, [mx + s * hw, y - 1.5, mz - hw], [mx + s * R, y - 0.1, mz - R], 0.09, STEEL);
     }
   }
-  // dishes: a drum with a pale face, on a short arm
-  for (const d of dishes) {
-    const a = rad(d.az);
-    const dir: V3 = [Math.sin(a), 0, -Math.cos(a)];
-    const y = YARD + PLINTH + d.y;
-    const p = b.paint;
-    p.reset().translate(mx + dir[0] * (MAST_HW + 0.5), y, mz + dir[2] * (MAST_HW + 0.5)).rotateY(Math.atan2(dir[0], dir[2])).rotateX(Math.PI / 2);
-    // (now +y of the builder points along the dish's axis)
-    p.prism(d.r * 0.5, d.r, 0.5, 12, { color: [0.5, 0.52, 0.56], colorTop: [0.62, 0.64, 0.68], capBottom: true });
-    p.translate(0, 0.5, 0).prism(d.r, d.r, 0.55, 12, { color: [0.62, 0.64, 0.68], colorTop: [0.7, 0.72, 0.76] });
-    p.translate(0, 0.55, 0).prism(d.r, d.r * 0.35, 0.22, 12, { color: [1.5, 1.52, 1.56], colorTop: [1.75, 1.76, 1.8], capTop: true });
-    strut(p.reset(), [mx + dir[0] * MAST_HW, y - 0.5, mz + dir[2] * MAST_HW], [mx + dir[0] * (MAST_HW + 0.6), y - 0.5, mz + dir[2] * (MAST_HW + 0.6)], 0.14, STEEL);
-    strut(p, [mx + dir[0] * MAST_HW, y + 0.5, mz + dir[2] * MAST_HW], [mx + dir[0] * (MAST_HW + 0.6), y + 0.5, mz + dir[2] * (MAST_HW + 0.6)], 0.14, STEEL);
-  }
+  for (const d of DISHES) microwave(b, d, mx, mz, MAST_HW);
   // panel aerials round the head, and a pair of folded dipoles lower down
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * TAU + 0.785;
@@ -410,14 +429,10 @@ export function mastDetail(b: Builders) {
   for (const s of [-1, 1]) piece(b.paint, RISER.x + 0.045, RISER.z + s * RISER.half, RISER_FROM, riserTop, 0.04, 0.04, GALV);
   for (let y = 3.4; y < riserTop; y += BAY) b.paint.reset().translate(RISER.x - 0.035, y0 + y - 0.02, RISER.z).box(0.025, 0.04, 2 * RISER.half, GALV);
   const at = (i: number) => RISER.z + FEEDERS[i];
-  const dish = (i: number): V3 => {
-    const a = rad(DISHES[i].az);
-    return [mx + Math.sin(a) * (hw + 0.5), y0 + DISHES[i].y, mz - Math.cos(a) * (hw + 0.5)];
-  };
   // one to each dish
   for (const [i, d] of [[0, 0], [1, 1], [2, 2], [5, 3]] as const) {
     piece(b.felt, RISER.x, at(i), RISER_FROM, DISHES[d].y, 0.05, 0.05, CABLE);
-    takeOff(b.felt, at(i), DISHES[d].y, dish(d), 0.05, CABLE);
+    takeOff(b.felt, at(i), DISHES[d].y, DISHES[d].at, 0.05, CABLE);
   }
   // one to the two dipoles: the lower is on this side, the upper is round the far side
   piece(b.felt, RISER.x, at(4), RISER_FROM, 37.07, 0.05, 0.05, CABLE);
@@ -466,7 +481,7 @@ export function mastDetail(b: Builders) {
 /** A relay of the chain, seen from near by: a slimmer mast than this
  *  station's, its bracing drawn in the round, a lamp housing at its head, and
  *  an equipment cabinet on a slab at its foot. */
-export function smallMast(b: Builders, x: number, y: number, z: number, h: number) {
+export function smallMast(b: Builders, x: number, y: number, z: number, h: number, site: number, num: number) {
   const hw = 0.6;
   const corners: [number, number][] = [[-hw, hw], [hw, hw], [hw, -hw], [-hw, -hw]];
   b.conc.reset().translate(x, y - 1.2, z).box(2.2, 1.5, 2.2, [0.7, 0.7, 0.7], CONC, 0.5);
@@ -481,27 +496,46 @@ export function smallMast(b: Builders, x: number, y: number, z: number, h: numbe
     });
   }
   b.paint.reset().translate(x, y + h, z).prism(0.22, 0.22, 0.12, 8, { color: DARK, capTop: true, capBottom: true });
-  // the cabinet: louvred, padlocked, numbered
-  b.paint.reset().translate(x + 2.6, y - 0.2, z + 0.4).box(1.3, 1.9, 0.8, [0.5, 0.54, 0.52], [0.66, 0.7, 0.68]);
-  b.conc.reset().translate(x + 2.6, y - 1.2, z + 0.4).box(1.9, 1.05, 1.5, [0.7, 0.7, 0.7], CONC, 0.5);
-  b.sign.reset().translate(x + 2.6, y + 0.75, z + 0.81);
-  panel(b.sign, 0.5, 0.36, SIGN.door);
-}
-
-/** The four anchor blocks, and where each guy is made off on them. */
-export function anchors(b: Builders, ground: (x: number, z: number) => number): V3[] {
-  const out: V3[] = [];
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * TAU + Math.PI / 4;
-    const x = MAST[0] + Math.sin(a) * ANCHOR_R;
-    const z = MAST[1] + Math.cos(a) * ANCHOR_R;
-    const y = ground(x, z);
-    b.conc.reset().translate(x, y - 0.5, z).rotateY(a).box(1.5, 1.25, 2.2, [0.75, 0.75, 0.75], CONC, 0.5);
-    // the steel the wires are made off to
-    b.paint.reset().translate(x, y + 0.75, z).rotateY(a).box(0.12, 0.55, 1.5, DARK);
-    out.push([x, y + 1.2, z]);
+  // The maintenance ledge just below the lamp. One gap over the ladder.
+  const shelf = y + h - 2.25;
+  const p = b.paint;
+  for (const side of [-1, 1]) {
+    p.reset().translate(x + side * 0.25, y + 0.28, z + 0.78).box(0.05, h - 1.5, 0.05, GALV);
+    for (let yy = 1; yy < h - 2.25; yy += 4)
+      strut(p.reset(), [x + side * 0.25, y + yy, z + hw], [x + side * 0.25, y + yy, z + 0.8], 0.047, STEEL);
+    strut(p.reset(), [x + side * hw, shelf - 1.3, z + hw], [x + side * 0.85, shelf, z + 1.63], 0.085, STEEL);
+    p.reset().translate(x + side * 0.91, shelf - 0.09, z + 1.7).box(0.08, 1.12, 0.08, DARK);
+    p.reset().translate(x + side * 0.61, shelf - 0.06, z + 0.9).box(0.6, 0.06, 0.56, STEEL);
   }
-  return out;
+  for (let yy = 0.5; yy < h - 2.3; yy += 0.32) p.reset().translate(x, y + yy, z + 0.78).box(0.5, 0.04, 0.04, STEEL);
+  p.reset().translate(x, shelf - 0.09, z + 1.46).box(1.86, 0.09, 0.58, STEEL);
+  for (const dy of [0.48, 1]) p.reset().translate(x, shelf + dy, z + 1.7).box(1.8, 0.044, 0.044, GALV);
+  // The cabinet takes a buried service. Feeds run up the inside of
+  // the east leg, with drip loops either side of the entry gland.
+  const ends = fittings(site);
+  for (let i = 0; i <= ends.length; i++) {
+    const d = ends[i];
+    const Z = z - 0.03 - i * 0.085;
+    const Y = d ? d.at[1] : y + h;
+    run(b.felt, [[x + 2, y + 0.62, Z + 0.17], [x + 1.68, y + 0.36, Z + 0.17], [x + 0.53, y + 0.46, Z], [x + 0.53, Y, Z], d ? d.at : [x, Y, z]], 0.047, CABLE);
+    if (d) microwave(b, d, x, z, hw);
+  }
+  for (let yy = 0.5; yy < h; yy += 2) p.reset().translate(x + 0.56, y + yy, z - 0.15).box(0.055, 0.056, 0.68, STEEL);
+  const cab = (u: number, v: number, w: number) => p.reset().translate(x + 2.6 + u, y + v, z + w + 0.4);
+  b.conc.reset().translate(x + 2.6, y - 0.4, z + 0.4).box(1.9, 0.56, 1.5, [0.68, 0.69, 0.71], CONC, 0.5);
+  cab(0, 0.16, 0).box(1.3, 0.15, 0.8, DARK);
+  cab(0, 0.31, 0).box(1.31, 1.46, 0.8, [0.47, 0.53, 0.51], [0.71, 0.75, 0.73]);
+  cab(0, 1.77, 0).box(1.4, 0.06, 0.88, GALV, WHITE);
+  for (const side of [-1, 1]) {
+    cab(side * 0.313, 0.37, 0.403).box(0.6, 1.34, 0.03, [0.6, 0.66, 0.65]);
+    for (const yy of [0.45, 1.5]) cab(side * 0.61, yy, 0.422).box(0.053, 0.16, 0.04, DARK);
+    for (let k = 0; k < 6; k++) cab(side * 0.31, 0.51 + k * 0.054, 0.43).rotateX(-0.42).box(0.43, 0.026, 0.034, DARK, GALV);
+  }
+  cab(0.04, 0.98, 0.44).box(0.22, 0.04, 0.073, DARK);
+  cab(0.075, 0.88, 0.486).box(0.07, 0.095, 0.04, [0.82, 0.58, 0.27]);
+  b.sign.reset().translate(x + 2.93, y + 1.16, z + 0.838);
+  panel(b.sign, 0.45, 0.31, NUMBER[num - 1]);
+  b.gravel.reset().translate(x + 0.6, y - 0.04, z + 0.4).prism(4.8, 4.5, 0.07, 13, { color: DARK, colorTop: [0.6, 0.56, 0.5], capTop: true });
 }
 
 /* ---- the yard ------------------------------------------------------------- */
@@ -633,7 +667,8 @@ export const LAMP_PIVOT: V3 = [HUT.x + HUT.hw - 0.85, ROOF_Y + 1.35, HUT.z + 0.3
 const DESK_X = (HUT_WIN.x0 + HUT_WIN.x1) / 2;
 export const INSIDE = {
   desk: [DESK_X, ROOM.y + 0.77, ROOM.z1 - 0.36] as V3,
-  set: [DESK_X - 0.3, ROOM.y + 0.94, ROOM.z1 - 0.3] as V3,
+  chair: [DESK_X - 0.1, ROOM.y + 0.48, ROOM.z1 - 1.31] as V3,
+  set: [DESK_X - 0.3, ROOM.y + 0.94, ROOM.z1 - 0.38] as V3,
   log: [DESK_X + 0.5, ROOM.y + 0.8, ROOM.z1 - 0.42] as V3,
   kettle: [ROOM.x0 + 0.34, ROOM.y + 1.0, ROOM.z0 + 0.87] as V3,
   bunk: [ROOM.x1 - 1.05, ROOM.y + 0.5, ROOM.z0 + 0.48] as V3,
@@ -762,9 +797,9 @@ export function hutInside(b: Builders) {
   w.reset().translate(dx, y + 0.72, deskZ).box(1.7, 0.05, 0.68, [0.7, 0.62, 0.5], [0.86, 0.78, 0.64], 1);
   for (const [lx, lz] of [[-0.78, -0.28], [0.78, -0.28], [-0.78, 0.28], [0.78, 0.28]] as const) w.reset().translate(dx + lx, y, deskZ + lz).box(0.06, 0.72, 0.06, [0.5, 0.44, 0.36]);
   // a chair, pushed back
-  w.reset().translate(dx - 0.1, y + 0.44, deskZ - 0.95).rotateY(0.3).box(0.44, 0.04, 0.44, [0.6, 0.52, 0.42], [0.74, 0.66, 0.54], 1);
-  for (const [lx, lz] of [[-0.19, -0.19], [0.19, -0.19], [-0.19, 0.19], [0.19, 0.19]] as const) w.reset().translate(dx - 0.1, y, deskZ - 0.95).rotateY(0.3).translate(lx, 0, lz).box(0.04, lz < 0 ? 0.9 : 0.44, 0.04, [0.5, 0.44, 0.36]);
-  w.reset().translate(dx - 0.1, y + 0.66, deskZ - 0.95).rotateY(0.3).translate(0, 0, -0.19).box(0.44, 0.22, 0.03, [0.6, 0.52, 0.42]);
+  w.reset().translate(dx - 0.1, y + 0.44, deskZ - 0.95).rotateY(-0.21).box(0.44, 0.04, 0.44, [0.6, 0.52, 0.42], [0.74, 0.66, 0.54], 1);
+  for (const [lx, lz] of [[-0.19, -0.19], [0.19, -0.19], [-0.19, 0.19], [0.19, 0.19]] as const) w.reset().translate(dx - 0.1, y, deskZ - 0.95).rotateY(-0.21).translate(lx, 0, lz).box(0.04, lz < 0 ? 0.9 : 0.44, 0.04, [0.5, 0.44, 0.36]);
+  w.reset().translate(dx - 0.1, y + 0.66, deskZ - 0.95).rotateY(-0.21).translate(0, 0, -0.19).box(0.44, 0.22, 0.03, [0.6, 0.52, 0.42]);
   // the bunk along the north wall, with a blanket
   const bx = x1 - 1.05;
   w.reset().translate(bx, y, z0 + 0.48).box(1.95, 0.3, 0.86, [0.5, 0.44, 0.36], [0.62, 0.55, 0.45], 1);
@@ -781,17 +816,6 @@ export function hutInside(b: Builders) {
   const sx = x0 + 0.34;
   const sz = z0 + 0.75;
   w.reset().translate(sx, y, sz).box(0.55, 0.82, 0.9, [0.55, 0.5, 0.42], [0.7, 0.64, 0.54], 1);
-  b.paint.reset().translate(sx, y + 0.82, sz + 0.12).box(0.34, 0.09, 0.34, [0.3, 0.32, 0.36]);
-  b.paint.reset().translate(sx, y + 0.91, sz + 0.12).prism(0.12, 0.1, 0.16, 8, { color: [0.75, 0.78, 0.82], colorTop: [0.95, 0.97, 1], capTop: true });
-  strut(b.paint.reset(), [sx - 0.02, y + 0.99, sz + 0.2], [sx - 0.02, y + 1.04, sz + 0.34], 0.03, [0.8, 0.82, 0.86]);
-  b.paint.reset().translate(sx, y + 0.82, sz - 0.26).prism(0.05, 0.05, 0.1, 8, { color: [1.0, 0.98, 0.9], capTop: true });
-  // the breakers, on the east wall: a grey box, four handles, the cable up to the ceiling
-  b.paint.reset().translate(x1 - 0.03, y + 1.05, z1 - 1.25).rotateY(-Math.PI / 2).box(0.78, 0.62, 0.1, [0.46, 0.5, 0.52], [0.58, 0.62, 0.64]);
-  for (let i = 0; i < 4; i++) {
-    b.paint.reset().translate(x1 - 0.1, y + 1.3, z1 - 1.25 - 0.27 + i * 0.18).box(0.05, 0.16, 0.07, [1.5, 1.5, 1.45]);
-    b.paint.reset().translate(x1 - 0.09, y + 1.14, z1 - 1.25 - 0.27 + i * 0.18).box(0.02, 0.07, 0.1, [0.2, 0.2, 0.22]);
-  }
-  b.felt.reset().translate(x1 - 0.06, y + 1.67, z1 - 1.25).box(0.06, ROOM.ceil - y - 1.67, 0.06, [0.4, 0.4, 0.4]);
   // a paraffin heater in the corner
   b.paint.reset().translate(x1 - 0.35, y, z1 - 0.38).prism(0.2, 0.17, 0.46, 8, { color: [0.36, 0.3, 0.26], colorTop: [0.5, 0.42, 0.36], capTop: true });
   // a coat on a hook by the door, boots under it
@@ -802,8 +826,20 @@ export function hutInside(b: Builders) {
   const lz = (z0 + z1) / 2;
   b.felt.reset().translate(lx, ROOM.ceil - 0.42, lz).box(0.02, 0.42, 0.02, [0.5, 0.5, 0.5]);
   b.paint.reset().translate(lx, ROOM.ceil - 0.5, lz).prism(0.2, 0.05, 0.1, 8, { color: [0.5, 0.52, 0.5] });
-  // the log book, open on the desk
-  b.paint.reset().translate(INSIDE.log[0], y + 0.745, INSIDE.log[2]).rotateY(0.2).box(0.34, 0.03, 0.24, [1.5, 1.45, 1.3]);
+  // A clothbound log. Carbon paper shows half a thumb out of the top.
+  const book = (x: number, h: number, z: number) => b.paint.reset().translate(INSIDE.log[0], y + 0.77, INSIDE.log[2]).rotateY(0.142).translate(x, h, z);
+  book(0, 0, 0).box(0.39, 0.013, 0.259, [0.21, 0.31, 0.34]);
+  book(0.071, 0.016, 0.026).box(0.163, 0.004, 0.269, [0.12, 0.14, 0.32]);
+  for (const side of [-1, 1]) {
+    book(side * 0.094, 0.012, 0).box(0.184, 0.016, 0.244, [0.83, 0.77, 0.63], [0.91, 0.87, 0.76]);
+    for (let i = 0; i < 11; i++) {
+      const z = (i - 5) * 0.0182;
+      book(side * 0.094 + 0.052, 0.028, z).box(0.028, 0.001, 0.004, DARK);
+      const w = i === 5 ? 0 : r() * 0.084 + 0.024;
+      if (w) book(side * 0.094 + 0.021 - w * 0.5, 0.028, z).box(w, 0.001, 0.004, [0.31, 0.34, 0.43]);
+    }
+  }
+  book(0.14, 0.033, 0.015).rotateX(Math.PI / 2).rotateZ(0.13).prism(0.005, 0.005, 0.134, 6, { color: [0.96, 0.5, 0.11], capTop: true });
 }
 
 /** where the hut's bulb hangs (the same place hutInside puts it) */
@@ -959,71 +995,7 @@ export function signalLamp(stand: Builders, yoke: Builder, drum: Builder) {
   drum.reset().translate(0, 0.37, 0.06).box(0.24, 0.07, 0.3, metal);
 }
 
-/* ---- the buggy ------------------------------------------------------------ */
-
-/** A small works buggy: two seats, a roll bar, a tray. Built about its own
- *  origin, on its wheels, nose toward -z. Whoever drives it is seen sat in it,
- *  so it is built to be sat in: the seat is BUGGY_SEAT high, there is a well
- *  in the floor for their feet, the wheel is where their hands come to, and
- *  the cage is clear of their head and ears. */
-export function buggy(b: Builders) {
-  const body: RGB = [0.82, 0.62, 0.2];
-  const p = b.paint.reset();
-  // chassis and tray: the floor is cut away between the bonnet and the seats and a pan hung lower there, for feet
-  p.push().translate(0, 0.34, 0.475).box(1.18, 0.16, 1.35, DARK).pop();
-  p.push().translate(0, 0.34, -0.885).box(1.18, 0.16, 0.53, DARK).pop();
-  p.push().translate(0, 0.22, -0.41).box(1.1, 0.05, 0.46, DARK).pop();
-  for (const sx of [-0.565, 0.565]) p.push().translate(sx, 0.22, -0.41).box(0.05, 0.28, 0.46, DARK).pop();
-  p.push().translate(0, 0.5, 0.72).box(1.2, 0.3, 0.9, body, [0.95, 0.74, 0.26]).pop();
-  // bonnet, with a single lamp
-  p.push().translate(0, 0.5, -0.86).box(1.02, 0.36, 0.6, body, [0.95, 0.74, 0.26]).pop();
-  p.push().translate(0, 0.62, -1.18).box(0.24, 0.16, 0.05, [3.0, 2.8, 2.2]).pop();
-  // seats: a squab the height of a chair above the foot well, and a back
-  for (const sx of [-0.28, 0.28]) {
-    b.felt.reset().translate(sx, 0.5, 0.06).box(0.44, BUGGY_SEAT - 0.5, 0.44, [0.45, 0.45, 0.5]);
-    b.felt.reset().translate(sx, BUGGY_SEAT, 0.3).box(0.44, 0.46, 0.1, [0.45, 0.45, 0.5]);
-  }
-  // roll bar, with a lamp on top (tall enough to clear a pair of ears)
-  const top = 1.8, brow = 1.68;
-  for (const sx of [-0.56, 0.56]) {
-    strut(p, [sx, 0.5, 0.36], [sx, top, 0.36], 0.06, DARK);
-    strut(p, [sx, 0.5, -0.5], [sx, brow, -0.36], 0.06, DARK);
-    strut(p, [sx, brow, -0.36], [sx, top, 0.36], 0.06, DARK);
-  }
-  strut(p, [-0.56, top, 0.36], [0.56, top, 0.36], 0.06, DARK);
-  strut(p, [-0.56, brow, -0.36], [0.56, brow, -0.36], 0.06, DARK);
-  p.push().translate(0, top + 0.04, 0.36).prism(0.07, 0.06, 0.1, 6, { color: [2.4, 1.3, 0.3], capTop: true }).pop();
-  // steering column, and the wheel where a driver's hands come to
-  const [wx, wy, wz] = BUGGY_WHEEL;
-  strut(p, [wx, 0.62, wz - 0.22], [wx, wy, wz], 0.04, DARK);
-  // (its face tipped back toward the driver, who sits behind it at +z)
-  p.push().translate(wx, wy, wz).rotateX(0.9 - Math.PI / 2).helm(0.16, DARK).pop();
-  // wheels
-  for (const [x, z] of [[-0.62, -0.82], [0.62, -0.82], [-0.62, 0.82], [0.62, 0.82]] as const) {
-    b.felt.reset().translate(x - 0.11, 0.3, z).rotateZ(-Math.PI / 2).prism(0.3, 0.3, 0.22, 10, { color: [0.3, 0.3, 0.33], colorTop: [0.42, 0.42, 0.46], capTop: true, capBottom: true });
-  }
-  // a number on the tray
-  b.sign.reset().translate(0, 0.52, 1.18);
-  panel(b.sign, 0.5, 0.26, SIGN.door);
-}
-
-/** The buggy as somewhere to sit, in its own space: how high the driver's seat is; where their eye is
- *  (0.62 above where their hips rest on it); the middle of the steering wheel; and the floor of the
- *  well their feet go in, which runs from z = -0.64 to z = -0.18. */
-export const BUGGY_SEAT = 0.72;
-export const BUGGY_EYE: V3 = [-0.28, BUGGY_SEAT + 0.63, 0.1];
-export const BUGGY_WHEEL: V3 = [-0.28, 1.08, -0.28];
-export const BUGGY_FLOOR = 0.27;
-
 /* ---- poles and wires ------------------------------------------------------ */
-
-/** A wooden pole with a cross-arm. Returns where its two wires are made off. */
-export function pole(b: Builders, x: number, y: number, z: number, ax: number, az: number): [V3, V3] {
-  b.wood.reset().translate(x, y - 0.6, z).prism(0.14, 0.1, 8.2, 6, { color: [0.5, 0.46, 0.42], colorTop: [0.74, 0.7, 0.66], uRepeat: 2, vRepeat: 7 });
-  const top = y + 7.2;
-  b.wood.reset().translate(x, top, z).rotateY(Math.atan2(ax, az)).box(0.09, 0.09, 1.5, [0.5, 0.46, 0.42]);
-  return [[x + ax * 0.7, top + 0.14, z + az * 0.7], [x - ax * 0.7, top + 0.14, z - az * 0.7]];
-}
 
 /** A wire hanging between two points, as a run of short straight pieces for a line mesh. */
 export function hang(out: number[], a: V3, c: V3, sag: number, pieces = 8) {

@@ -1,16 +1,26 @@
 // Sound, all of it made here with oscillators and noise: there are no audio
-// files. Three layers:
+// files. Four layers:
 //   music    - slow generative ambient: a drone, soft chords that cross-fade,
 //              a few bell notes with a long echo, all slightly out of tune
 //              and drifting like an old tape
 //   ambience - the place itself: wind, sea, fire, rain, insects, drips...
-//   effects  - short, soft, toy-like blips for anything you touch
+//   effects  - close Foley, the machinery, short clicks and chirps
+//   radio    - a station on the dashboard of either truck
 // Each world hands over an AudioSpec describing its music and its weather.
 // Nothing plays until the visitor asks for it (browsers insist on that, and
 // so should a web page).
+import type { Camera } from 'three';
+import { hearing, type Point } from './hearing';
 import { rng } from './math';
+import { Stereo } from './stereo';
+import type { Channel } from './tracks';
 
-export type Amb =
+export type Amb = {
+  /** A point source and its half-volume distance, or a wider sound
+   *  field that changes with the listener's height or position. */
+  source?: { at: () => Point; reach: number };
+  level?: (ear: Point) => number;
+} & (
   | { kind: 'wind'; gain: number; pitch?: number; gust?: number }
   | { kind: 'sea'; gain: number; period?: number }
   | { kind: 'fire'; gain: number; rate?: number }
@@ -20,7 +30,7 @@ export type Amb =
   | { kind: 'hum'; gain: number; freq?: number }
   | { kind: 'idle'; gain: number }
   | { kind: 'room'; gain: number; pitch?: number }
-  | { kind: 'trickle'; gain: number };
+  | { kind: 'trickle'; gain: number });
 
 export interface AudioSpec {
   /** MIDI note of the tonal centre (50 = the D below middle C) */
@@ -36,6 +46,9 @@ export interface AudioSpec {
   bell?: { gain?: number; every?: number; ratio?: number; decay?: number; octave?: number; index?: number };
   drone?: { gain?: number; octave?: number };
   reverb?: { seconds?: number; wet?: number };
+  /** First reflections from nearby walls. The return is just for
+   *  sound effects. The score and the car stereo stay dry. */
+  reflections?: { amount: (ear: Point) => number; impulse: (ctx: BaseAudioContext) => AudioBuffer };
   /** tape wobble, in cents */
   wow?: number;
   ambience: Amb[];
@@ -88,6 +101,7 @@ interface Voice {
   out: GainNode;
   mus: GainNode;
   send: GainNode;
+  locations: ((cam: Camera, now: number) => void)[];
   schedAt?: number;
   stoppers: (() => void)[];
   schedulers: ((t0: number, t1: number) => void)[];
@@ -116,8 +130,14 @@ export class AudioEngine {
   private ctx: Ctx | null = null;
   private master!: GainNode;
   private music!: GainNode;
+  private stereo?: Stereo;
+  private mixed: Channel = 0;
+  inCar = false;
+  station: Channel = 1;
   private amb!: GainNode;
+  private room!: GainNode;
   private sfx!: GainNode;
+  private echoes?: { level: GainNode; walls: ConvolverNode; last: number };
   private reverbIn!: GainNode;
   private convolver!: ConvolverNode;
   private wet!: GainNode;
@@ -216,8 +236,10 @@ export class AudioEngine {
 
   /** The world's music and weather. Cross-fades from whatever was playing. */
   setSpec(spec: AudioSpec) {
+    this.forgetRoom();
     this.spec = spec;
     if (this.ctx && this.enabled) this.startVoice(2.5, 3.5);
+    else if (this.voice) this.stopVoice(0); // switched worlds while muted
   }
 
   /** Turn sound on. Must be called from a click, tap or key press. */
@@ -287,6 +309,9 @@ export class AudioEngine {
   }
 
   dispose() {
+    this.forgetRoom();
+    this.stereo?.play(0);
+    this.stereo = undefined;
     this.stopVoice(0);
     const ctx = this.ctx as AudioContext | null;
     if (ctx?.close) void ctx.close();
@@ -294,11 +319,41 @@ export class AudioEngine {
   }
 
   /** Called every frame: keeps the music written a little way ahead. */
-  update() {
+  update(ear: Camera) {
     // (nothing is written while the browser holds the sound back: its clock is stopped, and it would all pile up at one moment)
     if (!this.ctx || !this.enabled || !this.voice || !this.out) return;
-    this.scheduleUntil(this.ctx.currentTime + 0.7);
-    this.music.gain.setTargetAtTime(0.9 * this.swell, this.ctx.currentTime, 1.2);
+    const t = this.ctx.currentTime;
+    for (const locate of this.voice.locations) locate(ear, t);
+    if (this.spec?.reflections) {
+      const mix = this.spec.reflections.amount(ear.position);
+      if (!this.echoes && mix > 0) {
+        const level = this.ctx.createGain();
+        level.gain.value = 0;
+        const walls = this.ctx.createConvolver();
+        walls.normalize = false;
+        walls.buffer = this.spec.reflections.impulse(this.ctx);
+        this.sfx.connect(level).connect(walls).connect(this.master);
+        this.echoes = { level, walls, last: 0 };
+      }
+      if (this.echoes && mix !== this.echoes.last) {
+        this.echoes.level.gain.setTargetAtTime(mix, t, 0.083);
+        this.echoes.last = mix;
+      }
+    }
+    const dial = this.inCar ? this.station : 0;
+    if (dial !== this.mixed) {
+      this.mixed = dial;
+      this.stereo ??= new Stereo(this.ctx, this.master);
+      this.stereo.play(dial);
+      this.room.gain.setTargetAtTime(dial ? 0.11 : 1, t, dial ? 0.09 : 0.67);
+      this.amb.gain.setTargetAtTime(dial ? 0.35 : 0.9, t, 0.114);
+      this.sfx.gain.setTargetAtTime(dial ? 1.36 : this.inside ? SFX_INSIDE : SFX, t, 0.096);
+    }
+    if (dial) this.stereo?.write();
+    this.scheduleUntil(t + 0.7);
+    // The door shuts hard on the radio, leaving a moment of
+    // empty air before the music on the hillside comes back.
+    this.music.gain.setTargetAtTime(dial ? 0.01 : (this.inside ? MUSIC_INSIDE : MUSIC) * this.swell, t, dial ? 0.083 : 1.2);
   }
 
   /** For voices that go on sounding (an engine, tyres on a road): the clock, where to plug in (the
@@ -333,6 +388,8 @@ export class AudioEngine {
     this.sfx.gain.value = this.inside ? SFX_INSIDE : SFX;
     for (const bus of [this.music, this.amb, this.sfx]) bus.connect(this.master);
     this.reverbIn = ctx.createGain();
+    this.room = ctx.createGain();
+    this.room.connect(this.reverbIn);
     this.convolver = ctx.createConvolver();
     this.wet = ctx.createGain();
     this.wet.gain.value = 0.5;
@@ -368,6 +425,14 @@ export class AudioEngine {
       p[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + x * 0.5362) * 0.11;
       b6 = x * 0.115926;
     }
+  }
+
+  private forgetRoom() {
+    if (!this.echoes) return;
+    this.sfx.disconnect(this.echoes.level);
+    this.echoes.level.disconnect();
+    this.echoes.walls.disconnect();
+    this.echoes = undefined;
   }
 
   /** A room to put everything in: decaying noise that darkens as it fades. */
@@ -440,8 +505,8 @@ export class AudioEngine {
     }
     out.connect(this.amb);
     musOut.connect(this.music);
-    send.connect(this.reverbIn);
-    const v: Voice = { out, mus: musOut, send, stoppers: [], schedulers: [], nextBar: t + 0.3, bar: 0, nextBell: t + 4 + this.r() * 4, lastBell: -99, padIn: out, bellIn: out };
+    send.connect(this.room);
+    const v: Voice = { locations: [], out, mus: musOut, send, stoppers: [], schedulers: [], nextBar: t + 0.3, bar: 0, nextBell: t + 4 + this.r() * 4, lastBell: -99, padIn: out, bellIn: out };
     v.stoppers.push(() => {
       out.disconnect();
       musOut.disconnect();
@@ -642,7 +707,32 @@ export class AudioEngine {
     const r = this.r;
     const out = ctx.createGain();
     out.gain.value = a.gain;
-    out.connect(v.out);
+    let returns: AudioNode = v.send;
+    let level = 1;
+    if (a.source || a.level) {
+      const pan = a.source ? ctx.createStereoPanner() : null;
+      if (pan) out.connect(pan).connect(v.out);
+      else out.connect(v.out);
+      const tail = ctx.createGain();
+      tail.connect(v.send);
+      returns = tail;
+      // Start with the written level for an offline audition. In the
+      // game the first location arrives during the voice's fade-in.
+      v.locations.push((ear, now) => {
+        level = a.level?.(ear.position) ?? 1;
+        if (a.source && pan) {
+          const gain = hearing(ear, a.source.at(), a.source.reach);
+          pan.pan.setTargetAtTime(gain.pan, now, 0.047);
+          level *= gain.gain;
+        }
+        out.gain.setTargetAtTime(a.gain * level, now, 0.097);
+        tail.gain.setTargetAtTime(level, now, 0.097);
+      });
+      v.stoppers.push(() => {
+        pan?.disconnect();
+        tail.disconnect();
+      });
+    } else out.connect(v.out);
     const stop: (() => void)[] = [];
     const lfo = (rate: number, depth: number, param: AudioParam) => {
       const o = ctx.createOscillator();
@@ -682,7 +772,7 @@ export class AudioEngine {
       if (send) {
         const sg = ctx.createGain();
         sg.gain.value = send * a.gain;
-        node.connect(sg).connect(v.send);
+        node.connect(sg).connect(returns);
       }
       s.start(when, r() * 2.5, dur * 2 + 0.05);
     };
@@ -704,7 +794,7 @@ export class AudioEngine {
       if (send) {
         const sg = ctx.createGain();
         sg.gain.value = send * a.gain;
-        node.connect(sg).connect(v.send);
+        node.connect(sg).connect(returns);
       }
       o.start(when);
       o.stop(when + dur * 2.5 + 0.05);
@@ -714,7 +804,7 @@ export class AudioEngine {
       v.schedulers.push((t0, t1) => {
         if (next < t0 - 0.5) next = t0 + r() * mean;
         while (next < t1) {
-          fn(next);
+          if (level > 0.002) fn(next);
           next += mean * (0.3 + r() * 1.4);
         }
       });

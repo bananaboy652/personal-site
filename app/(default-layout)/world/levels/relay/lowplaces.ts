@@ -190,10 +190,10 @@ function row(s: Site) {
 const DAYBOOK = [
   '07:10  Bus due.   07:10  Bus due.   07:10  Bus due.',
   'Received from No. 7: one light. Passed on: one light.',
-  'Staff present: seven. Staff on site: none.',
-  'A visitor on the low ground. Staff to keep twelve metres and show a light.',
+  'Four coats out. All four hooks still taken.',
+  'A visitor on the low ground. We can see you from here.',
   'Lamps to be left on for whoever is coming.',
-  'Anybody lost: lift any receiver twice, and ask.',
+  'Two calls on the lower line. Nobody there when I picked up.',
   'Tea made. Nobody to drink it.',
 ];
 
@@ -347,7 +347,6 @@ function door(s: Site, kit: Kit) {
     } else a.noise({ dur: 0.09, gain: 0.2, type: 'lowpass', f: 220, at: 0.45 });
   }, 2.8);
   s.thing('letters', 'The letter box', s.p(-0.02, y + 0.97, 0.1), 0.15, () => {
-    e.hud.toast(open ? 'Brick.' : 'A hall. A coat on a hook. A light on at the far end.', 5);
     a.noise({ dur: 0.04, gain: 0.16, f: 1400, q: 3 });
   }, 2.2);
   s.tick = (dt) => {

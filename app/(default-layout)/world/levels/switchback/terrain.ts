@@ -6,9 +6,11 @@
 // To your right the verge widens into a lay-by: a round shelf of packed snow
 // with the rail running round its rim. Beyond the rail the mountain falls
 // steeply, then eases into a broad apron that the same road zigzags down, all
-// the way to a town on a frozen river two kilometres off. Across the valley
+// the way to a town on a frozen river beyond the bend. Across the valley
 // stand ranges, and through a gap in them, the tower.
 import { BufferGeometry, Float32BufferAttribute } from 'three';
+import { PASS_LINE } from '../../engine/cable';
+import { shoulder } from './traverse';
 import { type RGB, TAU, clamp, fbm, hash2, hex, lerp, mixRGB, noise2, rad, ridged, rng, smooth } from '../../engine/math';
 
 /* ---- two ways of saying where something is ---- */
@@ -40,8 +42,8 @@ const ROAD_T: [number, number] = [-70, SUMMIT.t];
 
 /** The mountainside in profile: how high the ground is n metres out. */
 const APRON: [number, number][] = [
-  [0, -10], [14, -22], [40, -26], [165, -30], [300, -45], [430, -58], [580, -70], [760, -82], [980, -95], [1250, -108],
-  [1700, -130], [2150, -150], [2600, -150], [2900, -128], [3300, -40], [3900, 60], [5200, 90], [7000, 40], [9600, 0],
+  [0, -10], [14, -18], [40, -22], [165, -30], [220, -35], [340, -47], [420, -55], [485, -60],
+  [955, -60], [1170, -42], [1640, 16], [2090, 26], [2640, -12], [3300, -40], [3900, 60], [5200, 90], [7000, 40], [9600, 0],
 ];
 
 function table(tb: [number, number][], v: number) {
@@ -95,34 +97,77 @@ export function inside(x: number, z: number) {
   return 9;
 }
 
+/** Middle of the drainage run, w metres uphill from the ditch. */
+export const rillAt = (w: number) => 1.85 - 0.308 * w + Math.sin(w * 0.127) * 1.71;
+
 /** The mountain behind the road: a ditch, a cutting, then the slope going up. */
 function cut(w: number, x: number, z: number) {
   const ditch = -0.35 * smooth(0, 0.5, w) * (1 - smooth(0.7, 1.4, w));
   const wall = 7.5 * smooth(0.9, 4.6, w);
   const slope = 0.7 * Math.max(0, w - 4) * (1 - 0.6 * smooth(200, 900, w));
   const rough = (fbm(x * 0.05, z * 0.05, 9, 3) - 0.5) * 6 * smooth(4, 30, w);
-  return Math.min(ditch + wall + slope + rough, 620);
+  // From the train you see the reverse of the pass. There is a saddle
+  // behind the bend and a pair of crags, broken up along the watershed.
+  const tongue = (tOf(x, z) + 0.33 * w) * 0.002;
+  const saddle = 0.31 + 0.69 * smooth(0.1, 0.63, Math.abs(Math.sin(tongue)));
+  const jag = ridged(x * 0.0021, z * 0.0021, 17, 4);
+  const high = (74 + 267 * jag) * saddle * smooth(76, 517, w) * (1 - smooth(630, 1680, w));
+  const pass = Math.min(ditch + wall + slope + rough, 482) + high;
+  // Water draining off the back ridge has cut through the rock
+  // just upstream of the bend. The road crosses the foot of this
+  // gully. Leave the old steep face under the shrine's three flights.
+  const t = tOf(x, z);
+  const axis = rillAt(w);
+  const span = Math.abs(t - axis);
+  const throat = (1 - smooth(3.6 + w * 0.2, 20 + w * 0.65, span)) * (1 - smooth(300, 833, w));
+  const rill = smooth(0, 1, w) * (1 - smooth(0.7, 2.3 + w * 0.09, span));
+  const sides = 1.7 * smooth(0.7, 6.4, w) * smooth(1.8, 7.9, span);
+  const floor = ditch + 0.16 * w + sides + rough * 0.57 - 0.68 * rill
+    + 0.08 * Math.max(0, w - 32) + 0.6 * high;
+  return lerp(pass, floor, throat);
 }
 
 /** The ground as it would be with no road cut into it, in front of you. */
 function land(x: number, z: number, n: number, t: number) {
   let y = table(APRON, Math.max(n, 0));
-  y += (fbm(x * 0.004, z * 0.004, 31, 3) - 0.5) * 6 * smooth(220, 600, n) * (1 - smooth(1900, 2200, n));
+  y += (fbm(x * 0.004, z * 0.004, 31, 3) - 0.5) * 6 * smooth(205, 300, n) * (1 - smooth(370, 445, n));
   // a spur of your own mountain, running out on the left
-  if (n < 900) {
+  if (n < 645) {
     const tc = -40 - 0.35 * n;
     const crest = 20 - 0.07 * n - 30 * smooth(520, 860, n) + (fbm(x * 0.02, z * 0.02, 17, 3) - 0.5) * 9;
-    const k = Math.exp(-Math.pow((t - tc) / (38 + n * 0.05), 2)) * (1 - smooth(600, 880, n));
+    const k = Math.exp(-Math.pow((t - tc) / (38 + n * 0.05), 2)) * (1 - smooth(390, 643, n));
     y += Math.max(0, crest - y) * k;
   }
   // a wooded shoulder on the right, behind the lay-by
-  const sr = smooth(45, 110, t) * (1 - smooth(140, 330, n)) * smooth(0, 14, n - EDGE);
+  const sr = smooth(54, 122, t) * (1 - smooth(125, 209, n)) * smooth(0, 14, n - EDGE);
   if (sr > 0) {
     const target = 30 + 0.1 * (t - 60) - 0.08 * n + (fbm(x * 0.03, z * 0.03, 23, 3) - 0.5) * 8;
     y += Math.max(0, target - y) * sr;
   }
   // the knoll the road tunnels through
-  y += 13 * Math.exp(-Math.pow((t - 9) / 19, 2)) * smooth(168, 186, n) * (1 - smooth(214, 250, n));
+  y += 7.5 * Math.exp(-Math.pow((t - 9) / 18, 2)) * smooth(168, 186, n) * (1 - smooth(199, 232, n));
+  // The spring sits in a hollow between the bluff and the right shoulder.
+  // It has two levels. The garden is cut into the upper one. Below its
+  // retaining wall the runnel drops to the old baths beside the road.
+  if (n > 9 && n < 162) {
+    const apron = smooth(28, 63, n) * (1 - smooth(128, 158, n));
+    const side = smooth(-37, -21, t) * (1 - smooth(20, 34, t));
+    y = lerp(y, GARDEN_Y, apron * side);
+  }
+  // Snow above the cutting the railway runs in. A smaller rise splits
+  // this slope from the dark shoulder behind it. The river stays level.
+  if (n > 839 && n < 1420) {
+    const slope = smooth(840, 1010, n) * (1 - smooth(1060, 1420, n));
+    const dip = 1 - 0.81 * Math.exp(-Math.pow((t - 115) / 78, 2));
+    y += slope * (17 + 62 * ridged(x * 0.005, z * 0.005, 5, 3)) * dip;
+  }
+  // A shelf of dark hills the other side of the line. Leave the saddle
+  // under the beam open so the far range is still visible between them.
+  if (n > 936 && n < 2800) {
+    const shoulder = 1 - 0.94 * Math.exp(-Math.pow((azOf(x, z) - 21) / 8, 2));
+    const low = smooth(938, 1560, n) * (1 - smooth(1750, 2640, n));
+    y += low * (12 + 101 * ridged(x * 0.0026, z * 0.0026, 113, 4)) * shoulder;
+  }
   // the ranges across the valley, with a gap where the tower stands
   if (n > 2900) {
     const w = smooth(3000, 3900, n) * (1 - smooth(5600, 7600, n));
@@ -133,6 +178,11 @@ function land(x: number, z: number, n: number, t: number) {
 }
 
 export function heightAt(x: number, z: number) {
+  const y = hill(x, z);
+  return shoulder(tOf(x, z), nOf(x, z), PASS_LINE.grading(x, z, y));
+}
+
+function hill(x: number, z: number) {
   const n = nOf(x, z);
   const t = tOf(x, z);
   const sy = shelfY(clamp(t, ROAD_T[0], ROAD_T[1]));
@@ -218,6 +268,20 @@ export function buildTerrain(): BufferGeometry {
       const k = i * NA + a;
       px[k] = Math.sin(ang) * r;
       pz[k] = -Math.cos(ang) * r;
+      // At the mouth of the summit tunnel the rings are five
+      // metres across. Give the road fixed columns of its own so
+      // no long triangle spans the ditch and lifts a whole lane.
+      if (a >= 51 && a <= 64 && radii[i] > 59 && radii[i] < 218) {
+        const u = radii[i];
+        const k0 = smooth(59, 88, u) * (1 - smooth(173, 218, u));
+        const road = [-0.92, -2.86, -5.47, -7.54, -9.15, -11.82];
+        const n = a < 55 ? road[0] + (55 - a) * u * TAU / NA
+          : a <= 60 ? road[a - 55] : road[5] - (a - 60) * u * TAU / NA * 0.73;
+        const edge = k0 * smooth(51, 54, a) * (1 - smooth(60, 64, a));
+        const [x, z] = at(Math.sqrt(u * u - n * n), n);
+        px[k] = lerp(px[k], x, edge);
+        pz[k] = lerp(pz[k], z, edge);
+      }
       py[k] = heightAt(px[k], pz[k]);
     }
   }
@@ -278,6 +342,26 @@ export function buildTerrain(): BufferGeometry {
       }
     }
   }
+  // Out at the foot of the ropeway a single triangle can be wider
+  // than the station. Lay the turning yard to the station datum so
+  // the stair, wheel tracks and surrounding snow meet at one level.
+  const yard = [
+    [-4, -6], [-4, 7], [-1, 10], [6, 11.5], [10, 14], [16.5, 14.8],
+    [19, 12], [19.5, -5], [17, -12], [10, -14], [1, -12],
+  ];
+  const pad = (u: number, s: number, dip = 0) => {
+    const [x, y, z] = PASS_LINE.point(u, -1.07 - dip, s);
+    pos.push(x, y, z);
+    uv.push(x * US, z * US);
+    cols.push(...(dip ? [0.6, 0.73, 0.91] : [0.92, 0.99, 1.08]));
+  };
+  const batter = (u: number, s: number) => pad(u + 0.82 * (u - 7), s * 1.69, 8.5);
+  for (let j = 0; j < yard.length; j++) {
+    const [a, b] = yard[j], [u, v] = yard[(j + 1) % yard.length];
+    pad(7, 0); pad(a, b); pad(u, v);
+    pad(a, b); batter(a, b); batter(u, v);
+    pad(a, b); batter(u, v); pad(u, v);
+  }
   const g = new BufferGeometry();
   g.setAttribute('position', new Float32BufferAttribute(pos, 3));
   g.setAttribute('uv', new Float32BufferAttribute(uv, 2));
@@ -318,7 +402,8 @@ export function railLine(step = 2): [number, number][] {
  *  from under the knoll; no road runs there now (see ROAD_HEAD), but the pines were planted clear of
  *  this line and stand where they stood, so the line is kept as it was surveyed. */
 export const DESCENT: [number, number][] = [
-  [9, 170], [22, 150], [72, 215], [-8, 300], [95, 430], [-15, 580], [160, 760], [-25, 980], [270, 1250], [120, 1700], [330, 2190],
+  [9, 170], [22, 150], [72, 215], [0, 265], [81, 298], [-16, 344], [66, 381], [-8, 421],
+  [86, 448], [52, 496], [110, 530],
 ];
 /** Where the road down begins now, in place of those two points: the bench road from the foot of the
  *  loop bridge runs straight into it at the first, and at the second it sweeps round onto the old
@@ -380,10 +465,11 @@ function distToDescent(x: number, z: number) {
 }
 
 /** Where the river runs along the valley floor, for a given t. */
-export const riverN = (t: number) => 2370 + 70 * Math.sin(t / 290) + 30 * Math.sin(t / 97 + 1);
+export const riverN = (t: number) => 710 + 70 * Math.sin((t + 220) / 290) + 30 * Math.sin((t + 220) / 97 + 1);
 /** The railway beyond it. */
-export const TRACK_N = 2470;
-export const FLOOR = -150;
+export const GARDEN_Y = -17.6;
+export const TRACK_N = 810;
+export const FLOOR = -60;
 
 export interface Tree {
   x: number;
@@ -410,7 +496,7 @@ export function plantPines(): Tree[] {
     add(x, z, h);
   }
   // beyond the lay-by on the right
-  for (const [az, d, h] of [[58, 24, 17], [66, 22, 20], [74, 26, 15], [52, 29, 13], [84, 24, 18]] as const) {
+  for (const [az, d, h] of [[58, 26.8, 13], [66, 26.5, 16], [74, 26, 15], [52, 29, 13], [84, 24, 18]] as const) {
     const [x, z] = polar(az, d);
     add(x, z, h);
   }
@@ -418,6 +504,11 @@ export function plantPines(): Tree[] {
     const d = 2;
     const slope = Math.hypot(heightAt(x + d, z) - heightAt(x - d, z), heightAt(x, z + d) - heightAt(x, z - d)) / (2 * d);
     if (slope > maxSlope || onShelf(x, z)) return;
+    const t = tOf(x, z);
+    const n = nOf(x, z);
+    if (n > 52 && n < 156 && t > -29 && t < 45) return;
+    if (n > 160 && n < 530 && Math.abs(t) < 118 && distToDescent(x, z) < 12) return;
+    if (n > 486 && n < 844 && t > -202 && t < 468) return;
     add(x, z, h);
   };
   // the spur on the left
@@ -444,6 +535,8 @@ export function plantPines(): Tree[] {
     // keep the view down to the town clear: nothing stands between you and the road below
     const az = azOf(x, z);
     if (az > 5 && az < 30 && n < 1100) continue;
+    if (n > 54 && n < 161 && t > -30 && t < 43) continue;
+    if (n > 475 && n < 1080 && (t > -210 && t < 468 || Math.abs(n - TRACK_N) < 15 || Math.abs(n - riverN(t)) < 38)) continue;
     if (distToDescent(x, z) < 20 || (Math.abs(t - 9) < 26 && n > 120 && n < 176)) continue;
     tryAdd(x, z, 10 + r() * 10, 0.7);
   }
@@ -470,11 +563,11 @@ export function springGlade(land: (x: number, z: number) => number): { pines: Tr
   const taken: [number, number, number][] = [];
   const free = (x: number, z: number, d: number) => taken.every(([ax, az, ar]) => Math.hypot(x - ax, z - az) > d + ar);
   /** somewhere in the glade: along the mountainside from t to t, down the bench from n to n (well clear of the road along its foot, and of the bath) */
-  const spot = (): [number, number] => at(5 + r() * 32.5, 89 + r() * 37);
+  const spot = (): [number, number] => at(31 + r() * 7.5, 62 + r() * 60);
   /** how high anything may stand here and still be under the line of sight from the bend (the page's
    *  own view is taken from there, 1.9 m up) to a little below the foot of the gate */
   const sight = (x: number, z: number) => 1.9 - 0.2 * Math.hypot(x, z);
-  for (let i = 0; i < 500 && pines.length < 28; i++) {
+  for (let i = 0; i < 500 && pines.length < 9; i++) {
     const [x, z] = spot();
     // (what is decided goes by the lie of the land as a rule, so that it is decided the same whoever asks;
     // only where each thing stands is taken from the land as drawn)
@@ -505,4 +598,27 @@ export function springGlade(land: (x: number, z: number) => number): { pines: Tr
     taken.push([x, z, 0.3]);
   }
   return { pines, rocks, brush };
+}
+
+
+/** A windbreak above the track cutting, with open snow where the road
+ *  comes through. Trees share a seed and height range within each stand. */
+export function backwoods(land: (x: number, z: number) => number): Tree[] {
+  const r = rng(23455);
+  const out: Tree[] = [];
+  for (let j = 0; j < 32; j++) {
+    const cx = r() * 519 - 168;
+    const cy = 843 + r() * r() * 186;
+    const tall = 9 + r() * 8;
+    for (let i = 0; i < 9; i++) {
+      const t = cx + (r() + r() - 1) * 48;
+      const n = cy + (r() + r() - 1) * 37;
+      if (n < 827 || (Math.abs(t - 110) < 9 && n < 896)) continue;
+      const [x, z] = at(t, n);
+      const h = tall * (0.42 + 0.67 * r());
+      const k = 0.62 + r() * 0.39;
+      out.push({ x, y: land(x, z) - 0.46, z, h, w: 0.66 + 0.51 * r(), rot: r() * TAU, tint: [k, k, k] });
+    }
+  }
+  return out;
 }

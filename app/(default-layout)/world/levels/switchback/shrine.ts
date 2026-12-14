@@ -70,7 +70,7 @@ export interface Shrine {
   /** the offering box, and the bell above it */
   box: P3;
   bell: P3;
-  /** the little house at the back, whose doors glow once the parcel owed it has been left */
+  /** the little house at the back, whose doors glow when the bell rings */
   hearth: P3;
   /** three stones, one to each place on the way round: the middle of each one's sign */
   stones: P3[];
@@ -418,8 +418,12 @@ export function buildShrine(kit: ShrineKit): Shrine {
   const count = Math.max(1, Math.round((-13.7 - nLast) / 1.25));
   for (let i = 0; i <= count; i++) {
     const n = lerp(-13.7, nLast, i / count);
-    const s = on(lineT(n), n);
-    hull.add(stone, () => stone.reset().translate(s.x, s.y - 0.12, s.z).rotateY(YAW_N).box(1.3, 0.22, 0.8, STONE_A, STONE_B, 0.6), true, false);
+    const t = lineT(n), s = on(t, n);
+    // Bed the downhill edge as well. The snow drops almost half a
+    // metre over a single stone up near the gate.
+    const base = Math.min(s.y, gy(t - 0.65, n + 0.4), gy(t + 0.65, n + 0.4)) - 0.13;
+    hull.add(stone, () => stone.reset().translate(s.x, base, s.z).rotateY(YAW_N)
+      .box(1.3, s.y + 0.1 - base, 0.8, STONE_A, STONE_B, 0.6), true, false);
   }
   /** A block of stone on a four-cornered plan (road coordinates, in order round it), its top at `y`
    *  and its sides going down into the ground under its lowest corner: stood on. */
@@ -463,6 +467,9 @@ export function buildShrine(kit: ShrineKit): Shrine {
       ghost.reset().quad(a0, b0, b1, a1);
       [a0, b0] = [a1, b1];
     }
+    // The boards end 2 cm shy of the last stone. Bridge the expansion
+    // gap underfoot, even for a single frame in the middle of a stride.
+    ghost.quad(a0, b0, v(tp(E - 0.06, nC - R1)), v(tp(E - 0.06, nC - RIN)));
   }
   // snow poles with lanterns, beside the way: two on the climb, one where it reaches the stage
   for (const n of [-19.5, -25.5, nC + 1.3]) {
@@ -610,13 +617,6 @@ export function buildShrine(kit: ShrineKit): Shrine {
   const box = tp(C, BACK + 2.3);
   hull.add(wood, () => wood.reset().translate(box.x, Y, box.z).rotateY(YAW_T).box(0.5, 0.52, 0.95, [0.44, 0.34, 0.28], TIMBER, 1.5), false);
   for (const s of [-0.3, -0.1, 0.1, 0.3]) bits.reset().translate(box.x, Y + 0.52, box.z).rotateY(YAW_T).translate(0, 0, s).box(0.42, 0.02, 0.05, [0.12, 0.1, 0.1]);
-  // (a delivery slip stuck to the front of it, gone pale: what the box is owed. See Afield.offer.)
-  {
-    const slip = (b: Builder) => b.reset().translate(box.x, Y, box.z).rotateY(YAW_N).translate(-0.2, 0.17, 0.255);
-    slip(bits).box(0.22, 0.27, 0.012, PAPER);
-    slip(bits).translate(0, 0.2, 0.008).box(0.22, 0.05, 0.006, EMBER);
-    for (const y of [0.13, 0.08]) slip(bits).translate(-0.02, y, 0.008).box(0.14, 0.02, 0.006, [0.2, 0.2, 0.24]);
-  }
   for (const s of [-1, 1]) {
     const q = tp(C + s * 0.72, BACK + 2.3);
     wood.reset().translate(q.x, Y, q.z).box(0.09, 2.5, 0.09, [0.7, 0.24, 0.14], VERMILION);
@@ -661,7 +661,8 @@ export function buildShrine(kit: ShrineKit): Shrine {
     on(lineT(-20.5), -20.5),
     on(lineT(-26.5), -26.5),
     on(TS, nC + 1.0),
-    p3(...fan(45, 0.8), topOf(2)),
+    p3(...fan(26, 1.0), topOf(1)),
+    p3(...fan(78, 1.06), topOf(4)),
     tp(E - 0.9, nC - 0.8),
     tp(C + 2.9, BACK + 2.2),
     tp(C + 0.85, BACK + 2.9),

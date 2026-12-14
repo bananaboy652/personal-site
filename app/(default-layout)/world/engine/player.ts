@@ -4,6 +4,7 @@
 // and of anything that moves and can be stood on (deck.ts).
 import { rushOf } from './fall';
 import { clamp, rad } from './math';
+import { Momentum } from './momentum';
 import type { Footing } from './solid';
 
 /** What the keys, the stick or a finger are asking for this frame. */
@@ -14,6 +15,8 @@ export interface Controls {
   r: number;
   run: boolean;
   jump: boolean;
+  dash?: boolean;
+  hook?: boolean;
   /** when flying: up (+1) or down (-1) */
   up: number;
   /** asked to sound the horn of whatever is being driven. Whoever sounds it clears this (a level
@@ -31,8 +34,7 @@ const STEP = 0.6;
 const WALK = 4.6;
 const RUN = 9.5;
 const SWIM = 3.6;
-/** Getting up to speed takes a moment (there is a body to move); stopping and turning round do not
- *  (nothing on foot should feel like ice). */
+// Ordinary footing gives a firm stop, even at a run.
 const ACCEL = 40;
 const BRAKE = 70;
 /** In the air, what the legs gave is kept: nothing slows anybody down but what they run into, and
@@ -71,11 +73,13 @@ const HOP_MAX = 54.25;
 export const HOP_TOP = RUN + HOP_MAX;
 const KEEP = 0.22;
 const SHED = 45;
-/** the length of a stride, walking and running */
-const STRIDE = 0.78;
-const STRIDE_RUN = 1.18;
+// The walking speeds cover a lot of ground. Fit a normal walking or
+// running cadence to them. Even a skid after a dash has only two feet.
+const STRIDE = 1.99;
+const STRIDE_RUN = 2.86;
 
 export class Player {
+  readonly motion = new Momentum();
   /** feet */
   x = 0;
   y = 0;
@@ -99,6 +103,7 @@ export class Player {
   splashed = false;
   /** set for one frame as a foot comes down (for the sound of it) */
   footfall = false;
+  gliding = false;
   /** set for one frame on landing: how fast you were falling, metres a second */
   landed = 0;
   /** degrees the view rolls into a sideways step, and degrees the lens opens at a run */
@@ -112,6 +117,7 @@ export class Player {
   /** time owed to the sum that is done in ticks */
   private tick = 0;
   private stride = 0;
+  private tread = 0;
   private coyote = 0;
   private fell = 0;
   private dip = 0;
@@ -122,6 +128,10 @@ export class Player {
   place(x: number, y: number, z: number, yaw: number) {
     Object.assign(this, { x, y, z, yaw, vx: 0, vy: 0, vz: 0, pitch: 0, onGround: false, swimming: false });
     this.home = { x, y, z, yaw };
+    this.motion.reset();
+    this.gliding = false;
+    this.coyote = this.wanted = this.fell = this.stood = this.tick = 0;
+    this.dip = this.dipV = this.sway = this.kick = this.lean = this.bob = 0;
   }
 
   /** Off the ground, or only just down on it and about to be off again: hopping (or falling). */
@@ -135,9 +145,10 @@ export class Player {
     this.pitch = clamp(this.pitch - dy, -88, 88);
   }
 
-  update(dt: number, c: Controls, solid: Footing, water: number | null) {
+  update(dt: number, c: Controls, solid: Footing, water: number | null, ice = false) {
     this.splashed = false;
     this.footfall = false;
+    this.gliding = false;
     this.landed = 0;
     const yr = rad(this.yaw);
     const fx = Math.sin(yr), fz = -Math.cos(yr);
@@ -177,13 +188,29 @@ export class Player {
     this.held = c.jump;
     const jump = c.jump || this.wanted > 0;
 
+    const free = this.motion.start(this, c, dt);
+    // A fresh jump just as the hook takes hold. Holding jump to
+    // bunny-hop should never break an ordinary swing.
+    if (this.wanted > 0 && this.motion.vault(this, GRAVITY)) {
+      this.wanted = this.stood = this.fell = this.coyote = 0;
+    }
+    if (this.motion.dashed) {
+      this.stood = 0;
+      this.fell = Math.min(0, this.vy);
+    }
     const pace = this.swimming ? SWIM : c.run ? RUN : WALK;
     const sp0 = Math.hypot(this.vx, this.vz);
+    // A running stride or a dash onto ice carries through. Steer
+    // across it, jump off it, or plant a foot to stop. Walking slowly
+    // or pushing against the direction of travel always bites.
+    const skating = ice && sp0 > 7.15 && wl > 0.1 && (this.vx * wx + this.vz * wz) > 0;
+    const entry = this.y;
     // Somebody about to leave the ground again is not slowed by it: that is all that hopping is.
-    if (this.swimming || (this.onGround && !jump)) {
+    if (!free && (this.swimming || (this.onGround && !jump))) {
       // (speed over and above the pace, come by in the air, is kept for a moment after landing and then shed)
       let over = this.swimming ? 0 : Math.max(0, sp0 - pace);
-      if (this.stood > KEEP) over = Math.max(0, over - SHED * dt);
+      this.gliding = skating && !this.swimming;
+      if (this.stood > KEEP) over = Math.max(0, over - (this.gliding ? 0.94 : SHED) * dt);
       const speed = pace + over;
       const tx = wx * speed;
       const tz = wz * speed;
@@ -192,7 +219,7 @@ export class Player {
       const dl = Math.hypot(dvx, dvz);
       // (stopping, or being asked to go back the way you are coming, is braking)
       const braking = Math.hypot(tx, tz) < 0.1 || this.vx * tx + this.vz * tz < 0;
-      const accel = (braking ? BRAKE : ACCEL) * dt;
+      const accel = (braking ? BRAKE : this.gliding ? 18 : ACCEL) * dt;
       if (dl <= accel) {
         this.vx = tx;
         this.vz = tz;
@@ -200,7 +227,7 @@ export class Player {
         this.vx += (dvx / dl) * accel;
         this.vz += (dvz / dl) * accel;
       }
-    } else if (wl > 0.01) {
+    } else if (!free && wl > 0.01) {
       const ux = wx / wl;
       const uz = wz / wl;
       const ahead = c.f > 0.01;
@@ -246,11 +273,15 @@ export class Player {
     // than your feet find it. (Ground can climb about twice as far as you travel
     // and still be ground, see solid.ts; a step this short keeps that within reach.)
     const moved = Math.hypot(this.vx, this.vz) * dt;
-    const n = Math.max(1, Math.ceil(moved / 0.14));
+    const n = Math.max(1, Math.ceil(moved / 0.14), this.motion.attached ? Math.ceil(dt * 120) : 0);
     const h = dt / n;
     // afloat: wherever the water is deeper than you are tall
     const afloat = water !== null ? water - 1.3 : -Infinity;
     for (let i = 0; i < n; i++) {
+      if (this.motion.attached) {
+        this.motion.pull(this, c, h);
+        if (this.vy > 0) this.fell = 0;
+      }
       const stride = Math.hypot(this.vx, this.vz) * h;
       this.x += this.vx * h;
       this.z += this.vz * h;
@@ -268,12 +299,17 @@ export class Player {
         }
       }
       const g = solid.floor(this.x, this.z, this.y + (this.onGround ? STEP : 0.3));
-      if (afloat > g && this.y <= afloat + 0.04) {
+      // A swimmer stays on the surface through the trough of a
+      // wave. A taut line or an upward dash can lift them clear.
+      if (afloat > g && this.vy <= 0 && this.y <= afloat + (this.swimming ? 0.31 : 0.04)) {
         if (!this.swimming && this.vy < -3) this.splashed = true;
         this.swimming = true;
         this.onGround = false;
-        this.vy = 0;
-        this.y += (afloat + Math.sin(performance.now() * 0.002) * 0.05 - this.y) * Math.min(1, h * 5);
+        // The splash has already taken the fall. Don't land it again
+        // on the first step ashore.
+        this.fell = this.coyote = this.vy = 0;
+        this.tread += h * 2;
+        this.y += (afloat + Math.sin(this.tread) * 0.05 - this.y) * (1 - Math.exp(-h * 9));
         continue;
       }
       this.swimming = false;
@@ -342,14 +378,26 @@ export class Player {
     }
     // fell out of the world: back to where you came in
     if (this.y < -2500) this.place(this.home.x, this.home.y + 2, this.home.z, this.home.yaw);
+    if (!this.onGround) this.gliding = false;
+    if (this.gliding) {
+      // Trade height for speed. A step, or a moving deck, cannot
+      // contribute more than a slope the feet could have followed.
+      const s = Math.hypot(this.vx, this.vz);
+      if (s > 1) {
+        const fall = clamp(entry - this.y, -0.56 * moved, 0.56 * moved);
+        const k = Math.sqrt(Math.max(0, s * s + 2 * GRAVITY * fall)) / s;
+        this.vx *= k;
+        this.vz *= k;
+      }
+    }
     // Each stride: the head dips as a foot comes down and rises through the middle of the step.
     const fast = Math.hypot(this.vx, this.vz) > 6;
-    if (this.onGround && moved > 0) {
+    if (this.onGround && moved > 0 && !this.gliding) {
       const before = Math.floor(this.stride);
-      this.stride += moved / (fast ? STRIDE_RUN : STRIDE);
+      this.stride += Math.min(3.66 * dt, moved / (fast ? STRIDE_RUN : STRIDE));
       if (Math.floor(this.stride) !== before) this.footfall = true;
     }
-    const walking = this.onGround && moved > 0.001;
+    const walking = this.onGround && !this.gliding && moved > 0.001;
     const amp = fast ? 0.058 : 0.034;
     const target = walking ? amp * (0.5 + 0.5 * Math.cos(this.stride * Math.PI * 2)) : 0;
     this.sway += (target - this.sway) * Math.min(1, dt * 14);

@@ -261,8 +261,9 @@ export class Vehicle {
   camFov = 0;
   camY = 0;
   jolt = 0;
-  /** degrees of its own attitude that the view takes on: nose up, and right side down. Nothing for a
-   *  car or a boat; a plane's camera climbs, dives and banks with it. */
+  /** Nose up and right side down, in degrees. A car follows the grade,
+   * a plane climbs, dives and banks and a boat keeps a level horizon. */
+  private grade = 0;
   camPitch = 0;
   camRoll = 0;
   readonly o: Required<Omit<VehicleOptions, 'object'>> & { object: Object3D };
@@ -271,6 +272,8 @@ export class Vehicle {
   /** What of it somebody on foot can stand on and walk about on, and is carried along by (deck.ts): a
    *  boat's boards, a plane's floats and wings. Whoever builds its model gives it one; most have none. */
   deck: Deck | null = null;
+  /** A movable working surface under a boat. */
+  cradle: Deck | null = null;
 
   private car: Car | null = null;
   private boat: Boat | null = null;
@@ -443,6 +446,10 @@ export class Vehicle {
     return Math.hypot(this.vx, this.vz) * 3.6;
   }
 
+  get stopLight() {
+    return this.occupied && this.pedal > 0.06;
+  }
+
   /** How many forward gears it has (a boat has one). */
   get gears() {
     return this.car ? this.car.gears.length : 1;
@@ -535,9 +542,14 @@ export class Vehicle {
     this.motor.dispose();
   }
 
+  /** A vehicle can be coasting, still in earshot, when its world is put away. */
+  dispose() {
+    this.motor.dispose();
+  }
+
   /** Everything that moves, stopped. */
   private calm() {
-    Object.assign(this, { vx: 0, vz: 0, vy: 0, yawV: 0, pitchV: 0, rollV: 0, steer: 0, steerAngle: 0, spin: 0, slip: 0, rpm: 0, load: 0, gear: 1, shiftT: 0, pedal: 0, gas: 0, air: 0, airborne: false, jolt: 0, joltV: 0, camBack: 1, camFov: 0, still: 0, backing: 0, asleep: false, fresh: true, over: false, lain: 0, righted: 0, hinted: false });
+    Object.assign(this, { vx: 0, vz: 0, vy: 0, yawV: 0, pitchV: 0, rollV: 0, steer: 0, steerAngle: 0, spin: 0, slip: 0, rpm: 0, load: 0, gear: 1, shiftT: 0, pedal: 0, gas: 0, air: 0, airborne: false, jolt: 0, joltV: 0, grade: 0, camPitch: 0, camRoll: 0, camBack: 1, camFov: 0, still: 0, backing: 0, asleep: false, fresh: true, over: false, lain: 0, righted: 0, hinted: false });
     for (const w of this.wheels) Object.assign(w, { travel: 0, grounded: true, e: 0 });
   }
 
@@ -596,10 +608,14 @@ export class Vehicle {
       this.hinted = true;
       e.hud.toast(e.touch ? 'Off its wheels? The horn sets it back on them' : 'Off its wheels? H sets it back on them', 6);
     }
-    // From the seat, a truck that has gone over takes the view over with it. (On its wheels the view
-    // stays level, as it always did: the cab rocks about it. The camera behind is never tipped.)
-    const tipped = e.explore.vehicle === this && e.explore.seat ? smooth(0.5, 0.95, Math.acos(clamp(Math.cos(this.pitch) * Math.cos(this.roll), -1, 1))) : 0;
-    this.camPitch = deg(this.pitch) * tipped;
+    // Follow the road over a crest. Average out the springs and let
+    // the horizon come level in the air. When the truck tips over,
+    // only someone inside goes round with it.
+    const seat = e.explore.vehicle === this && e.explore.seat;
+    const tipped = seat ? smooth(0.5, 0.95, Math.acos(clamp(Math.cos(this.pitch) * Math.cos(this.roll), -1, 1))) : 0;
+    const road = this.over || this.air > 0.1 ? 0 : clamp(deg(this.slopeP), -22, 19);
+    this.grade += (road - this.grade) * (1 - Math.exp(-dt * (seat ? 7.1 : 4.2)));
+    this.camPitch = lerp(this.grade * (seat ? 0.94 : 0.82), deg(this.pitch), tipped);
     this.camRoll = -deg(this.roll) * tipped;
     // left alone and standing still, it stops being worked out at all
     if (!this.occupied && !this.airborne && Math.hypot(this.vx, this.vz) < 0.05 && Math.abs(this.vy) < 0.1) this.still += dt;
@@ -677,6 +693,7 @@ export class Vehicle {
         wh.e = wh.travel = -c.droop;
         continue;
       }
+      const step = floor - this.under[i];
       this.under[i] = floor;
       const e = floor - corner;                        // how far the spring is pushed past where it rests
       wh.travel = clamp(e, -c.droop, c.bump);
@@ -695,6 +712,15 @@ export class Vehicle {
           this.landed = Math.max(this.landed, rate * 0.6);
           this.thud = 0.3;
         }
+      }
+      // A point sample at the axle can see a whole kerb in one
+      // tick. A tyre rolls up it. The damper and bump stop cannot
+      // kick the body faster than the wheel came into the step.
+      if (wh.grounded && step > 0.004 && rate > 0) {
+        const closing = Math.max(0, -this.vy - lf * this.pitchV - ls * this.rollV);
+        const rolling = Math.hypot(this.vx, this.vz);
+        const impulse = closing + Math.min(step / h, rolling * 0.28);
+        push = Math.min(push, share * (FALL + G.om2 * Math.min(c.bump, e) + impulse / h));
       }
       wh.grounded = true;
       wh.e = e;
@@ -1321,7 +1347,10 @@ export class Vehicle {
   private sail(dt: number, steer: number, throttle: number, solid: Solid, water: number | null) {
     const b = this.boat as Boat;
     const o = this.o;
-    const t = this.occupied ? throttle : 0;
+    const cradle = this.cradle;
+    const rest = cradle?.floor(this.x, this.z);
+    const hauling = rest !== undefined && rest > (water ?? this.y) - o.draft;
+    const t = this.occupied && !hauling ? throttle : 0;
     // the propeller takes a moment to bite
     this.gas += (t - this.gas) * (1 - Math.exp(-dt / 0.4));
     this.steer += (clamp(steer, -1, 1) - this.steer) * Math.min(1, dt * 5);
@@ -1356,6 +1385,12 @@ export class Vehicle {
     this.load = clamp(Math.abs(this.gas) * (1.15 - Math.abs(u) / top));
     this.slip = clamp(Math.abs(v) / 3);
 
+    if (hauling) {
+      const friction = Math.exp(-dt * 7);
+      this.vx *= friction;
+      this.vz *= friction;
+      this.yawV *= friction;
+    }
     const moved = Math.hypot(this.vx, this.vz) * dt;
     const n = Math.max(1, Math.ceil(moved / 0.35));
     const rr = o.half[0] + 0.06;
@@ -1366,7 +1401,10 @@ export class Vehicle {
       for (let s = 1; s >= -1; s -= 2) {
         const qx = px + fx * reach * s, qz = pz + fz * reach * s;
         const q = { x: qx, z: qz };
-        if (!solid.push(q, this.y, rr, [0.55, 1.2])) continue;
+        const collision = solid.push(q, this.y, rr, [0.55, 1.2]);
+        // A raised cradle stops a second approach at its front edge.
+        const beam = !hauling && cradle?.push(q, this.y, rr, [0.32, 0.51, 0.69, 0.9, 1.09, 1.29, 1.49]);
+        if (!collision && !beam) continue;
         const dx = q.x - qx, dz = q.z - qz;
         const d = Math.hypot(dx, dz);
         if (d < 1e-6) continue;
@@ -1402,7 +1440,16 @@ export class Vehicle {
     // it lifts its bow as it gets going and settles as it planes, leans into its turns, and rides the swell
     const way = clamp(Math.abs(u) / b.top);
     const bow = Math.max(0, this.gas) * 0.085 * (1 - smooth(0.35, 0.9, way)) + way * 0.02 - clamp((before - u) / dt, -4, 4) * 0.006;
+    const pitch = this.pitch, roll = this.roll;
     this.lie(dt, level, bow, clamp(-this.yawV * u * 0.03, -0.3, 0.3), way * 0.05);
+    const support = cradle?.floor(this.x, this.z);
+    if (support !== undefined && support > this.y) {
+      this.y = support;
+      // Once supported, the long bunks take out the roll. Use
+      // the attitude before the wave so she sits dead still when dry.
+      this.pitch = pitch * Math.exp(-dt * 11);
+      this.roll = roll * Math.exp(-dt * 11);
+    }
   }
 
   /** Sit a boat in the water where it is. `bow` and `heel` are what its own way adds to its attitude

@@ -10,7 +10,8 @@
 // that, and Land.ground() reads the mesh back, so that anything stood on the
 // ground stands on the triangles that are drawn, not on the formula.
 import { BufferGeometry, Float32BufferAttribute } from 'three';
-import { type RGB, clamp, fbm, hash2, lerp, mixRGB, noise2, rad, smooth } from '../../engine/math';
+import type { Builder, V3 } from '../../engine/builder';
+import { type RGB, TAU, clamp, fbm, hash2, lerp, mixRGB, noise2, rad, smooth } from '../../engine/math';
 
 /** where the page's camera stands: the top of the tor */
 export const TOR: [number, number] = [0, 0];
@@ -106,36 +107,68 @@ export interface RoadPoint {
 const rOf = (y: number) => 16 - y / 0.36;
 const polar = (deg: number, y: number, r = rOf(y)): [number, number] => [Math.sin(rad(deg)) * r, Math.cos(rad(deg)) * r];
 
+type XZ = [number, number];
+
+/** Lay out the turns as half circles. With a spline pulled through
+ * three pegs the apex came down to a radius of two and a half metres,
+ * and the inside bank doubled back through itself. */
+function turnAt(deg: number, centre: number, hand: number) {
+  const a = rad(deg);
+  return Array.from({ length: 11 }, (_, i): XZ => {
+    const u = i * Math.PI / 10;
+    const offset = hand * 8.5 * Math.sin(u);
+    const r = centre - 8.5 * Math.cos(u);
+    return [Math.sin(a) * r + Math.cos(a) * offset, Math.cos(a) * r - Math.sin(a) * offset];
+  });
+}
+
 /** The road in plan, from the yard's gate down the west side of the ridge,
  *  round the south of the tor and back and forth across its face. Each
  *  hairpin is a loop some twenty metres across, built out from the slope. */
 const PLAN: [number, number][] = [
-  [(GATEWAY[0] + GATEWAY[1]) / 2, FENCE[3] + 1], [-17, -86], [-25, -70], [-19, -51], [-30, -30], [-50, -8],
+  [(GATEWAY[0] + GATEWAY[1]) / 2, FENCE[3] + 1], [-10.75, -87.25], [-16, -82], [-25, -70], [-19, -51], [-30, -30], [-50, -8],
   polar(-62, -17), polar(-35, -20), polar(-8, -23), polar(16, -26), polar(30, -28),
-  polar(35, 0, 96), polar(40.5, 0, 104), polar(35.5, 0, 113), polar(29, 0, 116),
+  ...turnAt(35.2, 104.5, 1), polar(29, 0, 116),
   polar(8, 0, 121), polar(-14, 0, 129), polar(-34, 0, 138), polar(-43, 0, 143),
-  polar(-48, 0, 146), polar(-52.5, 0, 154), polar(-48.5, 0, 163), polar(-42, 0, 166),
+  ...turnAt(-48.3, 154.5, -1), polar(-42, 0, 166),
   polar(-24, 0, 170), polar(-4, 0, 180), polar(14, 0, 191), polar(29, 0, 201), polar(35, 0, 205),
-  polar(39.5, 0, 208), polar(43.2, 0, 216), polar(39.8, 0, 225), polar(34, 0, 228),
+  ...turnAt(39.7, 216.5, 1), polar(34, 0, 228),
   polar(16, 0, 236), polar(0, 0, 248), polar(-12, 0, 259), polar(-26, 0, 271), polar(-38, 0, 282), polar(-47, 0, 300),
 ];
 /** where, in plan, the lay-by under the cloud is */
 const LAYBY_XZ = polar(-12, 0, 259);
 
-function catmull(p0: number, p1: number, p2: number, p3: number, t: number) {
-  const t2 = t * t;
-  const t3 = t2 * t;
-  return 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
-}
+const distance = (a: XZ, b: XZ) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 
 function layRoad(): { pts: RoadPoint[]; layby: number } {
-  const raw: [number, number][] = [];
+  // Hermite spans with unit tangents so a long straight can't pull
+  // the first peg of a bend sideways. Respace by chainage before
+  // grading, so the steep bits don't collect on the short spans.
+  const plan: XZ[] = [];
+  const along: number[] = [];
   for (let i = 0; i < PLAN.length - 1; i++) {
     const a = PLAN[Math.max(0, i - 1)], b = PLAN[i], c = PLAN[i + 1], d = PLAN[Math.min(PLAN.length - 1, i + 2)];
-    const n = Math.max(2, Math.round(Math.hypot(c[0] - b[0], c[1] - b[1]) / 2.5));
-    for (let k = 0; k < n; k++) raw.push([catmull(a[0], b[0], c[0], d[0], k / n), catmull(a[1], b[1], c[1], d[1], k / n)]);
+    const l = distance(b, c);
+    const n = Math.ceil(l / 0.48);
+    const p = l / distance(a, c), q = l / distance(b, d);
+    for (let k = 0; k < n; k++) {
+      const t = k / n;
+      const at = (j: number) => lerp(b[j], c[j], t * t * (3 - 2 * t))
+        + (1 - t) * t * ((1 - t) * p * (c[j] - a[j]) - t * q * (d[j] - b[j]));
+      plan.push([at(0), at(1)]);
+    }
   }
-  raw.push(PLAN[PLAN.length - 1]);
+  plan.push(PLAN[PLAN.length - 1]);
+  plan.forEach((o, i) => along.push(i === 0 ? 0 : along[i - 1] + distance(plan[i - 1], o)));
+  const length = along[along.length - 1], count = Math.round(length / 2.33);
+  const raw: XZ[] = [];
+  for (let i = 0, k = 1; i < count; i++) {
+    const s = length * i / count;
+    while (along[k] < s) k++;
+    const f = (s - along[k - 1]) / (along[k] - along[k - 1]);
+    raw.push([lerp(plan[k - 1][0], plan[k][0], f), lerp(plan[k - 1][1], plan[k][1], f)]);
+  }
+  raw.push(plan[plan.length - 1]);
   let layby = 0;
   raw.forEach(([x, z], i) => {
     if (Math.hypot(x - LAYBY_XZ[0], z - LAYBY_XZ[1]) < Math.hypot(raw[layby][0] - LAYBY_XZ[0], raw[layby][1] - LAYBY_XZ[1])) layby = i;
@@ -144,7 +177,7 @@ function layRoad(): { pts: RoadPoint[]; layby: number } {
   const n = raw.length;
   let y = raw.map(([x, z]) => natural(x, z));
   y[0] = YARD;
-  for (let pass = 0; pass < 90; pass++) {
+  for (let pass = 0; pass < 360; pass++) {
     const next = y.slice();
     for (let i = 1; i < n - 1; i++) next[i] = (y[i - 1] + y[i] * 2 + y[i + 1]) / 4;
     y = next;
@@ -169,6 +202,18 @@ export const ROAD: RoadPoint[] = laid.pts;
 export const LAYBY = ROAD[laid.layby];
 /** half the width of the carriageway */
 export const ROAD_HALF = 2.1;
+export const GRID = ROAD.find(p => p.y < CLOUD + 7.5)!;
+export const PASSING = [146, 375, 647, 926];
+/** The uphill driver has priority. Leave the pole side clear. */
+export function turnout(s: number) {
+  for (const centre of PASSING) {
+    const d = Math.abs(s - centre);
+    if (d < 14) return 2.86 * smooth(14, 6, d);
+  }
+  return 0;
+}
+export const gridMetres = (x: number, z: number) => (x - GRID.x) * GRID.dx + (z - GRID.z) * GRID.dz;
+export const gridSide = (x: number, z: number) => (x - GRID.x) * GRID.dz - (z - GRID.z) * GRID.dx;
 
 /** The nearest point of the road: how far off it is, and that point. */
 export function nearRoad(x: number, z: number): { d: number; p: RoadPoint; i: number } {
@@ -216,6 +261,16 @@ export function nearPath(x: number, z: number) {
   return best;
 }
 
+// Along the junction at the foot of the hill. The tracks are on the
+// downhill side of the road. Their own +z looks back towards the road.
+const END = ROAD[ROAD.length - 1];
+export const HALT = {
+  x: END.x + END.dx * 20 + END.dz * 26,
+  z: END.z + END.dz * 20 - END.dx * 26,
+  y: END.y - 0.84,
+  yaw: Math.atan2(-END.dx, -END.dz),
+};
+
 /** The ground once the road is in: the hill, cut and filled to it, and dug
  *  out a little under the road and the yard so that what is laid there lies
  *  proud of it. */
@@ -223,6 +278,19 @@ export function heightAt(x: number, z: number) {
   let h = natural(x, z);
   const r = nearRoad(x, z);
   if (r.d < 16) h = lerp(r.p.y - 0.45, h, smooth(5.2, 16, r.d));
+  // Cut through the uphill end of the junction and use the spoil to
+  // make a causeway. The other end goes on as a short viaduct.
+  const dx = x - HALT.x, dz = z - HALT.z;
+  const along = -dx * END.dz + dz * END.dx;
+  const across = -dx * END.dx - dz * END.dz;
+  if (along > -85 && along < 90 && across > -38 && across < 45) {
+    const away = Math.max(-47 - along, along - 51, -6 - across, across - 21);
+    const bed = HALT.y - 0.56 + smooth(5, 14, across) * 0.97;
+    const blend = smooth(-2, 22, away);
+    // The hill road keeps its grade up to the mouth of the junction.
+    const join = smooth(17, 23, across) * (1 - smooth(2, 10, Math.abs(along - 26)));
+    h = lerp(bed, h, Math.max(blend, join));
+  }
   // under the yard's gravel
   const [x0, z0, x1, z1] = FENCE;
   const inYard = Math.min(x - x0, x1 - x, z - z0, z1 - z);
@@ -473,6 +541,8 @@ export const ISLANDS: Island[] = (() => {
  *  a shoulder to one side. */
 export function islandHeight(o: Island, x: number, z: number) {
   const d = Math.hypot(x - o.x, z - o.z);
+  // A level hardstanding for the steelwork, cabinet and feed ducts.
+  if (o.mast && d <= 6) return CLOUD + o.top;
   const pw = 1.15 + ((o.seed * 7) % 5) * 0.32;
   const main = 1 - Math.pow(d / o.r, pw);
   // the shoulder: a lower top, off to one side
@@ -481,7 +551,8 @@ export function islandHeight(o: Island, x: number, z: number) {
   const d2 = Math.hypot(x - o.x - Math.sin(a) * o.r * 0.45, z - o.z - Math.cos(a) * o.r * 0.45);
   const side = 0.62 * (1 - Math.pow(d2 / sr, 1.4)) - 0.08;
   const lump = (noise2(x / (o.r * 0.3) + o.seed * 7, z / (o.r * 0.3), 91) - 0.5) * o.top * 0.34 * Math.max(0, 1 - d / (o.r * 1.6));
-  return CLOUD + o.top * Math.max(main, side) + lump * (d < 1 ? 0 : 1) - (d > o.r ? (d - o.r) * 0.35 : 0);
+  const hill = CLOUD + o.top * Math.max(main, side) + lump * (d < 1 ? 0 : 1) - (d > o.r ? (d - o.r) * 0.35 : 0);
+  return o.mast ? lerp(CLOUD + o.top, hill, smooth(6, 16, d)) : hill;
 }
 
 /** the crag the tower stands on, far to the north-east */
@@ -504,7 +575,13 @@ export function groundKind(x: number, z: number, y: number): Ground {
   const [x0, z0, x1, z1] = FENCE;
   if (x > x0 && x < x1 && z > z0 && z < z1) return dm < 2.2 ? 'concrete' : 'gravel';
   const r = nearRoad(x, z);
-  if (r.d < ROAD_HALF + 0.4 && Math.abs(y - r.p.y) < 1.5) return r.p.s > 330 ? 'road' : 'gravel';
+  if (Math.abs(y - r.p.y) < 1.5) {
+    if (r.d < ROAD_HALF + 0.4) {
+      if (Math.abs(r.p.s - GRID.s) < 3 && Math.abs(gridMetres(x, z)) <= 1.46) return 'metal';
+      return r.p.s >= GRID.s ? 'road' : 'gravel';
+    }
+    if (r.d < ROAD_HALF + turnout(r.p.s) && (x - r.p.x) * r.p.dz < (z - r.p.z) * r.p.dx) return 'gravel';
+  }
   // the lay-by's hard standing, and the road at the bottom
   if (Math.hypot(x - LAYBY.x, z - LAYBY.z) < 14 && Math.abs(y - LAYBY.y) < 0.6) return 'gravel';
   const e = ROAD[ROAD.length - 1];
@@ -513,4 +590,30 @@ export function groundKind(x: number, z: number, y: number): Ground {
   if (nearPath(x, z) < 0.8) return 'dirt';
   if (Math.hypot(x, z) < 5) return 'rock';
   return 'grass';
+}
+
+/** The actual triangles under another station or the tower. */
+export function ridge(b: Builder, o: Island) {
+  const SEG = 18;
+  const rings = [0, ...(o.mast ? [6 / o.r, 16 / o.r] : []), 0.14, 0.3, 0.46, 0.62, 0.8, 1, 1.4, 2.1];
+  const P = (j: number, i: number): V3 => {
+    const a = (i / SEG) * TAU + o.seed;
+    const d = rings[j] * o.r;
+    const x = o.x + Math.sin(a) * d, z = o.z + Math.cos(a) * d;
+    return [x, islandHeight(o, x, z), z];
+  };
+  const C = (p: V3): RGB => {
+    const up = clamp((p[1] - CLOUD) / Math.max(o.top, 1));
+    const g = 0.3 + 0.22 * up + noise2(p[0] / 60, p[2] / 60, 5) * 0.08;
+    return [g * 0.95, g, g * 0.9];
+  };
+  for (let j = 0; j < rings.length - 1; j++) {
+    for (let i = 0; i < SEG; i++) {
+      const a = P(j, i), c = P(j, i + 1), d = P(j + 1, i + 1), e = P(j + 1, i);
+      const scale = o === CRAG ? 6.822 : 30;
+      const uv = (p: V3): [number, number] => [p[0] / scale, p[2] / scale];
+      if (j > 0) b.tri(a, d, c, uv(a), uv(d), uv(c), C(a), C(d), C(c));
+      b.tri(a, e, d, uv(a), uv(e), uv(d), C(a), C(e), C(d));
+    }
+  }
 }

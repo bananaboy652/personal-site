@@ -17,7 +17,7 @@ import {
   Vector3,
 } from 'three';
 import { dirFrom } from './atmos';
-import { type RGB, TAU, lerp, rad, rng } from './math';
+import { type RGB, TAU, rad, rng } from './math';
 import { type Uniforms, auroraMaterial, cloudMaterial, constellationMaterial, moonMaterial, skyMaterial, starMaterial } from './shaders';
 
 export interface SkyOptions {
@@ -30,8 +30,8 @@ export interface SkyOptions {
   /** how many cloud streaks, and the elevations (degrees) they sit between */
   clouds?: number;
   cloudBand?: [number, number];
-  /** aurora curtains as [bearing from, bearing to, distance, base height, height] */
-  aurora?: [number, number, number, number, number][];
+  /** A folded band around the horizon and a second one crossing overhead. */
+  aurora?: boolean;
   moon?: boolean;
 }
 
@@ -157,28 +157,53 @@ export class Sky {
       this.group.add(this.clouds);
     }
 
-    if (o.aurora?.length) {
+    if (o.aurora) {
       this.auroraMat = auroraMaterial(shared, tex.aurora);
       const ag = new BufferGeometry();
       const ap: number[] = [];
       const au: number[] = [];
-      o.aurora.forEach(([az0, az1, dist, y0, height], n) => {
-        const seed = 1 + n * 3;
-        const N = 56;
-        const at = (i: number): [Vector3, number] => {
-          const t = i / N;
-          const az = lerp(az0, az1, t) + Math.sin(t * 9 + seed) * 3;
-          const d = dirFrom(az, 0).multiplyScalar(dist * (1 + 0.12 * Math.sin(t * 5 + seed)));
-          d.y = y0 + Math.sin(t * 7 + seed) * 140;
-          return [d, t * 8];
-        };
-        for (let i = 0; i < N; i++) {
-          const [a, ua] = at(i);
-          const [b, ub] = at(i + 1);
-          ap.push(a.x, a.y, a.z, b.x, b.y, b.z, b.x, b.y + height, b.z, a.x, a.y, a.z, b.x, b.y + height, b.z, a.x, a.y + height, a.z);
-          au.push(ua, 0, ub, 0, ub, 1, ua, 0, ub, 1, ua, 1);
+      const strength: number[] = [];
+      // A curtain of light seen edge-on is a bright narrow line. Let the fabric
+      // double back on itself in places. Both ends of the outer oval meet.
+      const folds = (count: number, point: (t: number) => [number, number, number, number, number, number]) => {
+        for (let i = 0; i <= count; i++) {
+          const [x, y, z, height, u, power] = point(i / count);
+          const k = ap.length / 3;
+          ap.push(x, y, z, x + height * 0.09, y + height, z - height * 0.06);
+          au.push(u, 0, u, 1);
+          strength.push(power, power);
+          if (i) triangles.push(k - 2, k, k + 1, k - 2, k + 1, k - 1);
         }
+      };
+      const triangles: number[] = [];
+      const { cos, sin } = Math;
+      folds(360, (t) => {
+        const a = t * TAU;
+        const turn = a + 0.08 * sin(a * 4 - 1) + 0.046 * sin(a * 9 + 0.7);
+        const d = 4780 + 900 * cos(4 * a + 0.75) + 440 * sin(a * 7 + 0.65) + 140 * sin(a * 11);
+        const lift = 1620 + 245 * cos(3 * a + 0.24) + 205 * cos(7 * a - 1.9);
+        return [d * sin(turn), lift, -d * cos(turn), 1330 + 430 * cos(a * 5), t * 35,
+          0.48 + 0.19 * cos(a * 3 - 0.5) + 0.20 * cos(a * 7)];
       });
+      // A handful of short pleats sit in front of that long, high arc.
+      for (const offset of [0, 1.92, 3.96]) {
+        folds(130, (t) => {
+          const a = (t - 0.46) * 1.55 + 0.14 * sin(t * TAU + 0.85) + offset;
+          const d = 4650 + 1850 * sin(t * TAU + 2.6);
+          const power = 0.56 * sin(t * Math.PI);
+          return [sin(a) * d, 1400 + 120 * cos(t * TAU + offset), -cos(a) * d, 970, t * 9, power];
+        });
+      }
+      // One loose S, from low over the bay to the mountains at our back.
+      folds(290, (t) => {
+        const a = t * TAU;
+        const x = -480 + 1780 * sin(1.9 * a - 0.66) + 620 * cos(3.5 * a);
+        const z = -6400 + 12800 * t + 1290 * sin(a * 2.8);
+        const light = Math.pow(Math.max(0, sin(t * Math.PI)), 0.45);
+        return [x, 1460 + 340 * cos(3 * a + 1), z, 1520, t * 22, light * (0.48 + 0.27 * sin(4 * a))];
+      });
+      ag.setIndex(triangles);
+      ag.setAttribute('aStrength', new Float32BufferAttribute(strength, 1));
       ag.setAttribute('position', new Float32BufferAttribute(ap, 3));
       ag.setAttribute('uv', new Float32BufferAttribute(au, 2));
       const aurora = new Mesh(ag, this.auroraMat);
