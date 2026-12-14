@@ -67,7 +67,8 @@ import { buildFox, type Fox } from './fox';
 import { EMBER, TRUCK, type Truck, buildPole, buildTruck, buildVending } from './props';
 import { stairGap } from './springWalk';
 import { Ground, Hull, type P3, benchNear, inGap } from './road';
-import { Emitters, lampBuzz, machineHum, sockFlap, wireSong } from './sound';
+import { spill } from './cascade';
+import { Emitters, cascadeSound, lampBuzz, machineHum, sockFlap, wireSong } from './sound';
 import { TRACE, onTrace } from './traverse';
 import { galleryLink } from '../../engine/gallery';
 import { PASS_GALLERY } from './avalanche';
@@ -482,6 +483,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.placeTruck();
     this.emitters = this.own(
       new Emitters(this.engine.audio, [
+        { at: spill, reach: 8, level: 0.22, on: () => 1, make: cascadeSound },
         { at: this.machinePos, reach: 7, level: 0.07, on: () => this.machineK, make: machineHum },
         { at: this.lampPos, reach: 9, level: 0.04, on: () => this.lampK, make: lampBuzz },
         // (the wind comes and goes; the wires run from the pole out over the valley)

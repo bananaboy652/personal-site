@@ -1875,3 +1875,64 @@ test('Baking a yard of lamps agrees with lighting every face one lamp at a time'
   a.dispose();
   b.dispose();
 });
+
+test('Both walks around the carp pond are passable. The moon seat looks through the wall.', async () => {
+  const { Group, Texture } = await import('three');
+  const { createShared } = await world('engine/shaders');
+  const { Garden } = await world('levels/switchback/garden');
+  const { at, GARDEN_Y: y } = await world('levels/switchback/terrain');
+  const { Ground } = await world('levels/switchback/road');
+  const ground = new Ground();
+  ground.triangle(-80, y, -260, 200, y, -260, 200, y, 14);
+  ground.triangle(-80, y, -260, 200, y, 14, -80, y, 14);
+  const p = new Player(), seats = [], particles = [];
+  const engine = {
+    player: p, camera: new Group(), exploring: true, explore: {}, mirrors: new Set(), shared: createShared(),
+    audio: { tone() {}, noise() {} }, sit: (...args) => seats.push(args),
+  };
+  const tex = new Proxy({}, { get: () => new Texture() });
+  const garden = new Garden({
+    engine, ground, root: new Group(), tex, local: tex, roofs: { add() {} }, glows: { add() {} },
+    puffs: { spawn: o => particles.push(o) },
+  }, y - 10);
+  const pos = (t, n, h = 0) => {
+    const [x, z] = at(t, n);
+    p.place(x, y + h, z, 0);
+  };
+  const walk = (path, run = false) => {
+    for (const [t, n] of path) {
+      const [x, z] = at(t, n);
+      for (let i = 0; i < 180 && Math.hypot(x - p.x, z - p.z) > 0.19; ++i) {
+        p.yaw = Math.atan2(x - p.x, p.z - z) * 180 / Math.PI;
+        p.update(1 / 60, { f: 1, r: 0, jump: false, run, up: 0 }, ground, null);
+      }
+      assert.ok(Math.hypot(x - p.x, z - p.z) < 0.24, 'path blocked near ' + [t, n]);
+    }
+  };
+  for (const run of [false, true]) {
+    const west = [[-1, 72], [-7.7, 76.06], [-10.92, 77.56], [-10.92, 81.68]];
+    const round = [[-10.92, 85.43], [-9.46, 90], [-4.1, 97.3], [1.87, 96.84], [6.82, 98.52]];
+    pos(1.7, 64);
+    walk(west, run);
+    assert.ok(p.y > y + 1.07);
+    assert.equal(garden.surface(p.x, p.z, p.y), 'wood');
+    walk(round, run);
+    walk([...west, ...round].reverse(), run);
+    walk([[1.48, 75], [2.26, 80.13], [4.44, 81.9], [7.1, 85.7], [7.23, 89.9]], run);
+  }
+  pos(-3.17, 78.72, 0.44);
+  engine.camera.position.set(p.x, p.y + 1.6, p.z);
+  const feed = garden.interactables.find(o => o.id === 'koi');
+  feed.onClick();
+  assert.ok(feed.hidden() && particles.length);
+  for (let i = 0; i < 300; i++) garden.update(1 / 60, i / 60);
+  assert.ok(!feed.hidden());
+  const gathered = garden.fish.fish.filter(f => Math.hypot(f.x + 2.33, f.z - 1.26) < 1.31);
+  assert.ok(gathered.length >= 5);
+  garden.interactables.find(o => o.id === 'moon').onClick();
+  const [[x, h, z], yaw] = seats[0];
+  p.place(x, h, z, yaw);
+  for (let i = 0; i < 180; i++) p.update(1 / 60, { f: 1, r: 0, jump: false, run: false, up: 0 }, ground, null);
+  assert.ok(Math.hypot(x - p.x, z - p.z) > 6);
+  garden.pond.dispose();
+});

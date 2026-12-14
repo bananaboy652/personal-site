@@ -550,6 +550,18 @@ export function springGlade(land: (x: number, z: number) => number): { pines: Tr
     pines.push({ x, z, y: y - 0.3, h: tall, w, rot, tint: [k, k, k * blue] });
     taken.push([x, z, 0.7]);
   }
+  // From the veranda the top ledge of the cascade is set against
+  // the trees. Leave the little break to the right of the water.
+  for (const [t, n, h, w, rot] of [
+    [-33.7, 77.3, 12.6, 1.09, 1.3], [-31.43, 74.2, 10.1, 1.12, 2.56],
+    [-34.4, 82.26, 8.67, 0.98, 0.71], [-32.71, 84.97, 8.89, 0.92, 1.47],
+    [-33.13, 98.34, 13.77, 1.06, 3.13], [-30.3, 103.22, 8.89, 1.1, 1.92],
+    [-27.13, 101.11, 7.64, 0.89, 2.28], [-28.61, 96.1, 9.91, 1.05, 0.05],
+    [-30.74, 97.31, 11.63, 0.93, 0.4], [-28.68, 70.31, 7.06, 0.9, 0.2],
+  ]) {
+    const [x, z] = at(t, n);
+    pines.push({ x, z, y: land(x, z) - 0.83, h, w, rot, tint: [0.93, 0.96, 1] });
+  }
   for (let i = 0; i < 200 && rocks.length < 8; i++) {
     const [x, z] = spot();
     const size = 0.5 + r() * r() * 0.9;
