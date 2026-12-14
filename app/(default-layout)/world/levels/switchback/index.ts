@@ -69,7 +69,7 @@ import { stairGap } from './springWalk';
 import { Ground, Hull, type P3, benchNear, inGap } from './road';
 import { Emitters, lampBuzz, machineHum, sockFlap, wireSong } from './sound';
 import { TRACE, onTrace } from './traverse';
-import { nOf, tOf, FLOOR, HEAD_SHORTER, type RoadPoint, TRACK_N, at, backwoods, buildTerrain, descent, heightAt, plantPines, springGlade, polar, railLine, riverN } from './terrain';
+import { nOf, tOf, FLOOR, type RoadPoint, TRACK_N, at, backwoods, buildTerrain, descent, heightAt, plantPines, springGlade, polar, railLine, riverN } from './terrain';
 import { type LocalTextures, createLocalTextures } from './textures';
 import { OtherEnd, addCut, buildTunnel, concreteEcho, enclosed, inSummit, summitAbout, summitCut, summitTurn } from './tunnel';
 import { MAIN_T, PLATFORM_Y, RUN_IN, RUN_OUT, STOP_T, type Spark, inCorridor, runTrain } from './town';
@@ -1015,12 +1015,11 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.car.ids = [this.glows.add(0, FLOOR - 60, 0, 2.1, [0, 0, 0]), this.glows.add(0, FLOOR - 60, 0, 1.4, [0, 0, 0])];
     const total = pts[pts.length - 1].s;
     const baked: BakedLight[] = [];
-    // (The first stands where the road begins, by the yard. From the first hairpin down they are
-    // where they stood when the road was a little longer at its head: see HEAD_SHORTER.)
+    // Space them farther apart on the open run below the bridge.
     let next = 0;
     for (const p of pts) {
       if (p.s < next) continue;
-      next = p.s + 46 + (p.s + HEAD_SHORTER > 460 ? 21 : 0);
+      next = p.s + 46 + (p.s > 760 ? 21 : 0);
       baked.push({ pos: [p.x, p.y + 4, p.z], color: [1.08, 1.06, 1.14], range: 15 });
       // they come on from the bottom of the valley upward
       this.lamps.push({ id: this.glows.add(p.x, p.y + 6.5, p.z, 2.6, [0, 0, 0]), order: 1 + ((total - p.s) / total) * 40 });

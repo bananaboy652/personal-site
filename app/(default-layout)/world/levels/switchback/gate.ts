@@ -18,7 +18,8 @@
 import type { BakedLight, Builder, V3 } from '../../engine/builder';
 import { type RGB, clamp, hash2, lerp, smooth } from '../../engine/math';
 import type { Hull, P3 } from './road';
-import { DESCENT, ROAD_HEAD, type Tree, at, heightAt, roadLift } from './terrain';
+import { ROAD_HEAD, roadLift } from './alignment';
+import { type Tree, at, heightAt } from './terrain';
 
 export interface ShrineKit {
   /** dressed stone, living rock, timber, lying snow, and what burns (drawn as bright as it is at any hour) */
@@ -100,7 +101,7 @@ const out = (x: number, z: number): [number, number] => [FX + x * WZ + z * WX, F
 function head(): [number, number][] {
   const a = at(ROAD_HEAD[0][0], ROAD_HEAD[0][1]);
   const b = at(ROAD_HEAD[1][0], ROAD_HEAD[1][1]);
-  const c = at(DESCENT[2][0], DESCENT[2][1]);
+  const c = at(72, 215);
   const l = Math.hypot(c[0] - b[0], c[1] - b[1]);
   return [a, b, [b[0] + ((c[0] - b[0]) / l) * 16, b[1] + ((c[1] - b[1]) / l) * 16]];
 }

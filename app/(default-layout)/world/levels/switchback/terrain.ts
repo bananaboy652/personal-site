@@ -10,6 +10,7 @@
 // stand ranges, and through a gap in them, the tower.
 import { BufferGeometry, Float32BufferAttribute } from 'three';
 import { PASS_LINE } from '../../engine/cable';
+import { formation, way } from './alignment';
 import { shoulder } from './traverse';
 import { type RGB, TAU, clamp, fbm, hash2, hex, lerp, mixRGB, noise2, rad, ridged, rng, smooth } from '../../engine/math';
 
@@ -398,70 +399,37 @@ export function railLine(step = 2): [number, number][] {
   return out;
 }
 
-/** The road below, down to the town: t, n. Its first two points are where it ran when it came out
- *  from under the knoll; no road runs there now (see ROAD_HEAD), but the pines were planted clear of
- *  this line and stand where they stood, so the line is kept as it was surveyed. */
-export const DESCENT: [number, number][] = [
-  [9, 170], [22, 150], [72, 215], [0, 265], [81, 298], [-16, 344], [66, 381], [-8, 421],
-  [86, 448], [52, 496], [110, 530],
-];
-/** Where the road down begins now, in place of those two points: the bench road from the foot of the
- *  loop bridge runs straight into it at the first, and at the second it sweeps round onto the old
- *  line. The second lies on the old line, so from there down nothing has moved. */
-export const ROAD_HEAD: [number, number][] = [[46.3, 160], [47, 182.5]];
-/** How far above the lie of the land the road is laid: 1.4 m all the way down, but its head lies
- *  low, level with the bench road it carries on from. `d` is metres from its first point. */
-export const roadLift = (d: number) => {
-  const [[t0, n0], [t1, n1]] = ROAD_HEAD;
-  const head = Math.hypot(t1 - t0, n1 - n0);
-  return d >= head ? 1.4 : lerp(0.55, 1.4, clamp(d / head));
-};
-/** How much shorter the road is for its new head: what was `s` metres down the old one is this much
- *  less down the new. */
-export const HEAD_SHORTER = (() => {
-  const run = (p: [number, number][]) => p.slice(1).reduce((sum, q, i) => sum + Math.hypot(q[0] - p[i][0], q[1] - p[i][1]), 0);
-  return run(DESCENT.slice(0, 3)) - run([...ROAD_HEAD, DESCENT[2]]);
-})();
-
 export interface RoadPoint {
   x: number;
   y: number;
   z: number;
-  /** metres along the road from the tunnel */
+  /** metres along the road from the bench */
   s: number;
 }
 
-/** The descent sampled every few metres, lying on the ground. */
+// Shared by the distant lamps and the tree line. Keep the curves
+// of the upper road visible between the two crossings.
+const centre = way.map(p => at(p.t, p.n));
 export function descent(step = 12): RoadPoint[] {
   const out: RoadPoint[] = [];
-  const line = [...ROAD_HEAD, ...DESCENT.slice(2)];
-  let s = 0;
-  for (let i = 0; i < line.length - 1; i++) {
-    const [ax, az] = at(line[i][0], line[i][1]);
-    const [bx, bz] = at(line[i + 1][0], line[i + 1][1]);
-    const len = Math.hypot(bx - ax, bz - az);
-    const parts = Math.max(1, Math.round(len / step));
-    for (let k = i === 0 ? 0 : 1; k <= parts; k++) {
-      const x = lerp(ax, bx, k / parts);
-      const z = lerp(az, bz, k / parts);
-      out.push({ x, z, y: heightAt(x, z) + roadLift(s + (len * k) / parts), s: s + (len * k) / parts });
-    }
-    s += len;
-  }
+  let next = 0;
+  way.forEach(({ s }, i) => {
+    if (s < next && i < centre.length - 1) return;
+    const [x, z] = centre[i];
+    out.push({ x, z, y: formation(s, heightAt(x, z)), s });
+    next += step;
+  });
   return out;
 }
 
 function distToDescent(x: number, z: number) {
   let best = Infinity;
-  for (let i = 0; i < DESCENT.length - 1; i++) {
-    const [ax, az] = at(DESCENT[i][0], DESCENT[i][1]);
-    const [bx, bz] = at(DESCENT[i + 1][0], DESCENT[i + 1][1]);
-    const dx = bx - ax;
-    const dz = bz - az;
-    const k = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz));
-    best = Math.min(best, Math.hypot(x - ax - dx * k, z - az - dz * k));
+  for (let i = 0; i < centre.length; i += 2) {
+    const [a, b] = centre[i];
+    const d = (x - a) ** 2 + (z - b) ** 2;
+    if (d < best) best = d;
   }
-  return best;
+  return Math.sqrt(best);
 }
 
 /** Where the river runs along the valley floor, for a given t. */
@@ -507,7 +475,7 @@ export function plantPines(): Tree[] {
     const t = tOf(x, z);
     const n = nOf(x, z);
     if (n > 52 && n < 156 && t > -29 && t < 45) return;
-    if (n > 160 && n < 530 && Math.abs(t) < 118 && distToDescent(x, z) < 12) return;
+    if (n > 151 && n < 556 && Math.abs(t) < 178 && distToDescent(x, z) < 12) return;
     if (n > 486 && n < 844 && t > -202 && t < 468) return;
     add(x, z, h);
   };

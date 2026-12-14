@@ -832,6 +832,49 @@ test('The half turn under the mountain takes both ends of a grapple with it', as
   line.dispose();
 });
 
+test('The valley road has two real underpasses, banked corners and room for both lanes', async () => {
+  const { Mesh } = await import('three');
+  const { Builder } = await world('engine/builder');
+  const { Solid } = await world('engine/solid');
+  const { buildTerrain } = await world('levels/switchback/terrain');
+  const { VIADUCT, marks, way } = await world('levels/switchback/alignment');
+  const { across, banks, descentPath, Hull, levelAt, ribbon } = await world('levels/switchback/road');
+  const { viaduct } = await world('levels/switchback/viaduct');
+  const { heapSites } = await world('levels/switchback/wayside');
+  const solid = new Solid().add(new Mesh(buildTerrain()));
+  const floor = (x, z) => solid.floor(x, z);
+  const road = descentPath(floor, 672);
+  const hull = new Hull(), b = new Builder();
+  hull.add(b, () => ribbon(b, road, 7.6, [1, 1, 1]));
+  hull.add(b, () => banks(b, road, 7.6, [1, 1, 1], floor, 3.8, undefined, VIADUCT), true, false);
+  viaduct(road, hull, b, new Builder(), floor);
+  hull.commit(solid, b, b.build());
+
+  assert.ok(way.at(-1).s > 1150);
+  assert.ok(heapSites(road).every(h => Math.abs(h.exit) < 18));
+  for (const [above, below] of [[5, 12], [6, 10]]) {
+    const a = road[marks[above]], b = road[marks[below]];
+    assert.equal(a.x, b.x);
+    assert.equal(a.z, b.z);
+    assert.ok(a.y - b.y > 12);
+    assert.ok(Math.abs(floor(a.x, a.z) - a.y) < 0.02);
+    assert.ok(Math.abs(solid.floor(b.x, b.z, b.y + 5) - b.y) < 0.02);
+  }
+  for (let i = 1; i < way.length - 1; i++) {
+    const a = road[i - 1], p = road[i], q = road[i + 1];
+    const d = Math.hypot(p.x - a.x, p.z - a.z);
+    const turn = Math.atan2(q.z - p.z, q.x - p.x) - Math.atan2(p.z - a.z, p.x - a.x);
+    assert.ok(13 * Math.acos(Math.cos(turn)) < (way[i + 1].s - way[i - 1].s) / 2, 'radius at ' + i);
+    assert.ok(Math.abs(p.y - a.y) < d * 0.156, 'grade at ' + i);
+    const [dx, dz] = across(road, i);
+    for (const w of [-2.32, 2.32]) {
+      const x = p.x + w * dx, z = p.z + w * dz, y = levelAt(p, w);
+      assert.ok(Math.abs(solid.floor(x, z, y + 3.4) - y) < 0.04, 'wheel at ' + [i, w]);
+      assert.equal(solid.push({ x, z }, y, 0.64, [0.45, 1.65, 2.92]), false);
+    }
+  }
+});
+
 test('The slate and its broken faces leave the mountain road and both shoulders clear', async () => {
   const { Builder } = await world('engine/builder');
   const { ledge } = await world('engine/strata');

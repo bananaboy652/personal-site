@@ -9,7 +9,7 @@ import { BANK, PACKED, SNOW, bar } from './fieldkit';
 import { type Hull, type P3, across, banks, nearest } from './road';
 import { at } from './terrain';
 
-export const FORK: [number, number] = [76.84, 461.1];
+import { FORK } from './alignment';
 const HALF = 2.25;
 const GRADE = 0.125;
 type Height = (x: number, z: number) => number;

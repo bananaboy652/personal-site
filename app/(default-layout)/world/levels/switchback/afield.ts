@@ -1,4 +1,6 @@
-import { FORK, serviceRoad } from './serviceRoad';
+import { viaduct } from './viaduct';
+import { VIADUCT, FORK } from './alignment';
+import { serviceRoad } from './serviceRoad';
 import { scarp } from './scarp';
 import { cutting } from './cutting';
 import { passWalk } from './passWalk';
@@ -176,8 +178,10 @@ export class Afield {
       const mouth = Math.min(...MOUTHS.map(([t, n]) => smooth(4.5, 9, Math.hypot(p.x - at(t, n)[0], p.z - at(t, n)[1]))));
       return meets * ends * mouth * (line === road ? ridgeBy(heaps, p) : 1);
     };
-    hull.add(snowB, () => banks(snowB, road, 7.6, BANK, floor, 3.8, windrow(road, () => c.loop)), true, false);
-    poles(bits, road, 7.6, 58);
+    hull.add(snowB, () => banks(snowB, road, 7.6, BANK, floor, 3.8, windrow(road, () => c.loop), VIADUCT), true, false);
+    for (const l of viaduct(road, hull, conc, bits, floor)) this.lamp(l, [1.23, 0.65, 0.23], 0.39);
+    poles(bits, road, 7.6, 58, 0, VIADUCT.begin);
+    poles(bits, road, 7.6, 58, VIADUCT.end);
     serviceRoad(road, floor, hull, snowB, bits);
     // its lamps were only ever lights hanging in the air: give each a standard to hang from
     c.lamps.forEach((l, i) => {
@@ -857,14 +861,15 @@ export class Afield {
     // turns in, and is back on it as it leaves)
     const side = yard ? 1.7 * Math.max(0, 1 - s / 9, 1 - (end - s) / 9) : 1.7;
     p.x = lerp(a.x, b.x, k) - p.fz * side;
-    p.y = lerp(a.y, b.y, k);
+    const bank = lerp(a.bank ?? 0, b.bank ?? 0, k) * dir;
+    p.y = lerp(a.y, b.y, k) + bank * side;
     p.z = lerp(a.z, b.z, k) + p.fx * side;
     const m = p.mesh;
     const cam = this.c.engine.camera.position;
     const d = Math.hypot(cam.x - p.x, cam.z - p.z);
     m.visible = d < 520;
     m.position.set(p.x, p.y, p.z);
-    m.rotation.set(p.pitch, Math.atan2(p.fx, p.fz), 0, 'YXZ');
+    m.rotation.set(p.pitch, Math.atan2(p.fx, p.fz), -Math.atan(bank), 'YXZ');
     const blink = Math.floor(time * 3) % 2 ? 1 : 0.1;
     this.c.glows.setPos(p.beacon, p.x, p.y + 2.75, p.z);
     this.c.glows.setColor(p.beacon, 1.6 * blink, 0.75 * blink, 0.15 * blink);

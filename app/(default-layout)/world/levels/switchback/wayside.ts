@@ -40,14 +40,12 @@ import type { Player, Vehicle } from '../../engine/player';
 import { psxMaterial } from '../../engine/shaders';
 import { EMBER } from './props';
 import { type Ground, type P3, across, nearest } from './road';
-import { DESCENT, at } from './terrain';
+import { VIADUCT, marks } from './alignment';
 import type { LocalTextures } from './textures';
 
-/** The corners of the descent (DESCENT's nodes) that have a heap outside them. */
-const CORNERS = [3, 4, 5, 6, 7, 8, 9];
-/** which of those has the grit bin and the telephone: the middle one */
-const HALFWAY = 6;
-/** how far before a corner the road leaves the straight (descentPath rounds its corners off from here) */
+// Pegs in the shared survey where a plough can push straight on.
+const CORNERS = [2, 8, 11, 13, 16, 18];
+const HALFWAY = 13;
 const RUN_IN = 16;
 /** half the road's width */
 const ROAD_HALF = 3.8;
@@ -79,11 +77,11 @@ const NUMERALS = ['111101101101111', '010110010010111', '111001111100111', '1110
 
 /** The children's snowmen: the corner the leg starts from, how far down that leg (0..1), how they are
  *  set out, and how many. Each set is moved to the nearest lamp, so that it stands in light and can be
- *  seen coming. All of them are on the last two legs, above the town. */
+ *  seen coming. All of them are on the runout above the town. */
 const SETS: [number, number, 'row' | 'skittles' | 'huddle', number][] = [
-  [8, 0.62, 'row', 4],
-  [9, 0.3, 'skittles', 10],
-  [9, 0.72, 'huddle', 6],
+  [15, 0.48, 'row', 4],
+  [17, 0.36, 'skittles', 10],
+  [18, 0.68, 'huddle', 6],
 ];
 
 export interface Heap {
@@ -97,20 +95,22 @@ export interface Heap {
   exit: number;
   /** which way the road turns there: 1 to the right of the way it comes in, -1 to the left */
   turn: number;
-  /** which of DESCENT's nodes it is */
+  /** the survey station */
   node: number;
 }
 
 /** Where the plough's heaps are: outside each corner, in line with the road that comes down to it. */
 export function heapSites(road: P3[]): Heap[] {
   return CORNERS.map((node) => {
-    const [ax, az] = at(DESCENT[node - 1][0], DESCENT[node - 1][1]);
-    const [x, z] = at(DESCENT[node][0], DESCENT[node][1]);
-    const [bx, bz] = at(DESCENT[node + 1][0], DESCENT[node + 1][1]);
-    const len = Math.hypot(x - ax, z - az);
-    const [dx, dz] = [(x - ax) / len, (z - az) / len];
+    const apex = marks[node];
+    let i = apex;
+    const { x: bx, z: bz } = road[apex + 3];
+    while (i > 0 && Math.hypot(road[i].x - road[apex].x, road[i].z - road[apex].z) < RUN_IN) i--;
+    const [rx, rz] = across(road, i);
+    const dx = rz, dz = -rx;
+    const x = road[i].x + dx * RUN_IN, z = road[i].z + dz * RUN_IN;
     let exit = -RUN_IN;
-    while (exit < 12 && nearest(road, x + dx * exit, z + dz * exit).d < ROAD_HALF) exit += 0.25;
+    while (exit < 20 && nearest(road, x + dx * exit, z + dz * exit).d < ROAD_HALF) exit += 0.25;
     return { x, z, dx, dz, exit, turn: (bx - x) * -dz + (bz - z) * dx > 0 ? 1 : -1, node };
   });
 }
@@ -344,7 +344,7 @@ export class Wayside {
       const [tx, tz] = [(b.x - a.x) / len, (b.z - a.z) / len];
       return { x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k), z: lerp(a.z, b.z, k), tx, tz, rx: -tz, rz: tx };
     };
-    const corners = DESCENT.map(([t, n]) => sOf(...at(t, n)));
+    const corners = marks.map(i => lens[i]);
     const lamps = c.lamps.map((l) => sOf(l.pos[0], l.pos[2])).sort((a, b) => a - b);
     const lampNear = (s: number) => lamps.reduce((best, l, i) => (Math.abs(l - s) < Math.abs(lamps[best] - s) ? i : best), 0);
     const item = (pole0: boolean, x: number, y: number, z: number, size: number, yaw: number): Item => ({ pole: pole0, x, y, z, size, yaw, scarf: SCARVES[Math.floor(r() * SCARVES.length)], lumps: r() < 0.6 ? 3 : 2, hat: r() < 0.55, seed: Math.floor(r() * 1e5), from: 0, to: 0, up: true, by: 0 });
@@ -395,7 +395,7 @@ export class Wayside {
       const [ax, az] = across(road, i);
       taken.push([road[i].x + ax * 4.3 * side, road[i].z + az * 4.3 * side]);
     }
-    const [top, foot] = [corners[CORNERS[0]] + 34, corners[DESCENT.length - 1] - 6];
+    const [top, foot] = [corners[CORNERS[0]] + 34, corners[corners.length - 1] - 6];
     let stretch: Item[] = [];
     let since = 0;
     const close = () => {
@@ -404,7 +404,7 @@ export class Wayside {
       since = 0;
     };
     for (let s = top; s < foot; s += POLE.every) {
-      if (!CORNERS.some((k) => Math.abs(s - corners[k]) < 34)) {
+      if ((s < lens[VIADUCT.begin] || s > lens[VIADUCT.end]) && !CORNERS.some((k) => Math.abs(s - corners[k]) < 34)) {
         const p = along(s);
         for (const side of [-1, 1]) {
           const [x, z] = [p.x + p.rx * (ROAD_HALF + POLE.out) * side, p.z + p.rz * (ROAD_HALF + POLE.out) * side];
@@ -418,6 +418,7 @@ export class Wayside {
     // (one that would stand at a bend, where a truck that does not turn leaves the road, is set a little way up from it)
     for (let k = 1; foot - k * 200 > top; k++) {
       let s = foot - k * 200;
+      if (s > lens[VIADUCT.begin] && s < lens[VIADUCT.end]) continue;
       const bend = CORNERS.find((n) => Math.abs(s - corners[n]) < 40);
       if (bend !== undefined) s = corners[bend] - 44;
       const p = along(s);

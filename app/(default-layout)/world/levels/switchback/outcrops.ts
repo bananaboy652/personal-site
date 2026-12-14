@@ -10,17 +10,18 @@ import { type Ledge, ledge } from '../../engine/strata';
 import { Batch, type Mats } from './make';
 import type { Ctx } from './afield';
 import { type P3, nearest } from './road';
+import { heapSites } from './wayside';
 import { type Tree, at } from './terrain';
 
 // Along the hill, down it, half the width of the outcrop and how far
 // it stands above the snow. The road takes the lower side at the cut.
 type Section = [number, number, number, number];
 const BEDS: Section[][] = [
-  [[18, 263, 1, 0], [24, 262, 5.4, 3.8], [35, 261, 10.8, 7.7], [56, 258, 18, 6.4], [75, 251, 19, 3.9], [93, 254, 20, 5.6], [119, 244, 27, 2.8], [156, 253, 28, 0]],
-  [[-109, 353, 24, 0], [-75, 307, 36, 6.5], [-36, 309, 21, 3.1], [0, 303, 17, 3.4], [28, 300, 11, 6.4], [43, 298, 7.6, 4.1], [51, 298, 4.1, 3.6], [59, 298, 0.8, 0]],
-  [[3, 344, 0.6, 0], [11, 344, 5.3, 2.7], [22, 343, 9.7, 4.7], [35, 345, 14.9, 3.1], [64, 347, 21, 5.2], [87, 347, 27, 2.8], [143, 356, 33, 1.65], [163, 349, 27, 0]],
-  [[-94, 411, 18, 0], [-68, 391, 28, 4.6], [-30, 390, 22, 6.1], [-12, 388, 17, 4.3], [10, 380, 16, 8.1], [32, 381, 9.1, 7], [41, 382, 6, 5.8], [48, 382, 1.3, 0]],
-  [[13, 417, 0.75, 0], [27, 416, 6.4, 1.6], [38, 417, 9.8, 3.4], [58, 412, 15, 4.8], [83, 415, 19, 3.3], [115, 413, 9, 0]],
+  [[-85, 212, 19, 0], [-62, 216, 23, 8.6], [-22, 226, 11, 6.4], [12, 227, 9.5, 6], [36, 221, 12, 8.4], [48, 216, 1, 0]],
+  [[-52, 278, 2, 0], [-42, 279, 13, 6.7], [-32, 281, 15, 5.2], [-24, 268, 9, 3.8], [-15, 262, 1, 0]],
+  [[71, 253, 3, 0], [91, 254, 21, 6], [120, 252, 15, 2.4], [148, 251, 20, 7.8], [163, 247, 24, 6], [192, 242, 22, 0]],
+  [[-48, 374, 1, 0], [-28, 372, 15, 8.7], [-8, 366, 26, 15.1], [29, 363, 27, 11.6], [63, 354, 28, 9], [89, 362, 15, 5.6], [107, 368, 18, 2.4], [162, 374, 19, 0]],
+  [[-45, 445, 18, 0], [-25, 452, 26, 6.4], [14, 448, 22, 5.1], [36, 438, 22, 4], [62, 436, 15, 7.7], [74, 434, 9, 5.7], [85, 431, 1, 0]],
 ];
 
 // Across the bed, height, value in shade. A fault in the lower third
@@ -118,6 +119,7 @@ export function roadside(c: Ctx, road: P3[], mats: Mats) {
 /** Sparse stands on the lee side, a few on the open ground below.
  *  Keep the line out from every plough heap clear for a jump. */
 function roadFirs(c: Ctx, road: P3[]) {
+  const leaps = heapSites(road);
   const r = rng(15081), trees: Tree[] = [];
   for (const [t, n, width, depth, count] of [
     [57, 253, 22, 9, 7], [26, 305, 16, 6, 4], [-45, 308, 47, 14, 15],
@@ -128,6 +130,10 @@ function roadFirs(c: Ctx, road: P3[]) {
     for (let i = 0; i < count; i++) {
       const [x, z] = at(t + (2 * r() - 1) * width, n + (r() + r() - 1) * depth);
       if (nearest(road, x, z).d < 9.77 || trees.some(v => Math.hypot(v.x - x, v.z - z) < 3.13)) continue;
+      if (leaps.some(h => {
+        const a = x - h.x, b = z - h.z, u = a * h.dx + b * h.dz;
+        return u > -6 && u < h.exit + 48 && Math.abs(a * h.dz - b * h.dx) < 5.8;
+      })) continue;
       const y = c.ground.floor(x, z);
       if (!Number.isFinite(y) || Math.abs(y - c.ground.floor(x + 0.5, z + 0.5)) > 0.64) continue;
       const h = 4.5 + 8.52 * r(), shade = 0.8 + 0.3 * r();
