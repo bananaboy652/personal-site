@@ -11,6 +11,7 @@
 // The trestle runs through the bottom of the camp's view. The same
 // timbers are there on the page as when somebody steps in. The stair
 // still hangs below the lip of the shoulder, under a pine.
+import { type Parts, assemble, build } from '../../engine/approach';
 import { type BufferAttribute, type Group, Mesh, type ShaderMaterial, type Texture, Vector3 } from 'three';
 import { dirFrom, pointLight } from '../../engine/atmos';
 import { type BakedLight, Builder, type V3 } from '../../engine/builder';
@@ -368,20 +369,24 @@ export class Explore {
    *  Whoever stands inside one is standing on wood. */
   readonly boards: number[][] = [];
   /** where the floatplane is kept (dock.ts) */
-  readonly dock: Dock;
+  dock!: Dock;
   /** the three stones on the beach, and what using one does (engine/warp.ts) */
-  readonly warp: Warp;
+  warp!: Warp;
   /** the boards to jump from, what they have to say, and the rope back up (edge.ts) */
-  readonly edge: Edge;
+  edge!: Edge;
   /** the tower's door and what is behind it (keep.ts) */
   keep!: Keep;
   /** the middle of the jetty at the tower's foot */
   quay = { x: 0, z: 0 };
   /** the same, for things made of metal */
   private plates: number[][] = [];
-  readonly trestle: Trestle;
+  trestle!: Trestle;
 
-  constructor(private c: Ctx) {
+  constructor(private c: Ctx, parts?: Parts) {
+    assemble(parts, this.prepare(c));
+  }
+
+  private *prepare(c: Ctx) {
     const wood = new Builder();
     const walk = new Builder();          // the parts of the woodwork that can be stood on (never drawn; only for collision)
     const stone = new Builder();
@@ -405,13 +410,17 @@ export class Explore {
     this.buildStair(wood, walk, rails, planks);
     this.buildTent(tent);
     this.buildSeat(tent);
+    yield;
     this.buildCabin(wood, walk, inside, soft, iron, ground);
     this.buildSwing(wood, ground);
+    yield;
     this.buildShore(wood, walk, rails, stone, metal, runes, ground, trodden, over, tuft, loose);
+    yield;
     this.buildHeadland(wood, stone, metal, ground);
     this.buildTowerFoot(wood, walk, metal, runes, glass);
     this.buildFlies();
-    this.dock = new Dock({
+    yield;
+    this.dock = yield* build(parts => new Dock({
       spray: c.spray,
       engine: c.engine,
       root: c.root,
@@ -424,7 +433,8 @@ export class Explore {
       lamp: (pos, color, size, near, light, on, gain) => this.lamp(pos, color, size, near, light, on, gain),
       read: (id, pages, at) => this.read(id, pages, at),
       boards: this.boards,
-    });
+    }, parts));
+    yield;
     this.edge = new Edge({ engine: c.engine, root: c.root, tex: c.tex, solid: c.solid, boards: this.boards });
     this.interactables.push(...this.edge.interactables);
     const shared = c.engine.shared;
@@ -449,6 +459,7 @@ export class Explore {
     add(cloth, psxMaterial(shared, { map: c.tex.canvas, vertexColors: true, twoSided: true }));
     // (What is solid of the metalwork is all of it but the tower's door, which opens. The door is added
     // last, after the Solid has had its look, and so can be left out of what is drawn as well: see keep.ts.)
+    yield;
     const metalSolid = new Mesh(metal.build());
     c.solid.add(metalSolid);
     metalSolid.geometry.dispose();
@@ -475,6 +486,7 @@ export class Explore {
     const fence = new Mesh(rails.build());
     c.solid.add(fence, { floor: false });
     fence.geometry.dispose();
+    yield;
     this.trestle = new Trestle(c, c.shade, this.meshes, this.boards);
     this.paintRunes();
   }

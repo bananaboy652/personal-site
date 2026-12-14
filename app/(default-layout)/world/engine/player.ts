@@ -3,6 +3,7 @@
 // world; it only asks where the ground and the walls are: of the level's Solid,
 // and of anything that moves and can be stood on (deck.ts).
 import { rushOf } from './fall';
+import { Flight, type Rig } from './flight';
 import { clamp, rad } from './math';
 import { Momentum } from './momentum';
 import type { Footing } from './solid';
@@ -17,6 +18,7 @@ export interface Controls {
   jump: boolean;
   dash?: boolean;
   hook?: boolean;
+  deploy?: Rig;
   /** when flying: up (+1) or down (-1) */
   up: number;
   /** asked to sound the horn of whatever is being driven. Whoever sounds it clears this (a level
@@ -80,6 +82,7 @@ const STRIDE_RUN = 2.86;
 
 export class Player {
   readonly motion = new Momentum();
+  readonly flight = new Flight();
   /** feet */
   x = 0;
   y = 0;
@@ -111,6 +114,8 @@ export class Player {
   kick = 0;
   /** how long the feet have been on the ground since they last came down */
   private stood = 1;
+  private quickHops = 0;
+  private sinceJump = Infinity;
   /** a jump that has been asked for and not yet taken: seconds it is still wanted for */
   private wanted = 0;
   private held = false;
@@ -129,14 +134,35 @@ export class Player {
     Object.assign(this, { x, y, z, yaw, vx: 0, vy: 0, vz: 0, pitch: 0, onGround: false, swimming: false });
     this.home = { x, y, z, yaw };
     this.motion.reset();
+    this.clearFlight();
+    this.held = false;
     this.gliding = false;
     this.coyote = this.wanted = this.fell = this.stood = this.tick = 0;
     this.dip = this.dipV = this.sway = this.kick = this.lean = this.bob = 0;
   }
 
-  /** Off the ground, or only just down on it and about to be off again: hopping (or falling). */
+  /** The fallback for an endless fall belongs to the new world. */
+  remember(at?: { pos: [number, number, number]; yaw: number }) {
+    const [x, y, z] = at?.pos ?? [0, 0, 0];
+    this.home = { x, y, z, yaw: at?.yaw ?? 0 };
+  }
+
+  clearFlight() {
+    this.flight.reset();
+    this.breakHops();
+  }
+
+  breakHops() {
+    this.quickHops = 0;
+    this.sinceJump = Infinity;
+  }
+
+  /** Count actual takeoffs from successive landings. An ejection or
+   * a long fall can be very fast without ever being a hop. */
   get hopping() {
-    return !this.flying && !this.swimming && (!this.onGround || this.stood <= HOP_WINDOW);
+    return this.quickHops >= 3 && !this.flying && !this.swimming && !this.flight.mode
+      && !this.motion.attached && this.sinceJump < 1.04
+      && (!this.onGround || this.stood <= HOP_WINDOW);
   }
 
   /** Turn by a mouse movement, in degrees. */
@@ -145,7 +171,7 @@ export class Player {
     this.pitch = clamp(this.pitch - dy, -88, 88);
   }
 
-  update(dt: number, c: Controls, solid: Footing, water: number | null, ice = false) {
+  update(dt: number, c: Controls, solid: Footing, water: number | null, ice = false, updraft?: (x: number, y: number, z: number) => number) {
     this.splashed = false;
     this.footfall = false;
     this.gliding = false;
@@ -163,6 +189,8 @@ export class Player {
     }
 
     if (this.flying) {
+      c.deploy = undefined;
+      this.clearFlight();
       // no weight at all: go where you look
       const speed = c.run ? 70 : 16;
       const pr = rad(this.pitch);
@@ -189,6 +217,11 @@ export class Player {
     const jump = c.jump || this.wanted > 0;
 
     const free = this.motion.start(this, c, dt);
+    this.flight.start(this, c, dt, updraft?.(this.x, this.y, this.z));
+    if (this.flight.mode) {
+      this.coyote = this.wanted = this.fell = 0;
+    }
+    if (this.flight.mode || this.motion.attached || this.motion.dashed || this.swimming) this.breakHops();
     // A fresh jump just as the hook takes hold. Holding jump to
     // bunny-hop should never break an ordinary swing.
     if (this.wanted > 0 && this.motion.vault(this, GRAVITY)) {
@@ -206,7 +239,7 @@ export class Player {
     const skating = ice && sp0 > 7.15 && wl > 0.1 && (this.vx * wx + this.vz * wz) > 0;
     const entry = this.y;
     // Somebody about to leave the ground again is not slowed by it: that is all that hopping is.
-    if (!free && (this.swimming || (this.onGround && !jump))) {
+    if (!this.flight.mode && !free && (this.swimming || (this.onGround && !jump))) {
       // (speed over and above the pace, come by in the air, is kept for a moment after landing and then shed)
       let over = this.swimming ? 0 : Math.max(0, sp0 - pace);
       this.gliding = skating && !this.swimming;
@@ -227,7 +260,7 @@ export class Player {
         this.vx += (dvx / dl) * accel;
         this.vz += (dvz / dl) * accel;
       }
-    } else if (!free && wl > 0.01) {
+    } else if (!this.flight.mode && !free && wl > 0.01) {
       const ux = wx / wl;
       const uz = wz / wl;
       const ahead = c.f > 0.01;
@@ -273,11 +306,12 @@ export class Player {
     // than your feet find it. (Ground can climb about twice as far as you travel
     // and still be ground, see solid.ts; a step this short keeps that within reach.)
     const moved = Math.hypot(this.vx, this.vz) * dt;
-    const n = Math.max(1, Math.ceil(moved / 0.14), this.motion.attached ? Math.ceil(dt * 120) : 0);
+    const n = Math.max(1, Math.ceil(moved / 0.14), this.motion.attached || this.flight.mode ? Math.ceil(dt * 120) : 0);
     const h = dt / n;
     // afloat: wherever the water is deeper than you are tall
     const afloat = water !== null ? water - 1.3 : -Infinity;
     for (let i = 0; i < n; i++) {
+      this.sinceJump += h;
       if (this.motion.attached) {
         this.motion.pull(this, c, h);
         if (this.vy > 0) this.fell = 0;
@@ -299,10 +333,16 @@ export class Player {
         }
       }
       const g = solid.floor(this.x, this.z, this.y + (this.onGround ? STEP : 0.3));
+      const lift = updraft?.(this.x, this.y, this.z) ?? 0;
+      if (this.flight.mode) this.flight.step(this, c, h, Math.max(g, water ?? -Infinity), lift);
+      else if (lift > 0 && !this.onGround && this.vy < lift * 0.6) {
+        this.vy += (lift * 0.6 - this.vy) * (1 - Math.exp(-h * 2.4));
+      }
       // A swimmer stays on the surface through the trough of a
       // wave. A taut line or an upward dash can lift them clear.
       if (afloat > g && this.vy <= 0 && this.y <= afloat + (this.swimming ? 0.31 : 0.04)) {
         if (!this.swimming && this.vy < -3) this.splashed = true;
+        if (this.flight.mode) this.flight.reset();
         this.swimming = true;
         this.onGround = false;
         // The splash has already taken the fall. Don't land it again
@@ -324,6 +364,13 @@ export class Player {
             this.vx *= k;
             this.vz *= k;
           }
+          // A quick jump off a real landing at full speed, with a
+          // movement input. Holding jump to chain them is deliberate too.
+          if (this.stood <= HOP_WINDOW && sp >= HOP_TOP - 0.01 && wl > 0.1
+            && this.sinceJump > 0.19 && this.sinceJump < 1.04
+            && !this.motion.attached && !this.motion.burst) this.quickHops++;
+          else this.quickHops = 0;
+          this.sinceJump = 0;
           this.y = Math.max(this.y, g);
           this.vy = JUMP;
           this.onGround = false;
@@ -349,7 +396,7 @@ export class Player {
       }
       if (!this.onGround) {
         this.coyote -= h;
-        this.vy -= GRAVITY * h;
+        if (!this.flight.mode) this.vy -= GRAVITY * h;
         this.y += this.vy * h;
         this.fell = Math.min(this.fell, this.vy);
         if (this.y <= g) {
@@ -360,6 +407,7 @@ export class Player {
             this.y = g;
             this.vy = 0;
             this.onGround = true;
+            if (this.flight.mode) this.flight.reset();
             this.stood = 0;
             if (this.fell < -2.5) {
               this.landed = -this.fell;
@@ -371,6 +419,8 @@ export class Player {
         }
       }
     }
+    if (this.sinceJump >= 1.04 || (this.onGround && this.stood > HOP_WINDOW)
+      || this.swimming || Math.hypot(this.vx, this.vz) < HOP_TOP - 0.01) this.quickHops = 0;
     if (this.swimming) {
       this.bob *= 0.9;
       this.kick += (0 - this.kick) * Math.min(1, dt * 8);
@@ -408,8 +458,10 @@ export class Player {
     // the view rolls a little into a sideways step, and the lens opens a little at a run, and
     // further on a long fall (fall.ts); it shuts again briskly when the ground arrives
     const side = this.vx * rx + this.vz * rz;
-    this.lean += (clamp(side / RUN, -1, 1) * 1.6 - this.lean) * Math.min(1, dt * 7);
-    const open = (fast ? 4.5 : 0) + (this.onGround ? 0 : rushOf(this.vy) * 9) + Math.min(11, Math.max(0, Math.hypot(this.vx, this.vz) - RUN) * 0.42);
+    const rig = this.flight;
+    const bank = rig.mode ? rig.bank * (rig.mode === 'wing' ? 11 : 5.3) : clamp(side / RUN, -1, 1) * 1.6;
+    this.lean += (bank - this.lean) * Math.min(1, dt * 7);
+    const open = (rig.mode === 'wing' ? 6.4 + rig.skim * 2.4 : rig.mode === 'chute' ? -rig.surge * 4 : fast ? 4.5 : 0) + (this.onGround ? 0 : rushOf(this.vy) * 9) + Math.min(11, Math.max(0, Math.hypot(this.vx, this.vz) - RUN) * 0.42);
     this.kick += (open - this.kick) * Math.min(1, dt * (open < this.kick - 2 ? 12 : 4.5));
   }
 }

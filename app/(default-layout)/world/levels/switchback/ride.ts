@@ -10,6 +10,7 @@
 // fixed ground on both sides of the tunnels. See railway.ts for where
 // the two stretches meet. Sleeping through the journey takes you on
 // to the Relay. Jumping clear leaves you exactly where you land.
+import { type Parts, assemble } from '../../engine/approach';
 import { Group, Mesh, type ShaderMaterial, Vector3 } from 'three';
 import { Builder } from '../../engine/builder';
 import { Deck, DeckShape } from '../../engine/deck';
@@ -68,30 +69,30 @@ interface Stage {
 
 export class Rail {
   readonly interactables: Interactable[] = [];
-  readonly town: Town;
-  private station: Station;
-  private master: Crew;
-  private guard: Crew;
-  readonly mats: Mats;
-  private trainMats: Mats;
-  private glows: GlowBatch;
+  town!: Town;
+  private station!: Station;
+  private master!: Crew;
+  private guard!: Crew;
+  mats!: Mats;
+  private trainMats!: Mats;
+  private glows!: GlowBatch;
   private lamps: Lamp[] = [];
   /** everything of the railway that is drawn: shown with the rest of what lies beyond the frame, and while riding */
   private stage = new Group();
   private train = new Group();
-  readonly deck: Deck;
-  readonly latch: Deck;
+  deck!: Deck;
+  latch!: Deck;
   private doors: Group[] = [];
   private gate = new Group();
   private inside: Mesh[] | null = null;
   private detail = new Detail();
   /** the platform's frame, the frame of the stretch it runs on, and where the train is now */
-  private F: Frame;
-  private S: Frame;
-  private at: Frame;
+  private F!: Frame;
+  private S!: Frame;
+  private at!: Frame;
   private mode: 'valley' | 'away' = 'valley';
   private leaving = false;
-  private flag: FlagStop;
+  private flag!: FlagStop;
   private stop = STOP_T;
   private clock = 0;
   /** the doors: 0 open, 1 shut. The lamps: 1 up. */
@@ -134,7 +135,11 @@ export class Rail {
   private crankAt = new Vector3();
   private cabinets = [new Vector3(), new Vector3(), new Vector3()];
 
-  constructor(private c: Ctx, kit: Kit) {
+  constructor(private c: Ctx, kit: Kit, parts?: Parts) {
+    assemble(parts, this.prepare(c, kit));
+  }
+
+  private *prepare(c: Ctx, kit: Kit) {
     const { engine, root, tex, local } = c;
     const shared = engine.shared;
     this.mats = makeMats(shared, tex, local);
@@ -149,15 +154,18 @@ export class Rail {
 
     /* ---- the town and the station ---- */
     const base = new Batch(this.mats);
-    const town = (this.town = buildTown(kit, c.sparks, base));
+    const town = (this.town = yield* buildTown(kit, c.sparks, base));
+    yield;
     const st = (this.station = buildStation(kit, base, c.station));
     town.addresses.push(st.address);
     town.lights.push(...st.lights);
     town.ways.push(...st.ways);
     // the station master, on the platform by the door, looking at his train
+    yield;
     this.master = new Crew(c.engine, root, [st.master.x, st.master.y, st.master.z], this.F.yaw - 0.5, true);
     this.guard = new Crew(c.engine, this.train, SPOTS.conductor, Math.PI + Math.atan2(...SPOTS.conductorFaces), false);
-    for (const m of base.finish(root, c.ground)) m.frustumCulled = false;
+    yield;
+    for (const m of yield* base.layers(root, c.ground)) m.frustumCulled = false;
     c.ground.circle(st.master.x, st.master.z, 0.3, st.master.y - 0.5, st.master.y + 2);
     for (const f of town.folk) c.ground.circle(f.at.x, f.at.z, f.r * 0.7, f.at.y - 2, f.at.y + 0.8);
     for (const l of [...town.lamps, ...st.lamps]) this.lamp(l);
@@ -228,9 +236,11 @@ export class Rail {
     });
 
     /* ---- the train ---- */
+    yield;
     const shell = new Batch(this.trainMats);
     buildTrain(shell);
     this.shellLights = shell.lights.slice();
+    yield;
     for (const m of shell.finish(this.train)) m.frustumCulled = false;
     DOORS.forEach(([a, b], i) => {
       const g = new Group();
@@ -260,6 +270,7 @@ export class Rail {
     this.ids.tail = this.glows.add(0, FLOOR - 90, 0, 0.6, [0, 0, 0]);
     // Keep the whole car in its own coordinates. A roof can be landed
     // on before the train is even under the station lamps.
+    yield;
     const body = new Batch(this.trainMats);
     solidTrain(body);
     this.deck = new Deck(this.train, body.col.build());
@@ -834,12 +845,12 @@ export class Rail {
 
     /* ---- what stands still: the water, the moon's path on it, the far ranges, the tower ---- */
     const sea = new Builder();
-    const rings = [0, 60, 220, 700, 2000, 5200, 13000];
+    const rings = [0, 60, 220, 700, 2000, 5200, 13000, 29000];
     for (let i = 0; i < rings.length - 1; i++) {
       for (let j = 0; j < 20; j++) {
         const p = (rr: number, q: number): V => [Math.cos((q / 20) * TAU) * rr, WATER, Math.sin((q / 20) * TAU) * rr];
         const tone = (q: number): RGB => [0.02 + 0.045 * q, 0.035 + 0.07 * q, 0.07 + 0.11 * q];
-        const [ca, cb] = [tone(i / 5), tone((i + 1) / 5)];
+        const [ca, cb] = [tone(Math.min(1, i / 5)), tone(Math.min(1, (i + 1) / 5))];
         sea.quad(p(rings[i], j), p(rings[i], j + 1), p(rings[i + 1], j + 1), p(rings[i + 1], j), [0, 0, 1, 1], ca, ca, cb, cb);
       }
     }

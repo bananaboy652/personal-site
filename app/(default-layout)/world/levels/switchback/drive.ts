@@ -169,7 +169,7 @@ export class Drive {
       this.safe.t += dt;
       if (this.safe.t > 0.6) this.safe = { x: v.x, y: v.y, z: v.z, heading: v.heading, t: 0 };
     }
-    if (v.y < FLOOR - 40) v.place(this.safe.x, this.safe.y + 0.5, this.safe.z, this.safe.heading);
+    if (!driving && v.y < FLOOR - 40) v.place(this.safe.x, this.safe.y + 0.5, this.safe.z, this.safe.heading);
   }
 
   /** It will go neither forward nor back. */

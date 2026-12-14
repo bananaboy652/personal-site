@@ -51,6 +51,9 @@ export class DeckShape {
 export class Deck implements Footing {
   /** Its shape, in the thing's own space. (A post on it can be added with `solid.circle`.) */
   readonly solid = new Solid();
+  /** On an open hoist take its whole velocity the instant the soles
+   * leave the floor. Inside a carriage keep moving with the car. */
+  launch = false;
   private inv = new Matrix4();
   private p = new Vector3();
   /** where whoever it is carrying stands, in its own space and in the world, and which way it pointed when that was noted */

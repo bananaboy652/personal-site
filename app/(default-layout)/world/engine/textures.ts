@@ -334,7 +334,24 @@ export class FireTexture {
   }
 }
 
-export function createTextures() {
+// Concrete cast against vertical planks. The runs under the ties,
+// the edges of a pour and the occasional pocket of aggregate repeat
+// on a different pitch from the sheet steel over it.
+function shuttered() {
+  return makeTexture(64, 64, (x, y) => {
+    const tie = (x + 8) % 32 - 16;
+    const dy = (y + 6) % 32 - 16;
+    const joint = x % 16 === 0 || y === 0;
+    const grain = hash2(x, y, 317);
+    const leak = (1 - smooth(0, 5, Math.abs(tie))) * smooth(0, 16, -dy);
+    const base = 0.61 + 0.17 * noise2(x / 8, y / 16, 451) + 0.13 * grain + 0.05 * hash2(x >> 4, 0, 17)
+      - (joint ? 0.11 : 0) - (grain < 0.036 ? 0.13 : 0) - 0.155 * leak
+      - (tie * tie + dy * dy < 2 ? 0.38 : 0);
+    return [base, base * 0.989, base * 0.975];
+  });
+}
+
+function originals() {
   return {
     white: white(),
     ground: ground(),
@@ -342,6 +359,7 @@ export function createTextures() {
     bark: bark(),
     needles: needles(),
     stone: stone(),
+    concrete: shuttered(),
     metal: metal(),
     canvas: canvas(),
     wood: wood(),
@@ -354,4 +372,23 @@ export function createTextures() {
     tuft: tuft(),
   };
 }
-export type Textures = ReturnType<typeof createTextures>;
+export type Textures = ReturnType<typeof originals>;
+
+// Keep the immutable pixels between visits. Each scene still has its
+// own handles and can release all its GPU resources when we leave.
+let plates: Textures | undefined;
+export function createTextures(): Textures {
+  const { clouds, ...tiles } = plates ??= originals();
+  const copy = { ...tiles, clouds: clouds.map(t => t.clone()) };
+  for (const name of Object.keys(tiles) as (keyof typeof tiles)[]) copy[name] = tiles[name].clone();
+  return copy;
+}
+
+export function* paintTiles<K extends string>(sources: Record<K, () => DataTexture>) {
+  const tiles = {} as Record<K, DataTexture>;
+  for (const name of Object.keys(sources) as K[]) {
+    tiles[name] = sources[name]();
+    yield;
+  }
+  return tiles;
+}

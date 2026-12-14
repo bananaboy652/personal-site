@@ -62,6 +62,10 @@
     .title { font-size: min(3.15rem, 9.9vw); }
 }
 
+@media (min-width: 48.01rem) and (max-width: 76rem) and (min-aspect-ratio: 9/10), (orientation: landscape) and (max-height: 33rem) {
+    .opening { padding-top: calc(5.4rem + var(--safe-top)); }
+}
+
 @media (orientation: landscape) and (max-height: 33rem) {
     .opening { gap: 0.25rem; }
     .title, .name { font-size: min(6vw, 2.5rem); }

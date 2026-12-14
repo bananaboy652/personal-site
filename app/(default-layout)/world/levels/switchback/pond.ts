@@ -1,20 +1,33 @@
 // A reflection just for the spring. The reverse slope, pine, paper screens
 // and lanterns fit into one small map. There is no second pass over the
 // whole valley, and even this one disappears beyond the garden.
-import { type Vector3, Vector4 } from 'three';
+import { type BufferGeometry, Mesh, type Object3D, type Vector3, Vector4 } from 'three';
 import type { Engine } from '../../engine/engine';
 import { smooth } from '../../engine/math';
 import { Reflection } from '../../engine/reflection';
-import { customMaterial } from '../../engine/shaders';
+import { customMaterial, psxMaterial } from '../../engine/shaders';
 import type { Textures } from '../../engine/textures';
 
 export class Pond extends Reflection {
   readonly water;
+  private bed;
+
+  /** This part of the spring is clear. The bed stays dark behind the
+   * carp and the reflection is strongest at a grazing angle. */
+  lay(g: BufferGeometry, root: Object3D) {
+    const bottom = new Mesh(g, this.bed);
+    bottom.position.y = -0.139;
+    const surface = new Mesh(g, this.water);
+    surface.renderOrder = 6;
+    root.add(bottom, surface);
+  }
 
   constructor(engine: Engine, centre: Vector3, tex: Textures) {
     super(engine, centre.y, 240, 156, 27, (eye, look) =>
       look.dot(centre) - look.dot(eye) < -9 ? 0 : 1 - smooth(21, 34, eye.distanceTo(centre)));
+    this.bed = psxMaterial(engine.shared, { map: tex.white, lit: false, tint: [0.019, 0.078, 0.099] });
     this.water = customMaterial(engine.shared, {
+      blend: 'alpha',
       uniforms: {
         uNoise: { value: tex.waterNoise },
         ...this.uniforms,
@@ -69,9 +82,9 @@ export class Pond extends Reflection {
           float inFrame = step(max(abs(uv.x - 0.5),abs(uv.y - 0.5)), 0.5);
           vec3 surface = mix(vSky * 0.76, image.rgb, image.a * uShine * inFrame);
           float reflectance = 0.34 + 0.52 * vFacing * vFacing;
-          vec3 col = mix(vec3(0.019, 0.078, 0.099), surface, reflectance);
-          col += vec3(0.13, 0.19, 0.21) * (crest + 0.1 * (n + m - 0.86));
-          gl_FragColor = vec4(mix(col, vFog.rgb, vFog.a), 1.);
+          vec3 col = surface;
+          col += vec3(0.13, 0.19, 0.21) * (crest + 0.1 * (n + m - 0.86)) / reflectance;
+          gl_FragColor = vec4(mix(col, vFog.rgb, vFog.a), reflectance);
         }`,
     });
   }

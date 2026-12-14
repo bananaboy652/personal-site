@@ -160,3 +160,16 @@ export function sockFlap(ctx: Ctx, white: AudioBuffer, keep: (n: AudioScheduledS
   osc(ctx, 'square', 3.1, keep).connect(band(ctx, 'highpass', 30, 0.7)).connect(gain(ctx, 0.2)).connect(snap.gain);
   return out;
 }
+
+// A soft low wash against the rock, and spray. The louder wash is
+// buried quickly in the wind as the path rises back to the bend.
+export function cascadeSound(ctx: Ctx, white: AudioBuffer, keep: (n: AudioScheduledSourceNode) => void): AudioNode {
+  const out = gain(ctx, 1);
+  const stream = noise(ctx, white, keep);
+  stream.connect(band(ctx, 'lowpass', 470, 0.61)).connect(gain(ctx, 1.87)).connect(out);
+  const eddy = gain(ctx, 0.59);
+  osc(ctx, 'sine', 0.19, keep).connect(gain(ctx, 0.059)).connect(eddy.gain);
+  osc(ctx, 'sine', 1.47, keep).connect(gain(ctx, 0.032)).connect(eddy.gain);
+  stream.connect(band(ctx, 'bandpass', 2400, 0.73)).connect(eddy).connect(out);
+  return out;
+}

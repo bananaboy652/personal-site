@@ -148,11 +148,12 @@ export class Line {
     pin.vz = -pin.vz;
   }
 
-  /** A train and its rider have changed origins together. The point
-   * on the coach is still local to it, only its world position changes. */
-  translate(p: Player, train: Object3D, dx: number, dy: number, dz: number) {
+  /** A train and its rider change origins together. Only the world
+   * position of a point on the coach changes. When the land itself
+   * loops round, shift the point on its surface too. */
+  translate(p: Player, train: Object3D | null, dx: number, dy: number, dz: number) {
     if (!this.which && !this.retract) return;
-    if (this.which && !this.onObject(train)) {
+    if (train && this.which && !this.onObject(train)) {
       this.which = null;
       this.retract = this.out = 0;
       this.object.visible = this.pulling = false;
@@ -162,11 +163,32 @@ export class Line {
     this.point.x += dx;
     this.point.y += dy;
     this.point.z += dz;
+    if (!train) this.shift(this.point);
     if (!p.motion.attached) return;
     const pin = p.motion.pin;
     pin.x += dx;
     pin.y += dy;
     pin.z += dz;
+  }
+
+  /** Fixed steel shared by two places is built in the same local
+   * coordinates. Keep the point in the steel, even during the cast. */
+  rejoin(p: Player, scene?: Scene) {
+    const name = this.which?.name;
+    const next = name?.startsWith('crossing/') && scene?.getObjectByName(name);
+    if (!next) {
+      this.which = null;
+      this.retract = this.out = 0;
+      this.object.visible = this.pulling = false;
+      p.motion.release();
+      return;
+    }
+    this.which = next;
+    next.localToWorld(this.point.copy(this.local));
+    if (p.motion.attached) {
+      const { x, y, z } = this.point;
+      Object.assign(p.motion.pin, { x, y, z, vx: 0, vy: 0, vz: 0 });
+    }
   }
 
   private letGo(p: Player, a: AudioEngine) {
@@ -232,12 +254,14 @@ export class Line {
     }
     if (p.motion.dashed) {
       const pan = clamp(p.motion.tilt * 0.21, -0.62, 0.62);
-      // Two short steps up over the air being forced out of the way.
-      a.tone({ f: [162, 48], dur: 0.169, gain: 0.152, type: 'triangle', attack: 0.003, send: 0.23 });
-      a.noise({ f: [237, 2190], q: 0.92, dur: 0.14, gain: 0.123, attack: 0.018, pan, send: 0.19 });
-      a.noise({ f: [2240, 156], q: 0.41, at: 0.05, dur: 0.226, gain: 0.073, pan: -pan * 0.7 });
+      // A tiny correction to a fast glide should sound smaller than
+      // turning back into the wind or taking off from a standstill.
+      const k = p.flight.mode ? 0.13 + 0.87 * clamp(p.motion.impulse / 17) : 1;
+      a.tone({ f: [162, 48], dur: 0.169, gain: 0.152 * k, type: 'triangle', attack: 0.003, send: 0.23 });
+      a.noise({ f: [237, 2190], q: 0.92, dur: 0.14, gain: 0.123 * k, attack: 0.018, pan, send: 0.19 });
+      a.noise({ f: [2240, 156], q: 0.41, at: 0.05, dur: 0.226, gain: 0.073 * k, pan: -pan * 0.7 });
       for (const [at, f] of [[0, 369.99], [0.034, 554.37]]) {
-        a.tone({ f, dur: 0.046, type: 'square', at, lp: 1470, gain: 0.022, pan, send: 0.17 });
+        a.tone({ f, dur: 0.046, type: 'square', at, lp: 1470, gain: 0.022 * k, pan, send: 0.17 });
       }
     }
     if (p.motion.attached && p.motion.taut > 0.55) {

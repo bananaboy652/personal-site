@@ -1,4 +1,8 @@
-import { FORK, serviceRoad } from './serviceRoad';
+import { type Parts, assemble, build } from '../../engine/approach';
+import { avalanche } from './avalanche';
+import { viaduct } from './viaduct';
+import { VIADUCT, FORK } from './alignment';
+import { serviceRoad } from './serviceRoad';
 import { scarp } from './scarp';
 import { cutting } from './cutting';
 import { passWalk } from './passWalk';
@@ -82,7 +86,7 @@ const WARM: RGB = [1.5, 0.9, 0.42];
 const LANTERNS = 34;
 
 /** where the town's streets come out into its main street (t, n): the plough leaves no ridge across them */
-const MOUTHS: [number, number][] = [FORK, [MAIN_T, 623], [MAIN_T, 690.5]];
+const MOUTHS: [number, number][] = [FORK, [-9.5, 409], [MAIN_T, 623], [MAIN_T, 690.5]];
 
 const v3 = (p: P3, lift = 0) => new Vector3(p.x, p.y + lift, p.z);
 
@@ -94,34 +98,34 @@ const PLOUGHMAN = person(
 
 export class Afield {
   readonly interactables: Interactable[] = [];
-  readonly shrine: Shrine;
-  readonly garden: Garden;
+  shrine!: Shrine;
+  garden!: Garden;
   /** the road down, as it is driven: from where the bench road runs into it to the foot of the bridge in the town */
-  readonly road: P3[];
-  private roadside: ReturnType<typeof cutting>;
+  road!: P3[];
+  private roadside!: ReturnType<typeof cutting>;
   /** how far down it the plough turns off into the yard in front of the lower shrine, at the top of its beat */
   top = 0;
   /** the loop bridge down from the lay-by, and the road from its foot to the old road */
-  readonly loopWay: P3[];
-  readonly benchWay: P3[];
+  loopWay!: P3[];
+  benchWay!: P3[];
   /** the ski plane on the snowfield behind the spur (see airfield.ts): something else to drive */
-  readonly plane: Plane;
-  private wayside: Wayside;
+  plane!: Plane;
+  private wayside!: Wayside;
 
-  private town: Town;
+  private town!: Town;
   /** the town, the station and the night train (ride.ts) */
-  readonly rail: Rail;
-  private airfield: Airfield;
-  private sock: Mesh;
-  private bath: Bath;
-  private wreck: Wreck;
+  rail!: Rail;
+  private airfield!: Airfield;
+  private sock!: Mesh;
+  private bath!: Bath;
+  private wreck!: Wreck;
   private lamps: Lamp[] = [];
   private darkMats: ShaderMaterial[] = [];
   private warm = [0, 0, 0];
   private windows: number[][] = [];
   private answering = [0, 0, 0];
   /** the shrine's three stones and the gate on its stage: a way to the other places (shrine.ts) */
-  private passage: Passage;
+  private passage!: Passage;
   private hearth = 0;
   private hearthK = 0;
   private blinker = 0;
@@ -133,16 +137,20 @@ export class Afield {
   private roadAt: number[] = [];
   private loopAt: number[] = [];
   private loop: P3[] = [];
-  private plough: { mesh: Mesh; beacon: number; x: number; y: number; z: number; fx: number; fz: number; near: boolean; rumble: number; seen: number; pitch: number };
+  private plough!: { mesh: Mesh; beacon: number; x: number; y: number; z: number; fx: number; fz: number; near: boolean; rumble: number; seen: number; pitch: number };
   /** what of the plough is solid to somebody on foot, and can be stood on and ridden (deck.ts) */
-  readonly ploughDeck: Deck;
+  ploughDeck!: Deck;
   /** whoever is at the plough's wheel: made the first time it comes near enough to see into its cab */
   private ploughman: Figure | null = null;
   /** the last spot the ground was asked about, and the answer (see `surface`) */
   private under = { x: 1e9, y: 0, z: 0, is: 'snow' as Surface };
   private boxes: [P3[], number, Surface, number, number, number, number][] = [];
 
-  constructor(private c: Ctx) {
+  constructor(private c: Ctx, parts?: Parts) {
+    assemble(parts, this.prepare(c));
+  }
+
+  private *prepare(c: Ctx) {
     const { engine, root, tex, local, glows, ground, floor } = c;
     const shared = engine.shared;
     const hull = new Hull();
@@ -176,8 +184,11 @@ export class Afield {
       const mouth = Math.min(...MOUTHS.map(([t, n]) => smooth(4.5, 9, Math.hypot(p.x - at(t, n)[0], p.z - at(t, n)[1]))));
       return meets * ends * mouth * (line === road ? ridgeBy(heaps, p) : 1);
     };
-    hull.add(snowB, () => banks(snowB, road, 7.6, BANK, floor, 3.8, windrow(road, () => c.loop)), true, false);
-    poles(bits, road, 7.6, 58);
+    hull.add(snowB, () => banks(snowB, road, 7.6, BANK, floor, 3.8, windrow(road, () => c.loop), VIADUCT), true, false);
+    for (const l of viaduct(road, hull, conc, bits, floor)) this.lamp(l, [1.23, 0.65, 0.23], 0.39);
+    for (const l of avalanche(c, road, hull, conc, bits, snowB, lights)) this.lamp(l, [1.32, 0.81, 0.47], 1.24);
+    poles(bits, road, 7.6, 58, 0, VIADUCT.begin);
+    poles(bits, road, 7.6, 58, VIADUCT.end);
     serviceRoad(road, floor, hull, snowB, bits);
     // its lamps were only ever lights hanging in the air: give each a standard to hang from
     c.lamps.forEach((l, i) => {
@@ -193,6 +204,7 @@ export class Afield {
 
     /* ---- the loop bridge down from the lay-by, and the road along the bench ---- */
 
+    yield;
     const [ex, ez] = at(47, 26);
     const landing = Math.max(floor(ex, ez), floor(ex + D[0] * 2.7, ez + D[1] * 2.7), floor(ex - D[0] * 2.7, ez - D[1] * 2.7)) + 0.45;
     // (it sets off clear of the snow that is heaped along the rim)
@@ -291,6 +303,7 @@ export class Afield {
 
     /* ---- the valley floor: the river's banks, the town, the station ---- */
 
+    yield;
     buildLevees(snowB, hull, floor);
     // The river's ice, walked or driven out onto, is a great flat thing with nothing on it: give it
     // what ice has. Snow the wind has combed into long drifts down the river, and the pale lines
@@ -318,17 +331,22 @@ export class Afield {
     }
     const kit = { lit, dark, wood, stone: conc, snow: snowB, bits, hull, ghost, ground: floor };
     // (the town, the station and the night train are built and run by the railway: ride.ts)
-    this.rail = new Rail(c, kit);
+    yield;
+    this.rail = yield* build(parts => new Rail(c, kit, parts));
     const town = (this.town = this.rail.town);
     lights.push(...town.lights);
     for (const l of town.lamps) this.lamp(l.at, l.color, l.size);
 
     /* ---- off the road ---- */
 
+    yield;
     this.bath = new Bath({ engine, root, tex, glows, roofs: c.roofs, drive: c.drive, bench }, kit);
-    this.garden = new Garden(c, this.bath.level.t);
+    yield;
+    this.garden = yield* build(parts => new Garden(c, this.bath.level.t, parts));
+    yield;
     passWalk(c);
     scarp(c, this.bath.level.t);
+    yield;
     this.roadside = cutting(c, road);
     this.interactables.push(...this.garden.interactables);
     lights.push(...this.bath.lights);
@@ -339,6 +357,7 @@ export class Afield {
       const y = ground.surface(x, z);
       return y > -1e8 ? y : floor(x, z);
     };
+    yield;
     const shrine = (this.shrine = buildShrine({ ...kit, fence, ground: drawn }));
     lights.push(...shrine.lights);
     for (const l of shrine.lamps) this.lamp(l.at, l.color, l.size, l.flame);
@@ -370,13 +389,18 @@ export class Afield {
 
     /* ---- up the closed road: the airfield ---- */
 
+    yield;
     const field = (this.airfield = buildAirfield({ lit, wood, stone: conc, snow: snowB, bits, road: roadB, hull, ground: floor, engine, root, tex, local, glows, puffs: c.puffs, solid: ground, rand: c.rand }));
     lights.push(...field.lights);
     for (const l of field.lamps) this.lamp(l.at, l.color, l.size, l.flame);
 
     /* ---- into the world ---- */
 
-    for (const b of [roadB, snowB, conc, wood, bits, lit, ...dark]) b.bake(lights);
+    for (const b of [roadB, snowB, conc, wood, bits, lit, ...dark]) {
+      yield;
+      b.bake(lights);
+    }
+    yield;
     const add = (b: Builder, mat: Material) => {
       const mesh = new Mesh(b.build(), mat);
       mesh.frustumCulled = false;
@@ -385,6 +409,7 @@ export class Afield {
       return mesh;
     };
     add(roadB, psxMaterial(shared, { map: local.grit, roadShade: true, vertexColors: true, baked: true, texFade: [80, 300] }));
+    yield;
     add(snowB, psxMaterial(shared, { map: local.snow, roadShade: true, vertexColors: true, baked: true, texFade: [60, 240] }));
     {
       // The drifts and the cracks lie a finger's breadth over the ice. From a height, or a long way off,
@@ -397,16 +422,22 @@ export class Afield {
       frost.bake(lights);
       add(frost, mat);
     }
+    yield;
     add(conc, psxMaterial(shared, { roadShade: true, map: local.concrete, vertexColors: true, baked: true, twoSided: true, texFade: [140, 420] }));
+    yield;
     add(wood, psxMaterial(shared, { map: tex.wood, vertexColors: true, baked: true, twoSided: true }));
+    yield;
     add(bits, psxMaterial(shared, { map: local.panel, vertexColors: true, baked: true }));
+    yield;
     add(lit, psxMaterial(shared, { map: local.house, vertexColors: true, baked: true, emissive: [0.058, 0.081, 0.105] }));
+    yield;
     dark.forEach((b, i) => {
       const mat = psxMaterial(shared, { map: local.house, vertexColors: true, baked: true, emissive: [0.02, 0.03, 0.05] });
       add(b, mat);
       this.darkMats.push(mat);
       this.windows.push(town.addresses[i].windows.map((w) => glows.add(w.x, w.y, w.z, 1.5, [0, 0, 0])));
     });
+    yield;
     ground.add(new Mesh(ghost.build()), { wall: false });
     ground.add(new Mesh(fence.build()), { floor: false });
     // the windsock, on its own so that it can stream and snap; and the plane, on the strip (which is solid by now)
@@ -414,6 +445,7 @@ export class Afield {
     this.sock.frustumCulled = false;
     this.sock.position.set(field.sock.x, field.sock.y - 0.3, field.sock.z);
     root.add(this.sock);
+    yield;
     this.plane = new Plane(engine, { parent: root, gear: 'skis', at: [field.plane.x, field.plane.y, field.plane.z], heading: field.heading, body: '#e0642f', trim: '#f4ead8', label: 'Pilot' });
     field.attach(this.plane);
     for (let i = 0; i < LANTERNS; i++) this.lanterns.push({ id: glows.add(0, FLOOR - 80, 0, 0.8, [0, 0, 0]), x: 0, y: 0, z: 0, vy: 0, seed: c.rand(), t: -1 });
@@ -500,6 +532,7 @@ export class Afield {
     // (the strip is snow like the field round it, but packed: said here so that it is plain what it is)
     boxed(field.strip, STRIP.width / 2 + 0.4, 'snow');
 
+    yield;
     this.wayside = new Wayside({
       engine, root, local, glows, ground, puffs: c.puffs, road, heaps, lamps: c.lamps,
       on: {
@@ -857,14 +890,15 @@ export class Afield {
     // turns in, and is back on it as it leaves)
     const side = yard ? 1.7 * Math.max(0, 1 - s / 9, 1 - (end - s) / 9) : 1.7;
     p.x = lerp(a.x, b.x, k) - p.fz * side;
-    p.y = lerp(a.y, b.y, k);
+    const bank = lerp(a.bank ?? 0, b.bank ?? 0, k) * dir;
+    p.y = lerp(a.y, b.y, k) + bank * side;
     p.z = lerp(a.z, b.z, k) + p.fx * side;
     const m = p.mesh;
     const cam = this.c.engine.camera.position;
     const d = Math.hypot(cam.x - p.x, cam.z - p.z);
     m.visible = d < 520;
     m.position.set(p.x, p.y, p.z);
-    m.rotation.set(p.pitch, Math.atan2(p.fx, p.fz), 0, 'YXZ');
+    m.rotation.set(p.pitch, Math.atan2(p.fx, p.fz), -Math.atan(bank), 'YXZ');
     const blink = Math.floor(time * 3) % 2 ? 1 : 0.1;
     this.c.glows.setPos(p.beacon, p.x, p.y + 2.75, p.z);
     this.c.glows.setColor(p.beacon, 1.6 * blink, 0.75 * blink, 0.15 * blink);

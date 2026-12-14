@@ -25,6 +25,12 @@ import { AudioEngine, type AudioSpec } from './audio';
 import { type Deck, Ground } from './deck';
 import { Hud, isHidden } from './hud';
 import { Knife } from './knife';
+import { Horizon } from './horizon';
+import { Skyline } from './skyline';
+import { Approach, type LevelModule } from './approach';
+import { worldOf } from './worlds';
+import { CrossingLight, type Link, type Route } from './through';
+import { FlightView } from './flightView';
 import { clamp, lerp, rad, smooth } from './math';
 import type { Mirror } from './mirror';
 import { People } from './people';
@@ -92,7 +98,7 @@ export interface Interactable {
   onClick: () => void;
 }
 
-export type Passage = 'sleeper' | 'lift' | LandingName;
+export type Passage = 'sleeper' | 'lift' | LandingName | Route;
 export interface Landing {
   pos: [number, number, number];
   yaw: number;
@@ -105,6 +111,10 @@ export interface Walk {
   solid: Solid;
   /** the height of open water, if there is any: below it you swim */
   water?: number;
+  /** Below this height, the terrain is generated as far as anyone goes. */
+  openBelow?: number;
+  /** Rising air in metres per second at the harness. */
+  updraft?(x: number, y: number, z: number): number;
   /** A swimmer rides the surface drawn under their head. */
   swell?(x: number, z: number): number;
   /** Ground reached on foot or by train. Vehicles left behind still
@@ -119,6 +129,8 @@ export interface Walk {
   /** Where the far ends of the railway and the cable are. */
   arrivals?: Partial<Record<Passage, Landing>>;
   lift?: Ropeway;
+  /** Passes shared across the two landscapes, even on foot. */
+  links?: Link[];
   /** Paired goods lifts at the tower. */
   services?: ServiceLift[];
   /** things that can be driven */
@@ -212,6 +224,8 @@ export interface Level {
   };
   audio: AudioSpec;
   intro(kind: IntroKind): void;
+  /** Set the distant view through a gate without starting playback. */
+  glimpse?(position: Vector3): void;
   /** the visitor clicked or scrolled during the opening: get on with it */
   hurry?(): void;
   update(dt: number, time: number): void;
@@ -311,7 +325,16 @@ export interface Where {
 
 export class Engine {
   readonly renderer: WebGLRenderer;
-  readonly scene = new Scene();
+  private readonly liveScene = new Scene();
+  private readonly activeMirrors = new Set<Pick<Mirror, 'render'>>();
+  preparing?: Approach;
+  private incoming?: Approach;
+  private receding = 0;
+  /** Keep the last frame at the threshold until the opposite bank
+   * can take the next step, even on a late module download. */
+  passing = false;
+  get scene() { return this.preparing?.scene ?? this.liveScene; }
+  get mirrors() { return this.preparing?.mirrors ?? this.activeMirrors; }
   readonly camera = new PerspectiveCamera(50, 1, 0.3, 14000);
   readonly shared = createShared();
   readonly settings: Settings;
@@ -348,16 +371,16 @@ export class Engine {
   onSound: (() => void) | null = null;
   /** the frame has changed size (whoever lays the page's panels over it should measure again) */
   onResize: (() => void) | null = null;
-  /** mirrors that work (see mirror.ts): each adds itself, and is drawn into before the frame is */
-  readonly mirrors = new Set<Pick<Mirror, 'render'>>();
   /** whoever is walking about */
   readonly player = new Player();
   private steps = new Steps();
   private grapple = new Line();
+  private horizon = new Horizon();
   /** what a long drop looks and sounds like (fall.ts) */
   readonly fall = new Fall();
   /** what somebody who has hopped their way up to the most that hopping gives has in their hand (knife.ts) */
   readonly knife = new Knife(this.shared, this.audio);
+  private rig?: FlightView;
   /** what their keys or thumbs are asking for */
   readonly controls: Controls = { f: 0, r: 0, run: false, jump: false, up: 0 };
   /** walking-about state: `t` runs 0..1 as the camera goes from the framed view to the eye */
@@ -388,6 +411,7 @@ export class Engine {
   held = false;
 
   private target: WebGLRenderTarget;
+  private crossingLight?: CrossingLight;
   private postScene = new Scene();
   private postCam = new Camera();
   private postMat: ShaderMaterial;
@@ -460,7 +484,8 @@ export class Engine {
 
   /** Let go of the departing level, including voices which have their own
    * audio nodes outside the scene graph. Keep the visitor for the crossing. */
-  releaseLevel() {
+  releaseLevel(through = false) {
+    this.crossingLight = through ? new CrossingLight(this.shared) : undefined;
     const level = this.level;
     this.level = null;
     this.hovered = null;
@@ -468,10 +493,24 @@ export class Engine {
     level?.dispose();
   }
 
+  private forgetApproach() {
+    this.incoming?.discard(this);
+    this.incoming = undefined;
+  }
+
+  /** Discard an unused approach if somebody went another way. */
+  arrive(id: string, mod: LevelModule) {
+    const approach = this.incoming;
+    this.incoming = undefined;
+    if (approach?.destination.id === id) return approach.enter(this, mod);
+    approach?.discard(this);
+    return new mod.default(this);
+  }
+
   /** Swap a level in. The one before, if any, should already be disposed. */
-  setLevel(level: Level, shot = this.shotName) {
+  setLevel(level: Level, shot = this.shotName, through = false) {
     clearLights(this.shared);
-    this.dropLine();
+    if (!through) this.dropLine();
     this.level = level;
     this.shotName = shot;
     this.hovered = null;
@@ -508,6 +547,7 @@ export class Engine {
 
   dispose() {
     this.disposed = true;
+    this.forgetApproach();
     this.stop();
     this.observer.disconnect();
     document.removeEventListener('visibilitychange', this.onVisibility);
@@ -516,6 +556,7 @@ export class Engine {
     this.audio.dispose();
     this.hud.dispose();
     this.knife.dispose();
+    this.rig?.dispose();
     this.grapple.dispose();
     this.fall.dispose();
     this.target.dispose();
@@ -608,7 +649,10 @@ export class Engine {
     r.render(this.postScene, this.postCam);
     // Screen lettering and touch controls keep the same size on every backdrop.
     r.autoClear = false;
-    if (this.fade.v < 0.5) this.knife.draw(r);
+    if (this.fade.v < 0.5) {
+      this.knife.draw(r);
+      this.rig?.draw(r);
+    }
     r.render(this.hud.scene, this.hud.camera);
     r.autoClear = true;
   }
@@ -1172,7 +1216,7 @@ export class Engine {
   }
 
   /** Step into the world. Returns false if this world cannot be walked in. */
-  enterExplore(via?: Passage, crossing?: Crossing, transit?: Transfer): boolean {
+  enterExplore(via?: Passage, crossing?: Crossing, transit?: Transfer, from?: Link): boolean {
     const level = this.level;
     const w = level?.walk;
     const ex = this.explore;
@@ -1182,13 +1226,19 @@ export class Engine {
     this.hud.clearToasts();
     this.hud.menu = null;
     const pl = this.player;
+    this.horizon = new Horizon();
     pl.eye = w.eye ?? 1.62;
     pl.flying = false;
     const car = via && w.services?.find(s => s.bay.via === via);
     const stop = car ? car.landing(transit) : via && w.arrivals?.[via];
     const start = stop || w.spawn;
     if (stop) this.asleep = false;
-    if (start) pl.place(...start.pos, start.yaw);
+    if (from) {
+      const to = w.links?.find(l => l.via === via);
+      if (!to) throw new Error('Missing far end of ' + from.via);
+      to.receive(pl, from);
+      pl.remember(w.spawn);
+    } else if (start) pl.place(...start.pos, start.yaw);
     else {
       // (Where the page's own view of this world is from, not wherever the camera happens to be: somebody
       // who has just come through a gate still has the camera where it was in the world they left, and
@@ -1197,11 +1247,11 @@ export class Engine {
       const g = w.solid.floor(c.x, c.z, c.y + 0.5);
       pl.place(c.x, g > -1e8 ? g : c.y - pl.eye, c.z, this.pose.yaw);
     }
-    pl.pitch = start?.pitch ?? clamp(this.pose.pitch, -25, 25);
+    if (!from) pl.pitch = start?.pitch ?? clamp(this.pose.pitch, -25, 25);
     Object.assign(ex, { on: true, vehicle: null, orbit: 0, seat: false, hint: this.knownControls.has('foot') ? 0 : 6.5, help: false, idle: 0 });
-    Object.assign(this.controls, { f: 0, r: 0, run: false, jump: false, up: 0 });
+    if (!from) Object.assign(this.controls, { f: 0, r: 0, run: false, jump: false, up: 0 });
     this.hovered = null;
-    if (stop) {
+    if (from || stop) {
       ex.t = 1;
       ex.hint = 0;
     }
@@ -1209,7 +1259,14 @@ export class Engine {
     level.explore?.(true);
     this.asleep = false;
     this.audio.setInside(true);
-    if (car) {
+    if (from) {
+      this.grapple.rejoin(pl, from.via === 'sky' ? undefined : this.scene);
+      if (from.via === 'sky') {
+        this.audio.noise({ dur: 0.46, type: 'bandpass', f: [1460, 171], q: 1.8, attack: 0.028, gain: 0.19, send: 0.72 });
+        this.audio.chime(14, { gain: 0.044, decay: 1.3, octave: 1 });
+      }
+      this.setFade(0);
+    } else if (car) {
       car.receive();
       this.setFade(1);
       void this.fadeTo(0, 0.236);
@@ -1222,6 +1279,10 @@ export class Engine {
     }
     this.onExplore?.(true);
     return true;
+  }
+
+  hooked(part: Object3D) {
+    return this.grapple.heldBy(part);
   }
 
   turnLine(about: (x: number, z: number) => [number, number]) {
@@ -1248,11 +1309,13 @@ export class Engine {
 
   dropLine() {
     this.controls.dash = this.controls.hook = false;
+    this.controls.deploy = undefined;
     this.grapple.clear(this.player);
   }
 
   /** Step back out to the page: the scene is put back as it was framed. */
   exitExplore() {
+    this.forgetApproach();
     const ex = this.explore;
     if (!ex.on) return;
     this.board(null);
@@ -1279,6 +1342,7 @@ export class Engine {
 
   /** Get into something that can be driven, or (null) out of what you are in. */
   board(v: Vehicle | null) {
+    this.player.clearFlight();
     this.dropLine();
     const ex = this.explore;
     const pl = this.player;
@@ -1532,6 +1596,7 @@ export class Engine {
     const c = this.hud.menu || this.scope.on || this.talk.open ? { f: 0, r: 0, run: false, jump: false, up: 0 } : this.controls;
     const pl = this.player;
     const water = w.water ?? null;
+    const x = pl.x, y = pl.y, z = pl.z;
     ex.hint = Math.max(0, ex.hint - dt);
     w.before?.(this.worldDt);
     for (const v of w.vehicles ?? []) {
@@ -1568,10 +1633,58 @@ export class Engine {
       if (!this.carry(dt, pl)) this.carry = null;
     } else if (!this.lieAbout(dt, c)) this.afoot(dt, c, here.water ?? null);
     if (v || this.carry || this.lying.t > 0) {
+      pl.clearFlight();
       this.riding = null;
       this.dropLine();
     }
     w.tick?.(dt, pl, v);
+    if (dt > 0 && !pl.flying && !this.free.on && !this.carry && this.lying.t <= 0
+        && this.horizon.step(dt, pl.x, pl.y, pl.z, w.openBelow)) {
+      const { dx, dy, dz } = this.horizon;
+      // Take the pilot's craft and anything close enough to jump to,
+      // including a plane they just stepped out of.
+      for (const craft of w.vehicles ?? []) {
+        if (craft === v || Math.hypot(pl.x - craft.x, pl.y - craft.y, pl.z - craft.z) < 150) {
+          craft.translate(dx, dy, dz);
+        }
+      }
+      pl.x += dx;
+      pl.y += dy;
+      pl.z += dz;
+      this.riding?.hold(pl);
+      if (dy) this.grapple.rejoin(pl);
+      else this.grapple.translate(pl, null, dx, dy, dz);
+      return;
+    }
+    if (dt > 0) {
+      let next: string | undefined;
+      if (!v && !pl.flying && !this.free.on && !this.carry && this.lying.t <= 0) {
+        // Count the motion of the platform underfoot, too. A still
+        // passenger has no velocity relative to the cabin.
+        const dx = (pl.x - x) / dt, dz = (pl.z - z) / dt;
+        let closest = Infinity;
+        for (const link of w.links ?? []) {
+          if (!w.lift?.crossing && link.crossed(x, y, z, pl)) {
+            next = link.to;
+            this.onTravel?.(next, link.via);
+            break;
+          }
+          const d = link.approach(pl, dx, dz);
+          if (d < closest) {
+            closest = d;
+            next = link.to;
+          }
+        }
+        next ??= w.services?.find(car => car.boarding)?.bay.to;
+      }
+      if (next) {
+        if (this.incoming?.destination.id !== next) {
+          this.forgetApproach();
+          this.incoming = new Approach(worldOf(next));
+        }
+        this.receding = 0;
+      } else if (this.incoming && (this.receding += dt) > 5) this.forgetApproach();
+    }
     // the horn, if the level did not take it for something of its own
     if (c.horn) {
       c.horn = false;
@@ -1588,13 +1701,16 @@ export class Engine {
     const ground = this.ground;
     let was = this.riding && ground.decks.includes(this.riding) ? this.riding : null;
     let vx = 0;
+    let vy = 0;
     let vz = 0;
     if (was && dt > 0) {
       const x = pl.x;
+      const y = pl.y;
       const z = pl.z;
       // (put somewhere else since the last frame, by a gate or anything else, they are not carried back)
       if (!was.carry(pl)) was = null;
       vx = (pl.x - x) / dt;
+      if (was?.launch) vy = (pl.y - y) / dt;
       vz = (pl.z - z) / dt;
     }
     if (pl.flying || c !== this.controls || this.free.on) this.dropLine();
@@ -1603,18 +1719,20 @@ export class Engine {
     const ice = !was && pl.onGround && pl.vx * pl.vx + pl.vz * pl.vz > 51
       && this.level?.walk?.surface?.(pl.x, pl.z, pl.y) === 'ice';
     const level = water !== null && pl.y < water + 2 ? this.level?.walk?.swell?.(pl.x, pl.z) ?? water : water;
-    pl.update(dt, c, ground, level, ice);
+    pl.update(dt, c, ground, level, ice, this.level?.walk?.updraft);
     this.grapple.after(pl, dt, this.audio);
     // which deck they are on now, if any: the floor under their feet (or under their jump) is its floor
     const gap = pl.y - ground.floor(pl.x, pl.z, pl.y + 0.3);
-    const now = ground.on && !pl.swimming && !pl.flying && gap < (pl.onGround ? 0.3 : 2.5) ? ground.on : null;
+    const aboard = pl.onGround ? gap < 0.3 : !ground.on?.launch && gap < 2.5;
+    const now = aboard && !pl.swimming && !pl.flying && !pl.flight.mode ? ground.on : null;
     if (now) now.hold(pl);
     else if (was && !pl.onGround && !pl.swimming) {
       // Keep even the night train's speed. A change of scene in the
       // middle of a tunnel, though, is no impulse at all.
-      const speed = Math.hypot(vx, vz);
+      const speed = Math.hypot(vx, vy, vz);
       const k = speed > 65 ? 0 : Math.min(1, 32 / Math.max(1e-6, speed));
       pl.vx += vx * k;
+      pl.vy += vy * k;
       pl.vz += vz * k;
     }
     this.riding = now;
@@ -1718,23 +1836,31 @@ export class Engine {
   /** Advance the world by dt seconds and draw it. `real` is the time that
    *  actually passed (it still counts when the world is frozen). */
   step(dt: number, real = dt) {
+    if (this.passing) return;
     this.time += dt;
     this.shared.uTime.value = this.time;
     this.worldDt = dt;
     this.walkAbout(real);
+    if (this.passing) return;
     // (what their feet sound like; a vehicle has its own voice)
     const w = this.level?.walk;
     if (this.explore.on && w && !this.explore.vehicle) this.steps.update(real, this.player, w, this.audio, this.riding?.surface, this.controls.jump);
-    this.fall.update(real, this.player, this.explore.on && !this.explore.vehicle && this.lying.t <= 0 && !this.carry, this.audio);
+    this.fall.update(real, this.player, this.explore.on && !this.explore.vehicle && this.lying.t <= 0 && !this.carry, this.audio, this.ground.solid);
     this.updateCamera(dt, real);
     const ex = this.explore;
-    this.knife.update(real, this.player, ex.on && !ex.vehicle && !this.carry && this.lying.t <= 0 && !this.player.flying && this.scope.t <= 0 && !this.free.on, this.camera);
+    const eye = ex.on && !ex.vehicle && !this.carry && this.lying.t <= 0 && !this.player.flying && this.scope.t <= 0 && !this.free.on;
+    this.knife.update(real, this.player, eye && !this.player.flight.mode && !this.player.motion.attached, this.camera);
+    if (eye && this.player.flight.mode) this.rig ??= new FlightView(this.shared);
+    this.rig?.update(real, this.player, this.camera, eye, this.settings.motion);
     // scrolling the page changes the scene (the level decides how), not the view
     const sc = this.scroll;
     sc.page += (sc.pageTarget - sc.page) * (this.settings.motion ? 1 - Math.exp(-real * 3.5) : 1);
     if (Math.abs(sc.page - sc.told) > 0.0015) {
       sc.told = sc.page;
       this.level?.scroll?.(sc.page);
+    }
+    if (ex.on && w?.links) {
+      for (const link of w.links) if (link instanceof Skyline) link.look(this, this.incoming, real);
     }
     this.level?.update(dt, this.time);
     this.people.update(real, this.time);
@@ -1756,16 +1882,23 @@ export class Engine {
       }
     }
     u.uFade.value = f.v;
-    u.uCloud.value = ex.on && w?.lift ? w.lift.mist(this.camera, u.uAlong.value) : 0;
+    u.uCloud.value = ex.on && w?.lift ? w.lift.mist(this.camera, u.uAlong.value, u.uDrift.value) : 0;
     const mist = this.level?.mistLayer;
-    if (mist && (mist.kind === 'coast' || Math.abs(this.camera.position.y - mist.y) < 48)) {
+    const bank = mist && (mist.kind === 'coast' || Math.abs(this.camera.position.y - mist.y) < 48);
+    const { haze, cloud } = this.horizon;
+    const far = ex.on && !this.free.on && !this.player.flying && (haze > 0 || cloud > 0);
+    u.uBeyond.value.set(far ? haze : 0, far ? cloud : 0, this.time);
+    if (far) u.uHorizon.value.copy(this.shared.uHorCool.value).lerp(this.shared.uHorWarm.value, 0.21);
+    if (bank || far) {
       this.camera.updateMatrixWorld();
       const { x, y, z } = this.camera.position;
       const m = this.camera.matrixWorld.elements, p = this.camera.projectionMatrix.elements;
       u.uMistRays.value.set(2 * m[0] / p[0], 2 * m[4] / p[5], -m[8],
                           2 * m[1] / p[0], 2 * m[5] / p[5], -m[9],
                           2 * m[2] / p[0], 2 * m[6] / p[5], -m[10]);
-      u.uMistEye.value.set(x, y - mist.y, z, this.time);
+      if (bank) u.uMistEye.value.set(x, y - mist.y, z, this.time);
+    }
+    if (bank) {
       u.uMistTint.value.set(mist.tint.x, mist.tint.y, mist.tint.z, mist.kind === 'hill' ? 2 : 1);
       u.tMist.value = mist.clouds;
     } else {
@@ -1780,7 +1913,10 @@ export class Engine {
 
     const r = this.renderer;
     this.mirrors.forEach((m) => m.render(r, this.scene, this.camera, this.last / 1000));
+    this.crossingLight?.beforeDraw(real);
     this.paint();
+    if (this.crossingLight?.restore()) this.crossingLight = undefined;
+    if (real > 0 && ex.on && !ex.vehicle && this.receding < 0.75) this.incoming?.tick(this);
     if (this.frames++ === 1) this.onFirstFrame?.();
   }
 

@@ -272,6 +272,7 @@ export function cables(e: Engine, root: Group, mats: Finish, solid: Solid, groun
   // Ropes take a grapple. A walker shouldn't run into an invisible
   // wall where two sloping pieces meet.
   const m = new Mesh(line.paint.bake([]).build(), mats.paint);
+  m.name = 'crossing/ropes';
   root.add(m);
   solid.add(m, { wall: false });
   const feet = new Mesh(line.stone.bake([]).build(), mats.stone);
@@ -357,7 +358,9 @@ export function terminal(line: Group, mats: Finish, solid: Solid, ground: Ground
     for (const z of [1.7, 3.31, 4.91]) p(1.48, 0, t * z).box(0.062, 1.03, 0.062, SLATE);
     for (const h of [0.46, 0.99]) {
       p(1.48, h, t * 3.32).box(0.069, 0.06, 3.24, STEEL);
-      p(3.13, h, t * 4.91).box(3.3, 0.06, 0.066, STEEL);
+      // Leave the opening for the walkway at the line end only.
+      if (t === sign) p(3.13, h, t * 4.91).box(3.3, 0.06, 0.066, STEEL);
+      else for (const x of [1.84, 4.42]) p(x, h, t * 4.91).box(0.75, 0.06, 0.066, STEEL);
       p(4.73, h, t * 3.32).box(0.065, 0.06, 3.22, STEEL);
     }
     brace(b, [1.6, 2.32, 4.87 * t], [2.45, 3.14, 4.87 * t], 0.088, SLATE);
@@ -527,4 +530,109 @@ export function terminal(line: Group, mats: Finish, solid: Solid, ground: Ground
   group.remove(ramp);
   ramp.geometry.dispose();
   return sheave(line, mats, y, s + z);
+}
+
+// An inspection walk for reaching the return sheaves with the car
+// stopped. The footway has its own pair of suspension ropes. Keep the
+// car side of the span clear of the swing of the cabin.
+const PIERS = [5.36, 82, 192, 255, RUN - 5.36];
+const DECK = [0, 21.86, 49.06, 59.72, RISE];
+const DIP = [1.71, 3.41, 1.18, 0.21];
+
+export function walkway(s: number) {
+  const i = s < PIERS[1] ? 0 : s < PIERS[2] ? 1 : s < PIERS[3] ? 2 : 3;
+  const f = (s - PIERS[i]) / (PIERS[i + 1] - PIERS[i]);
+  return DECK[i] * (1 - f) + f * DECK[i + 1] - 4 * DIP[i] * f * (1 - f);
+}
+
+export function* catwalk(root: Group, mats: Finish, solid: Solid, ground: GroundAt) {
+  const batch = new Batch(), { wood, stone, lamp, lights } = batch;
+  const paint = new Builder();
+  const deck = new Builder();
+  const centre = 3.13, half = 0.941;
+  const amber: RGB = [1.34, 0.668, 0.182];
+  const lead: RGB = [0.26, 0.28, 0.32];
+  const silver: RGB = [0.773, 0.81, 0.78];
+  const hang = (i: number, t: number) => DECK[i] * (1 - t) + DECK[i + 1] * t
+    + 5.47 - 4 * (DIP[i] + 3.93) * t * (1 - t);
+  const marker = (side: number, y: number, z: number) => {
+    const x = centre + 1.014 * side;
+    at(paint, x, y + 1.005, z).box(0.208, 0.194, 0.224, SLATE, STEEL);
+    at(lamp, x, y + 1.191, z).prism(0.063, 0.057, 0.158, 6, { color: amber });
+    at(paint, x, y + 1.348, z).box(0.173, 0.054, 0.19, IRON, ZINC);
+    lights.push({ pos: [x - 0.118 * side, y + 1.27, z], range: 4.93, color: [1.52, 0.817, 0.282] });
+  };
+
+  for (let k = 0; k < PIERS.length; k++) {
+    yield;
+    const z = PIERS[k], y = DECK[k];
+    const end = k === 0 || k === 4;
+    for (const d of SIDES) {
+      const x = centre + 1.132 * d;
+      const base = Math.min(ground(x, z), y - 0.96);
+      at(stone, x, base - 0.97, z).box(0.93, 1.38, 1.27, IRON, ZINC);
+      at(paint, x, base + 0.41, z).box(0.61, 0.13, 0.79, COAL);
+      at(paint, x, base + 0.54, z).box(0.212, y + 5.04 - base, 0.256, IRON, STEEL);
+      const n = Math.ceil((y - base - 0.6) / 3.25);
+      for (let j = 0; j < n; j++) {
+        const h = (y - base - 0.72) / n;
+        const low = base + 0.53 + j * h;
+        brace(paint, [x, low, z], [2 * centre - x, low + h, z], 0.097, SLATE);
+        if (d === 1) at(paint, centre, low + h, z).box(2.342, 0.105, 0.17, STEEL);
+      }
+      at(paint, x, y + 5.33, z).box(0.47, 0.274, 0.57, STEEL);
+      at(paint, x, y + 0.48, z).box(0.222, 0.436, 0.266, YELLOW);
+      if (end) {
+        const t = z < 40 ? -1 : 1;
+        brace(paint, [x, y + 5.44, z], [x, y - 0.37, z + t * 9.84], 0.061, COAL);
+        at(stone, x, y - 1.964, z + t * 9.84).box(0.66, 1.719, 0.9, SLATE, STEEL);
+      }
+    }
+    at(paint, centre, y + 5.07, z).box(2.44, 0.23, 0.32, IRON, ZINC);
+    if (!end) for (const d of SIDES) {
+      brace(paint, [centre + d * 1.14, y + 3.77, z], [centre + d * 0.24, y + 5.086, z], 0.125, STEEL);
+    }
+    if (k === 4) continue;
+    const run = PIERS[k + 1] - z;
+    const count = Math.ceil(run / 3.22);
+    for (let j = 0; j < count; j++) {
+      const t = j / count, u = (j + 1) / count;
+      const s = z + run * t, next = z + run * u;
+      const h = walkway(s), H = walkway(next);
+      // A continuous surface under the grating. The repeating silver
+      // edges mark where two removable panels meet over each crossbeam.
+      const a = centre - half, b = centre + half;
+      deck.quad([a, h, s], [a, H, next], [b, H, next], [b, h, s], [0, 0, 1.8, 3.6], SLATE, STEEL, STEEL, SLATE);
+      at(paint, centre, h - 0.192, s).box(2.179, 0.166, 0.13, IRON);
+      at(wood, centre, h, s).box(1.86, 0.016, 0.055, silver);
+      for (const d of SIDES) {
+        const x = centre + d * half;
+        for (const high of [0.033, 0.56, 1.08]) {
+          brace(paint, [x, h + high, s], [x, H + high, next], high < 0.1 ? 0.142 : 0.049, high > 1 ? ZINC : IRON);
+        }
+        const rail = x + d * 0.061;
+        const top = hang(k, t);
+        brace(paint, [rail, top, s], [rail, hang(k, u), next], 0.069, IRON);
+        at(paint, x, h - 0.148, s).box(0.066, 1.28, 0.068, STEEL);
+        at(paint, rail, h - 0.169, s).box(0.031, top - h + 0.18, 0.033, SLATE);
+        at(paint, rail, top - 0.08, s).box(0.092, 0.138, 0.112, STEEL);
+        if (j % 4 === 2) at(paint, x, h + 0.79, s).box(0.076, 0.178, 0.078, YELLOW);
+      }
+      if (j % 7 === 2) marker(j % 2 ? -1 : 1, h, s);
+    }
+  }
+  yield;
+  const mesh = new Mesh(deck.bake(lights).build(), mats.paint);
+  mesh.name = 'crossing/walk';
+  root.add(mesh);
+  solid.add(mesh, { wall: false });
+  // Only the rails and supports are walls. The walking surface above
+  // has no risers to catch a toe or a fast low pass.
+  yield;
+  const m = new Mesh(paint.bake(lights).build(), mats.paint);
+  m.name = 'crossing/rail';
+  root.add(m);
+  solid.add(m);
+  batch.build(root, mats);
+  return lights.map(l => l.pos);
 }

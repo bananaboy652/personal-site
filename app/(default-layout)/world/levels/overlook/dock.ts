@@ -11,6 +11,7 @@
 //
 // The aeroplane itself is the engine's (engine/plane.ts): this is where it is
 // kept.
+import { type Parts, assemble } from '../../engine/approach';
 import { Mesh, type Object3D, type ShaderMaterial, Vector3 } from 'three';
 import { Builder, type V3 } from '../../engine/builder';
 import type { Engine, Interactable } from '../../engine/engine';
@@ -95,23 +96,27 @@ function face(b: Builder, p: [V3, V3, V3, V3], out: V3, uv: [number, number, num
 }
 
 export class Dock {
-  readonly plane: Plane;
-  readonly shed: Shed;
+  plane!: Plane;
+  shed!: Shed;
   /** where the raft is: its middle, and half its width and length */
-  readonly raft: { x: number; z: number; hw: number; hl: number };
+  raft!: { x: number; z: number; hw: number; hl: number };
   /** the way to it on foot, from where the path leaves the road at the pier's steps to the middle of the raft: [x, z] points (handy for checking it can be walked) */
   readonly route: [number, number][] = [];
   /** the path along the shore, as it was drawn before it was rounded off: [x, z] points */
   private shore: [number, number][] = [];
   private shown: Mesh[] = [];
   readonly piles: Mesh[] = [];
-  private sock: Mesh;
-  private lines: Mesh;
+  private sock!: Mesh;
+  private lines!: Mesh;
   private knock = 4;
   private flap = 3;
   private gust = 0;
 
-  constructor(private k: DockKit) {
+  constructor(private k: DockKit, parts?: Parts) {
+    assemble(parts, this.prepare(k));
+  }
+
+  private *prepare(k: DockKit) {
     const wood = new Builder();
     const walk = new Builder();          // what can be stood on, or gets in the way (never drawn)
     const fence = new Builder();         // what gets in the way but is not stood on (never drawn)
@@ -179,6 +184,7 @@ export class Dock {
     const way: [number, number][] = [head, ...out.map((o) => o.at)];
     const squareZ = Math.max(shore - 2.95 + HALF + 0.05, Math.min(way[way.length - 1][1], shore - 1.0));
     way.push([X0 - 1.8, squareZ]);
+    yield;
     // The boards are one run. It is rounded off through those points in short straight lengths, and where
     // two lengths meet they are cut to each other on the line that halves the turn; its last cut lies
     // along the side of the square. (It was a box to each length: at every bend the ends of two of them
@@ -259,6 +265,7 @@ export class Dock {
     }
 
     /* ---- the way along the shore to it, from the road at the pier's steps ---- */
+    yield;
     // The shore runs north from the pier to the point, the water on its east side. The path keeps a couple
     // of strides in from the water's edge as it is drawn, taking its corners easy, and nowhere wet.
     const edge = (z: number, from: number) => {
@@ -286,6 +293,7 @@ export class Dock {
       const [[ax, az], [bx, bz]] = [path[i - 1], path[i]];
       return ax + (bx - ax) * Math.min(1, Math.max(0, (z - az) / (bz - az || 1)));
     };
+    yield;
     // The path is made, not only worn. Its bed is level across: where the shore tips it is built up on the
     // low side, with a bank down to the beach; and it is cobbled the whole way, in the same stone as the
     // path at the cabin's door. It is one piece, and it can be stood on. (It was a foot's width of worn
@@ -293,6 +301,7 @@ export class Dock {
     const CAIRNS = [-189, -161, -126, -94, -66];
     const made = new Builder();
     const bed = layWay(made, path, { half: 0.42, level: 0.62, wear: 0.85, ground: land, fire: k.fire, seed: 7, fadeIn: 2.5, fadeOut: 1.2 });
+    yield;
     const bedMesh = new Mesh(made.build(), laid(psxMaterial(k.engine.shared, { map: k.tex.ground, vertexColors: true, twoSided: true, texFade: [70, 300] })));
     this.shown.push(bedMesh);
     // (from here on `land` is the path wherever the path is: what stands beside it stands on its banks)
@@ -366,6 +375,7 @@ export class Dock {
     walk.reset().translate(sq.x, WALK - 0.1, (sq.z0 + sq.z1) / 2).box(2.7, 0.1, sq.z1 - sq.z0);
     k.boards.push([sq.x, (sq.z0 + sq.z1) / 2, 0, 1.45, (sq.z1 - sq.z0) / 2 + 0.1, WALK - 0.6, WALK + 0.7]);
     for (const [dx, z] of [[-1.25, sq.z0 + 0.15], [1.25, sq.z0 + 0.15], [-1.25, sq.z1 - 0.15], [1.25, sq.z1 - 0.15]]) wood.reset().translate(sq.x + dx, sea(sq.x + dx, z), z).box(0.16, WALK - 0.1 - sea(sq.x + dx, z), 0.16, DARK, WOOD_A, 0.6);
+    yield;
     // the gangway itself: from under the edge of that square to the edge of the raft
     const gz0 = sq.z0 + 0.3;
     const gz1 = shore - 6.5;
@@ -470,6 +480,7 @@ export class Dock {
     // (her middle is two and a half metres off the raft's edge: near enough to step out onto it)
     const px = raft.x + raft.hw + 2.55;
     const pz = raft.z - 0.5;
+    yield;
     this.plane = new Plane(k.engine, { parent: k.root, gear: 'floats', at: [px, SEA, pz], heading: HEADING, body: '#e9dfc6', trim: '#cf5a2e', label: 'Pilot' });
     // her lines, from the cleats to her near float (taken in when she is away)
     const rope = new Builder();
@@ -504,6 +515,7 @@ export class Dock {
     const rails = new Mesh(fence.build());
     k.solid.add(rails, { floor: false });
     rails.geometry.dispose();
+    yield;
     this.shed = new Shed(k);
   }
 

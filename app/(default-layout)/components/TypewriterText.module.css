@@ -1,12 +1,13 @@
 .typewriter{
     display: grid;
+    text-wrap: balance;
 }
 
 .typewriter > *{
     grid-area: 1 / 1;
 }
 
-.ghost{
+.remaining{
     visibility: hidden;
 }
 
@@ -15,8 +16,8 @@
 }
 
 .cursor{
-    position: relative;
-    left: 3px;
+    position: absolute;
+    margin-left: 3px;
     color: var(--accent);
     animation: blink 0.8s infinite;
 }
@@ -31,11 +32,18 @@
     to{ opacity: 0; }
 }
 
-@media (prefers-reduced-motion: reduce){
-    .cursor{
-        animation: none;
-    }
-    .done{
+.typing{
+    display: none;
+    user-select: none;
+}
+
+/* The static line remains available to screen readers, and is also
+   the whole title without JavaScript or when motion is reduced. */
+@media (prefers-reduced-motion: no-preference){
+    :global(html[data-world]) .full{
         opacity: 0;
+    }
+    :global(html[data-world]) .typing{
+        display: block;
     }
 }

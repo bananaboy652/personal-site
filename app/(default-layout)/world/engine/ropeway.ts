@@ -1,14 +1,16 @@
 // Ring from the landing to bring the carrier to you. A pull on the
 // hanging cord starts it, another holds the brake. There is no seat or
 // special player mode: staying aboard is up to the traveller.
-import { Group, type PerspectiveCamera, Vector3, type Vector4 } from 'three';
-import { RISE, RUN, SADDLES, type Survey, Winding, floorAt } from './cable';
+import { Group, type Matrix3, type PerspectiveCamera, Vector3, type Vector4 } from 'three';
+import { type Parts, assemble } from './approach';
+import { RISE, RUN, SADDLES, Survey, Winding, floorAt } from './cable';
 import type { Engine, Interactable, Landing, Walk } from './engine';
 import { play } from './foley';
+import { Link } from './through';
 import type { Roofs } from './roofs';
 import { GlowBatch } from './fx';
 import { lerp, smooth } from './math';
-import { CALL, CORD, cables, carrier, enamel, finishes, terminal } from './tram';
+import { CALL, CORD, cables, carrier, catwalk, enamel, finishes, terminal, walkway } from './tram';
 import type { Textures } from './textures';
 
 export function stationStart(survey: Survey, high: boolean): Landing {
@@ -22,7 +24,14 @@ export function stationStart(survey: Survey, high: boolean): Landing {
 // the pass. At the watershed only the hillside changes. Keep a rider
 // in the car's coordinates, even if they are on its roof mid-jump.
 const PASS = RUN / 2;
-const MIST = 46;
+const MIST = 78;
+
+/** A cut through the ridge. Fly the wire, walk the suspended deck,
+ * or go down the gully under the car. */
+export function span(l: Survey, high: boolean) {
+  const centre = new Survey(...l.point(1.7, floorAt(PASS), PASS), l.dx, l.dz);
+  return new Link('span', high ? 'overlook' : 'switchback', centre, high ? -1 : 1, 13.8, -22.5, 43);
+}
 
 export interface Crossing {
   u: number;
@@ -39,22 +48,28 @@ export interface Crossing {
 export class Ropeway {
   private root = new Group();
   private paint = enamel();
-  private car: ReturnType<typeof carrier>;
+  private car!: ReturnType<typeof carrier>;
   private bells = new Vector3();
-  private lights: GlowBatch;
-  private lamp: number;
-  private wheels: Group[];
-  private home: number;
+  private lights!: GlowBatch;
+  private lamp!: number;
+  private wheels!: Group[];
+  private home!: number;
   private drum = 0;
   private wait = 0;
   private call: number | null = null;
   private brake = 0;
   private chime = 0;
   private sailing = false;
-  private winding: Winding;
+  private winding!: Winding;
 
   constructor(private e: Engine, parent: Group, tex: Textures, walk: Walk, things: Interactable[],
-    private survey: Survey, high: boolean, land: (x: number, z: number) => number) {
+    private survey: Survey, high: boolean, land: (x: number, z: number) => number, parts?: Parts) {
+    assemble(parts, this.layout(parent, tex, walk, things, high, land));
+  }
+
+  private *layout(parent: Group, tex: Textures, walk: Walk, things: Interactable[],
+    high: boolean, land: (x: number, z: number) => number) {
+    const { e, survey } = this;
     const line = this.root;
     const home = this.home = high ? RUN : 0;
     const w = this.winding = new Winding(home);
@@ -62,7 +77,7 @@ export class Ropeway {
     line.position.set(survey.x, survey.y, survey.z);
     line.rotation.y = survey.yaw;
     parent.add(line);
-    this.lights = new GlowBatch(e.shared, 10);
+    this.lights = new GlowBatch(e.shared, 26);
     this.lights.mesh.renderOrder = 21;
     parent.add(this.lights.mesh);
 
@@ -71,6 +86,18 @@ export class Ropeway {
       return land(x, z) - survey.y;
     };
     cables(e, line, mats, walk.solid, ground);
+    yield;
+    for (const [x, y, z] of yield* catwalk(line, mats, walk.solid, ground)) {
+      this.lights.add(...survey.point(x, y, z), 1.48, [0.53, 0.26, 0.067]);
+    }
+    const surface = walk.surface;
+    walk.surface = (x, z, y) => {
+      const s = survey.along(x, z);
+      if (s > 5 && s < RUN - 5 && Math.abs(survey.across(x, z) - 3.13) < 1.09
+        && Math.abs(y - survey.y - walkway(s)) < 0.27) return 'metal';
+      return surface?.(x, z, y) ?? 'dirt';
+    };
+    yield;
     this.wheels = [0, RUN].map((s) => {
       const h = s ? RISE : 0;
       const wheel = terminal(line, mats, walk.solid, ground, !!s);
@@ -91,6 +118,7 @@ export class Ropeway {
       });
       return wheel;
     });
+    yield;
     walk.lift = this;
     this.car = carrier(line, finishes(e, tex, this.paint));
     this.lamp = this.lights.add(0, 0, 0, 0.99, [0.45, 0.32, 0.21]);
@@ -113,18 +141,22 @@ export class Ropeway {
   /** Express distance along the cable as a function of a pixel and
    * its depth. The post pass can then integrate through the bank of cloud
    * even when we are looking across it from one of the pylons. */
-  mist(camera: PerspectiveCamera, ray: Vector4) {
+  mist(camera: PerspectiveCamera, ray: Vector4, drift: Matrix3) {
     const { x, y, z } = camera.position;
     const l = this.survey;
     const d = l.along(x, z) - PASS;
-    const k = smooth(114, 68, Math.abs(d)) * smooth(87, 28, Math.abs(l.across(x, z))) *
-      smooth(75, 29, Math.abs(y - l.y - floorAt(PASS)));
+    const k = smooth(163, 26, Math.abs(d)) * smooth(86, 18, Math.abs(l.across(x, z))) *
+      smooth(100, 46, Math.abs(y - l.y - floorAt(PASS)));
     if (k <= 0.001) return 0;
     camera.updateMatrixWorld();
     const a = camera.matrixWorld.elements;
     const proj = camera.projectionMatrix.elements;
     const axis = (i: number) => (a[i] * l.dx + a[i + 2] * l.dz) / MIST;
     ray.set(2 * axis(0) / proj[0], 2 * axis(4) / proj[5], -axis(8), d / MIST);
+    const side = (i: number) => a[i] * l.dz - a[i + 2] * l.dx;
+    drift.set(2 * side(0) / proj[0], 2 * side(4) / proj[5], -side(8),
+      2 * a[1] / proj[0], 2 * a[5] / proj[5], -a[9],
+      l.across(x, z) - this.e.time * 2.71, y - l.y, this.e.time * 0.212);
     return k;
   }
 
@@ -162,6 +194,8 @@ export class Ropeway {
       roofs.add(this.survey.point(3.31, (s ? RISE : 0) + 1.61, s), [4.34, 3.33, 11.1], this.survey.yaw);
     }
   }
+
+  get crossing() { return this.sailing; }
 
   private cross() {
     if (this.sailing) return;
@@ -227,7 +261,9 @@ export class Ropeway {
     if (this.home) {
       const eye = this.e.level?.walk?.eye ?? 1.62;
       const p = this.e.player;
-      const target = this.onBoard() ? lerp(1.62, eye, smooth(PASS + 6, RUN - 18, w.s)) : eye;
+      const loc = this.survey.along(p.x, p.z);
+      const near = smooth(33, 17, Math.abs(this.survey.across(p.x, p.z))) * smooth(74, 26, Math.abs(loc - PASS));
+      const target = this.onBoard() ? lerp(1.62, eye, smooth(PASS + 6, RUN - 18, w.s)) : lerp(eye, 1.62, near);
       p.eye = lerp(p.eye, target, 1 - Math.exp(-dt * 6));
     }
     if (this.call !== null && w.v === 0) {

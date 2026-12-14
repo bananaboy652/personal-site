@@ -11,7 +11,7 @@
 // piece of worn ground and neither shows through the other.
 import type { Material } from 'three';
 import type { Builder, V3 } from '../../engine/builder';
-import { type RGB, TAU, hex, mixRGB, noise2, smooth } from '../../engine/math';
+import { type RGB, TAU, clamp, hex, mixRGB, noise2, smooth } from '../../engine/math';
 import { landColour } from './terrain';
 
 /** A line through some points, rounded off, as points about `step` metres apart. */
@@ -151,23 +151,36 @@ export function layWay(b: Builder, line: [number, number][], o: Way): (x: number
     }
     prev = row;
   });
-  /** The stretch of it nearest a spot: which, how far along that, and how far the spot is to the right of it. */
+  // A cobble samples the same stretch of shore at each of its
+  // corners. Rule out whole groups of distant paces by their bounds.
+  const sections: { i: number; end: number; x0: number; x1: number; z0: number; z1: number }[] = [];
+  for (let i = 0; i < pts.length - 1; i += 12) {
+    const end = Math.min(i + 12, pts.length - 1);
+    const group = pts.slice(i, end + 1);
+    const xs = group.map(p => p[0]), zs = group.map(p => p[1]);
+    sections.push({ i, end, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) });
+  }
+  /** Nearest stretch, distance along it as a fraction and offset to the right. */
   const nearest = (x: number, z: number): [number, number, number] => {
-    let best = Infinity;
-    let hit: [number, number, number] = [0, 0, 0];
-    for (let i = 0; i < pts.length - 1; i++) {
-      const [ax, az] = pts[i];
-      const dx = pts[i + 1][0] - ax;
-      const dz = pts[i + 1][1] - az;
-      const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
-      const [ox, oz] = [x - ax - dx * t, z - az - dz * t];
-      const d = Math.hypot(ox, oz);
-      if (d < best) {
+    let best = Infinity, at = 0, along = 0, side = 0;
+    for (const b of sections) {
+      const ex = x - clamp(x, b.x0, b.x1), ez = z - clamp(z, b.z0, b.z1);
+      if (ex * ex + ez * ez >= best) continue;
+      for (let i = b.i; i < b.end; i++) {
+        const [ax, az] = pts[i];
+        const dx = pts[i + 1][0] - ax, dz = pts[i + 1][1] - az;
+        const l2 = dx * dx + dz * dz || 1;
+        const t = clamp(((x - ax) * dx + (z - az) * dz) / l2);
+        const ox = x - ax - dx * t, oz = z - az - dz * t;
+        const d = ox * ox + oz * oz;
+        if (d >= best) continue;
         best = d;
-        hit = [i, t, (oz * dx - ox * dz) / (Math.hypot(dx, dz) || 1)];
+        at = i;
+        along = t;
+        side = (oz * dx - ox * dz) / Math.sqrt(l2);
       }
     }
-    return hit;
+    return [at, along, side];
   };
   // (its own colour at a spot, for whatever is laid over it later)
   const reach = Math.max(...across.map((r) => Math.max(-r.off[0], r.off[r.off.length - 1])));

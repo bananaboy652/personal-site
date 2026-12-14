@@ -190,6 +190,20 @@
     }
 }
 
+/* Leave a little sky around the beacon on tablets. */
+@media (min-width: 48.01rem) and (max-width: 76rem) and (min-aspect-ratio: 9/10) {
+    .nav{
+        width: clamp(32rem, 49.5vw, 39rem);
+        font-size: clamp(0.825rem, 1.18vw, 0.9rem);
+    }
+    .active, .inactive{ padding: 0 0.32rem; }
+    .divider{ margin: 0 0.5rem; }
+}
+
+@media (max-width: 76rem) and (min-aspect-ratio: 9/10), (max-height: 33rem) {
+    .trim{ display: none; }
+}
+
 /* Narrow screens: compact pill bar with a dropdown menu that preserves the two labelled groups. */
 @media (max-width: 48rem) {
     .main{

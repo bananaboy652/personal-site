@@ -1,6 +1,7 @@
+import { type Approach, assemble, build, finish } from '../../engine/approach';
 import { contact } from '../../engine/contact';
 import { FLAP, drinkCan, empty, sip, vend } from './can';
-import { Ropeway, stationStart } from '../../engine/ropeway';
+import { Ropeway, span, stationStart } from '../../engine/ropeway';
 import { PASS_LINE } from '../../engine/cable';
 // THE SWITCHBACK
 // A mountain road at night, in snow, at the outside of a hairpin. A small
@@ -67,10 +68,14 @@ import { buildFox, type Fox } from './fox';
 import { EMBER, TRUCK, type Truck, buildPole, buildTruck, buildVending } from './props';
 import { stairGap } from './springWalk';
 import { Ground, Hull, type P3, benchNear, inGap } from './road';
-import { Emitters, lampBuzz, machineHum, sockFlap, wireSong } from './sound';
+import { spill } from './cascade';
+import { Emitters, cascadeSound, lampBuzz, machineHum, sockFlap, wireSong } from './sound';
 import { TRACE, onTrace } from './traverse';
-import { nOf, tOf, FLOOR, HEAD_SHORTER, type RoadPoint, TRACK_N, at, backwoods, buildTerrain, descent, heightAt, plantPines, springGlade, polar, railLine, riverN } from './terrain';
-import { type LocalTextures, createLocalTextures } from './textures';
+import { galleryLink } from '../../engine/gallery';
+import { PASS_GALLERY } from './avalanche';
+import { SHED, way } from './alignment';
+import { nOf, tOf, FLOOR, type RoadPoint, TRACK_N, at, backwoods, terrainStrips, descent, heightAt, plantPines, springGlade, polar, railLine, riverN } from './terrain';
+import { type LocalTextures, paintLocal } from './textures';
 import { OtherEnd, addCut, buildTunnel, concreteEcho, enclosed, inSummit, summitAbout, summitCut, summitTurn } from './tunnel';
 import { MAIN_T, PLATFORM_Y, RUN_IN, RUN_OUT, STOP_T, type Spark, inCorridor, runTrain } from './town';
 
@@ -201,14 +206,27 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
  *  across, and what is built out there has to stand on them, not on the rule they were sampled from. */
 function drawnLand(land: Mesh, cx: number, cz: number, reach: number): (x: number, z: number) => number {
   const p = land.geometry.attributes.position.array as ArrayLike<number>;
-  const near: number[] = [];
+  // A contact patch in the gate yard only needs the triangles
+  // directly below it. Include a sliver of overlap at cell boundaries.
+  const cells = new Map<number, number[]>();
+  const tile = (a: number) => Math.floor(a / 8);
   for (let i = 0; i < p.length; i += 9) {
-    if (Math.max(p[i], p[i + 3], p[i + 6]) < cx - reach || Math.min(p[i], p[i + 3], p[i + 6]) > cx + reach) continue;
-    if (Math.max(p[i + 2], p[i + 5], p[i + 8]) < cz - reach || Math.min(p[i + 2], p[i + 5], p[i + 8]) > cz + reach) continue;
-    near.push(i);
+    const x0 = Math.min(p[i], p[i + 3], p[i + 6]), x1 = Math.max(p[i], p[i + 3], p[i + 6]);
+    const z0 = Math.min(p[i + 2], p[i + 5], p[i + 8]), z1 = Math.max(p[i + 2], p[i + 5], p[i + 8]);
+    if (x1 < cx - reach || x0 > cx + reach || z1 < cz - reach || z0 > cz + reach) continue;
+    for (let x = tile(x0 - 0.02); x <= tile(x1 + 0.02); x++) {
+      for (let z = tile(z0 - 0.02); z <= tile(z1 + 0.02); z++) {
+        const key = x * 65536 + z;
+        const near = cells.get(key);
+        if (near) near.push(i);
+        else cells.set(key, [i]);
+      }
+    }
   }
   return (x, z) => {
     let best = -Infinity;
+    const near = cells.get(tile(x) * 65536 + tile(z));
+    if (!near) return heightAt(x, z);
     for (const i of near) {
       const [ax, az, bx, bz, qx, qz] = [p[i], p[i + 2], p[i + 3], p[i + 5], p[i + 6], p[i + 8]];
       const d = (bz - qz) * (ax - qx) + (qx - bx) * (az - qz);
@@ -285,9 +303,9 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
    *  bend sees, +X.) */
   cast!: { will: Spot };
 
-  private local: LocalTextures;
-  private sky: Sky;
-  private tower: FarTower;
+  private local!: LocalTextures;
+  private sky!: Sky;
+  private tower!: FarTower;
   private outfield!: Outfield;
   private gate!: Gate;
   private radio!: Radio;
@@ -295,10 +313,10 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   private foxModel!: Fox;
   private roofs = new Roofs();
   private bus?: Bus;
-  private snow: ReturnType<typeof precipitation>;
+  private snow!: ReturnType<typeof precipitation>;
   /** a second, heavier fall that comes in as the page is scrolled */
-  private heavy: ReturnType<typeof precipitation>;
-  private puffs: Particles;
+  private heavy!: ReturnType<typeof precipitation>;
+  private puffs!: Particles;
 
   // walking about
   private ground = new Ground();
@@ -334,7 +352,6 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   private loop: P3[] = [];
   private loopAt: number[] = [];
   private top = 0;
-  private safe = { x: 0, y: 0, z: 0, t: 0 };
   /** the fox, on foot: tagging along, leading the way up to the shrine, or settled there */
   private tag = { mode: 'home' as 'home' | 'tag' | 'lead' | 'shrine', leg: 0, wait: 0, moving: false, x: 0, y: 0, z: 0 };
   private r = rng(88);
@@ -414,30 +431,43 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   private tmp = new Vector3();
   private tmp2 = new Vector3();
 
-  constructor(engine: Engine) {
+  constructor(engine: Engine, approach?: Approach) {
     super(engine, 480);
+    assemble(approach, this.prepare(engine, approach));
+  }
+
+  private *prepare(engine: Engine, approach?: Approach) {
     const shared = engine.shared;
-    this.local = createLocalTextures();
+    this.local = yield* paintLocal();
     for (const t of Object.values(this.local)) this.own(t);
 
+    yield;
     this.sky = new Sky(shared, this.tex, { stars: 1300, band: 900, clouds: 7, cloudBand: [3, 11], seed: 23 });
     this.root.add(this.sky.group);
     this.buildVeil();
-    this.buildLand();
+    yield;
+    yield* this.buildLand();
+    yield;
     this.buildValley();
+    yield;
     this.buildSummit();
     this.buildBend();
+    yield;
     this.buildTruck();
     this.cast = { will: { parent: this.carrier, at: [WILL[0], TRUCK.bedY, WILL[1]], yaw: WILL[2], pose: 'lounge', holding: 'handheld' } };
     this.buildFox();
     this.tower = new FarTower(engine, this.root, this.glows, { x: TOWER_AT[0], z: TOWER_AT[1], base: -150, solid: this.ground, scale: 2.3, fogScale: 0.45, metal: this.tex.metal, white: this.tex.white });
 
+    yield;
     this.snow = precipitation(shared, 3600, { roofs: this.roofs, box: [44, 24, 44], velocity: [0.55, -1.25, 0.25], size: 0.07, drift: 0.35, color: [0.82, 0.88, 1] }, 41);
     this.heavy = precipitation(shared, 4200, { roofs: this.roofs, box: [38, 22, 38], velocity: [2.6, -2.4, 0.9], size: 0.095, drift: 0.6, color: [0.8, 0.86, 1] }, 77);
     this.heavy.object.visible = false;
     this.puffs = new Particles(shared, 96, 'alpha', 34, 1);
     this.root.add(this.snow.object, this.heavy.object, this.puffs.points);
+    yield;
     this.buildWalk();
+    if (approach) yield* this.buildBeyond();
+    else this.ground.defer(() => finish(this.buildBeyond()), heightAt);
 
     // (the truck's own switches are out of reach from the driver's seat: the horn is Space twice)
     const atWheel = () => this.drive.vehicle.occupied;
@@ -459,13 +489,15 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       { id: 'train', label: 'Wave at the train', center: this.train.pos, radius: 40, reach: 4000, hidden: () => this.train.t > RUN_OUT || (this.engine.exploring && this.train.pos.distanceTo(this.engine.camera.position) < 320), onClick: () => this.whistle() },
       this.radio.interactable,
       this.gate.interactable,
-      { id: 'tower', label: 'Hail the tower', center: this.tower.mid, radius: 170, reach: 1e5, marker: false, onClick: () => this.hail() },
+      { id: 'tower', label: 'Hail the tower', quiet: () => !!this.engine.player.flight.mode, center: this.tower.mid, radius: 170, reach: 1e5, marker: false, onClick: () => this.hail() },
       this.drive.vehicle.interactable,
     );
-    this.setAtmos(NIGHT);
+    if (approach) approach.applyLight = () => this.setAtmos(NIGHT);
+    else this.setAtmos(NIGHT);
     this.placeTruck();
     this.emitters = this.own(
       new Emitters(this.engine.audio, [
+        { at: spill, reach: 8, level: 0.22, on: () => 1, make: cascadeSound },
         { at: this.machinePos, reach: 7, level: 0.07, on: () => this.machineK, make: machineHum },
         { at: this.lampPos, reach: 9, level: 0.04, on: () => this.lampK, make: lampBuzz },
         // (the wind comes and goes; the wires run from the pole out over the valley)
@@ -495,6 +527,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       solid: this.ground,
       footing: () => this.afield?.rail.footing,
       services: [new ServiceLift(e, this.root, this.tex.white, bay)],
+      links: [span(PASS_LINE, true), galleryLink(PASS_GALLERY, true), this.gate.skyline(this.id, this.root, [-20, 48, 18, 22])],
       arrivals: { lift: stationStart(PASS_LINE, true), sleeper: { pos: [railX, PLATFORM_Y + 0.03, railZ], yaw: 92, pitch: -4 } },
       eye: 1.86,
       vehicles: [this.drive.vehicle],
@@ -514,25 +547,27 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       // (...and the summit tunnel's floor is dry road, whoever asks)
       surface: (x, z, y) => (inSummit(x, y, z) !== null ? 'road' : (this.afield?.surface(x, z, y) ?? 'snow')),
     };
-    // Working out what is solid, and building everything that lies beyond the
-    // frame, takes a moment that the page should not have to wait for: it is
-    // put off until the first time somebody steps in (see explore, and update).
-    this.ground.defer(() => this.buildBeyond(), heightAt);
+
   }
 
-  private buildBeyond() {
+  private *buildBeyond() {
     const e = this.engine;
-    for (const add of this.solids) add();
+    for (const add of this.solids) {
+      yield;
+      add();
+    }
     this.solids = [];
     // the land as it is drawn (where it is too steep to stand on, as it is described)
     const floor = (x: number, z: number) => {
       const y = this.ground.floor(x, z);
       return y > -1e8 ? y : heightAt(x, z);
     };
-    this.lift = new Ropeway(e, this.root, this.tex, this.walk, this.interactables, PASS_LINE, true, floor);
+    yield;
+    this.lift = yield* build(parts => new Ropeway(e, this.root, this.tex, this.walk, this.interactables, PASS_LINE, true, floor, parts));
     this.lift.show(e.exploring);
     this.lift.shelter(this.roofs);
-    this.afield = new Afield({
+    yield;
+    this.afield = yield* build(parts => new Afield({
       roofs: this.roofs,
       engine: e,
       root: this.field,
@@ -555,7 +590,8 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       whistle: () => this.whistle(),
       // (dice of its own: nothing out there may change what happens at the bend)
       rand: rng(907),
-    });
+    }, parts));
+    yield;
     // (the shrine and its yard: the yard lies against the road, which had to be laid first)
     for (const add of this.late) add();
     this.late = [];
@@ -571,8 +607,6 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.afield.explore(on);
     this.lift?.show(on);
     if (on) {
-      const pl = this.engine.player;
-      this.safe = { x: pl.x, y: pl.y, z: pl.z, t: 0 };
       if (this.fox.state === 'sit') this.tag.mode = 'tag';
       return;
     }
@@ -946,15 +980,16 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.root.add(card);
   }
 
-  private buildLand() {
+  private *buildLand() {
     const shared = this.engine.shared;
     // (the summit tunnel's mouth is cut out of it, out of the picture and out of what is solid: see tunnel.ts)
     const cut = summitCut();
     const shade = this.own(new Shade(-246, -320, 616, 484));
-    const land = this.add(buildTerrain(), psxMaterial(shared, { shade, wideGround: true, roadShade: true, map: this.local.snow, vertexColors: true, texFade: [50, 220], hole: cut }));
+    const land = this.add(yield* terrainStrips(), psxMaterial(shared, { shade, wideGround: true, roadShade: true, map: this.local.snow, vertexColors: true, texFade: [50, 220], hole: cut }));
     this.solids.push(() => addCut(this.ground, land, cut));
     this.drawn = drawnLand(land, ...at(14, 109), 117);
 
+    yield;
     const snowline = drawnLand(land, ...at(105, 862), 400);
     const shoulder = drawnLand(land, ...at(145, 117), 133);
     const uphill = drawnLand(land, ...at(23, -38), 102);
@@ -989,6 +1024,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.solids.push(() => {
       for (const t of trees) this.ground.circle(t.x, t.z, Math.max(0.3, t.h * t.w * 0.022), t.y - 1, t.y + t.h * 0.5);
     });
+    yield;
     this.firs = new Forest(this.root, shared, this.tex, this.local, trees);
   }
 
@@ -1001,12 +1037,11 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.car.ids = [this.glows.add(0, FLOOR - 60, 0, 2.1, [0, 0, 0]), this.glows.add(0, FLOOR - 60, 0, 1.4, [0, 0, 0])];
     const total = pts[pts.length - 1].s;
     const baked: BakedLight[] = [];
-    // (The first stands where the road begins, by the yard. From the first hairpin down they are
-    // where they stood when the road was a little longer at its head: see HEAD_SHORTER.)
+    // Space them farther apart on the open run below the bridge.
     let next = 0;
     for (const p of pts) {
-      if (p.s < next) continue;
-      next = p.s + 46 + (p.s + HEAD_SHORTER > 460 ? 21 : 0);
+      if (p.s < next || (p.s > way[SHED.begin].s - 5 && p.s < way[SHED.end].s + 5)) continue;
+      next = p.s + 46 + (p.s > 760 ? 21 : 0);
       baked.push({ pos: [p.x, p.y + 4, p.z], color: [1.08, 1.06, 1.14], range: 15 });
       // they come on from the bottom of the valley upward
       this.lamps.push({ id: this.glows.add(p.x, p.y + 6.5, p.z, 2.6, [0, 0, 0]), order: 1 + ((total - p.s) / total) * 40 });
@@ -1370,6 +1405,12 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   }
 
   /* ---- per frame ---- */
+
+  glimpse(eye: Vector3) {
+    this.firs.update(eye);
+    this.tower.update(0, this.engine.time);
+    this.glows.commit();
+  }
 
   protected applyExtras(a: Hour) {
     this.sky.setStars(a.stars);
@@ -1891,13 +1932,6 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       Object.assign(m, { vx: pl.vx * 1.5, vy: 1 + pace * 0.22, vz: pl.vz * 1.5, still: false });
       empty(e.audio, e.camera, can.position, pace * 1.5);
     });
-    // (falling out of the world is not the end of anything: back to the last place stood on)
-    const s = this.safe;
-    if (pl.onGround && pl.y > FLOOR - 6) {
-      s.t += dt;
-      if (s.t > 0.8) Object.assign(s, { x: pl.x, y: pl.y, z: pl.z, t: 0 });
-    }
-    if (pl.y < FLOOR - 40) pl.place(s.x, s.y + 0.5, s.z, pl.yaw);
   }
 
   /** The summit tunnel turns about its middle whoever goes on past it (tunnel.ts): the walker, or what

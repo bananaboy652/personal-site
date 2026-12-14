@@ -370,16 +370,16 @@ export class Low implements Api {
   private air(dt: number, time: number, under: number, cam: Vector3) {
     const u = this.c.engine.shared;
     // (for somebody thrown down into it, it stands open a while first: see the heart)
-    const breath = lerp(30 + 40 * smooth(0.28, 0.72, noise2(time * 0.017, 0.5, 311)), 72, smooth(0, 0.35, this.wide));
+    const breath = lerp(39 + 42 * smooth(0.28, 0.72, noise2(time * 0.017, 0.5, 311)), 89, smooth(0, 0.35, this.wide));
     this.vis = this.sense.vis = breath;
     if (under > 0) {
       const fog = u.uFog.value as Vector2;
-      fog.x = lerp(fog.x, 1.2 / this.vis, smooth(0.5, 1, under));
+      fog.x = lerp(fog.x, 1.06 / this.vis, smooth(0.32, 1, under));
     }
     if (this.c.hills) this.c.hills.uniforms.uFogK.value = lerp(0.8, 1, under);
-    this.bowl.visible = under > 0.55;
+    this.bowl.visible = under > 0.29;
     this.bowl.position.copy(cam);
-    this.bowlMat.uniforms.uAlpha.value = smooth(0.55, 0.97, under);
+    this.bowlMat.uniforms.uAlpha.value = smooth(0.29, 0.95, under);
   }
 
   /** The ground past the end of the hill's mesh: the few squares of it round the eye are made solid (once),
@@ -412,7 +412,7 @@ export class Low implements Api {
    *  three squares of it one inside another round the eye, the nearest cut fine, each kept to lines that
    *  stand still in the world. */
   private underfoot(cam: Vector3, under: number) {
-    this.floor.visible = under > 0.5;
+    this.floor.visible = under > 0.14;
     if (!this.floor.visible) return;
     const key = `${Math.round(cam.x / 12)},${Math.round(cam.z / 12)}`;
     if (key === this.moorAt) return;
@@ -484,6 +484,7 @@ export class Low implements Api {
         if (u > -68 && u < 52 && v > -3 && v < 12) free = false;
       } else if (s.kind !== 'row' && Math.hypot(x - s.x, z - s.z) < s.r + 4) free = false;
     });
+    if (x > 25 && x < 111 && z < -550 && z > -705) return false;
     return free && !this.island(x, z, 0) && this.kit.ground(x, z) < CLOUD - 12;
   };
 

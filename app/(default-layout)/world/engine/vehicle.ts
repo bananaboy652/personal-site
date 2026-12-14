@@ -1549,6 +1549,20 @@ export class Vehicle {
     );
   }
 
+  /** Keep an aircraft in trim and a car on its springs around the
+   * long way home. Nothing has moved relative to the pilot. */
+  translate(dx: number, dy: number, dz: number) {
+    this.x += dx;
+    this.y += dy;
+    this.z += dz;
+    this.heart.x += dx;
+    this.heart.y += dy;
+    this.heart.z += dz;
+    this.camY += dy;
+    this.sync();
+    this.deck?.refresh();
+  }
+
   /** Write position and attitude to the model. */
   sync() {
     const ob = this.o.object;

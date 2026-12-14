@@ -22,7 +22,7 @@ registerHooks({
 });
 
 const world = (name) => import(new URL(name + '.ts', root));
-const { Player } = await world('engine/player');
+const { Player, HOP_TOP } = await world('engine/player');
 const { ISLANDS, CRAG, Land, islandHeight, nearRoad, ROAD_HALF } = await world('levels/relay/land');
 const { HUB, LINKS, spread } = await world('levels/relay/links');
 const { span } = await world('levels/relay/stays');
@@ -148,6 +148,333 @@ for (const hz of [15, 60, 144]) {
   });
 }
 
+test('A low hook, both rigs and a dash cross a flat field at any frame rate', () => {
+  for (const hz of [15, 30, 60, 144]) {
+    const p = new Player(), c = { ...keys(), hook: true, deploy: 'chute' };
+    p.place(0, 0, 0, 0);
+    p.onGround = true;
+    // Open even if the request preceded the hook striking the tarmac.
+    p.update(0.14, c, floor, null);
+    assert.equal(p.flight.mode, null);
+    p.motion.catch(p, 0, 0, -55);
+    for (let i = 0; i < hz * 7; i++) {
+      if (i === hz) {
+        assert.ok(p.y > 12 && p.motion.attached);
+        assert.equal(p.flight.mode, 'chute');
+        c.deploy = 'wing';
+      }
+      if (i === hz * 2) {
+        assert.equal(p.motion.attached, false);
+        c.dash = true;
+      }
+      p.update(1 / hz, c, floor, null);
+      if (i === hz) assert.ok(p.motion.attached && p.vy > 0);
+      assert.equal(p.hopping, false);
+    }
+    assert.equal(p.flight.mode, 'wing');
+    assert.ok(-p.z > 288 && -p.z < 300 && p.y > 0 && p.y < 3, [hz, p.z, p.y]);
+    assert.ok(p.flight.skim > 0.78);
+    c.deploy = 'wing';
+    p.update(1 / hz, c, floor, null);
+    assert.equal(p.flight.mode, null);
+    assert.ok(p.vz < -36);
+  }
+});
+
+test('A dive builds speed and a flare spends it. A stall still falls.', () => {
+  const sail = (pitch, speed, f = 0) => {
+    const p = new Player(), c = { ...keys(), deploy: 'wing', f };
+    p.place(0, 70, 0, 0);
+    p.vz = -speed;
+    p.pitch = pitch;
+    for (let i = 0; i < 120; i++) p.update(1 / 60, c, floor, null);
+    return p;
+  };
+  const straight = sail(0, 38), dive = sail(-23, 38), climb = sail(25, 38), flare = sail(0, 38, -1);
+  assert.ok(dive.y + 20 < straight.y && -dive.vz > -straight.vz + 5);
+  for (const p of [climb, flare]) assert.ok(p.y > 83 && -p.vz < 27);
+  assert.ok(sail(50, 0).y < 62);
+});
+
+test('A parachute can arrest a long fall and turn. The sea and a landing pack it away.', () => {
+  for (const sea of [false, true]) {
+    const p = new Player(), c = { ...keys(), deploy: 'chute', r: 1 };
+    p.place(0, 9, 0, 0);
+    p.vy = -65;
+    for (let i = 0; i < 360; i++) {
+      p.update(1 / 60, c, floor, sea ? 3 : null);
+      if (i === 60) {
+        assert.ok(p.vy > -3 && p.y > 5 && p.x > 1);
+        assert.equal(p.flight.mode, 'chute');
+      }
+    }
+    assert.equal(p.flight.mode, null);
+    assert.equal(p.swimming, sea);
+    assert.equal(p.onGround, !sea);
+  }
+});
+
+test('A wing hears the nearby side once, then the bridge overhead after a stretch of clear air', async () => {
+  const { Solid } = await world('engine/solid');
+  const { Fall } = await world('engine/fall');
+  for (const side of [-1, 1]) {
+    const g = new Solid().slab(-5, -94, 5, -62, 16);
+    g.circle(side * 1.7, -33, 0.6, 0, 30);
+    const p = new Player(), air = new Fall(), returns = [];
+    p.place(0, 10, 0, 0);
+    p.flight.mode = 'wing';
+    p.vz = -56;
+    const sound = { noise: ({ pan }) => returns.push([p.z, pan]) };
+    for (let i = 0; i < 120; i++) {
+      p.z = -i;
+      air.pass(1 / 56, p, 56, g, sound);
+      assert.deepEqual([p.x, p.y, p.z, p.vz], [0, 10, -i, -56]);
+    }
+    assert.equal(returns.length, 4);
+    assert.ok(returns.slice(0, 2).every(([z, pan]) => z > -33 && pan * side > 0));
+    assert.ok(returns.slice(2).every(([z, pan]) => z < -55 && z > -63 && pan === 0));
+    assert.ok(Math.abs(returns[0][1]) > Math.abs(returns[1][1]));
+    air.dispose();
+  }
+});
+
+test('A canopy fills over the exhaust and clears the cloud. The jet disperses above it.', async () => {
+  const { shafts, Y } = await world('levels/relay/exchangePlan');
+  const g = { floor: () => Y, push: () => false };
+  for (const shaft of shafts) {
+    for (const hz of [15, 60, 144]) {
+      const flow = (x, y, z) => shaft.at(x, y, z);
+      const p = new Player(), c = { ...keys(), f: -1, deploy: 'chute' };
+      p.place(shaft.x, shaft.y, shaft.z, 0);
+      p.onGround = true;
+      for (let i = 0; i < hz * 8; i++) p.update(1 / hz, c, g, null, false, flow);
+      assert.equal(p.flight.mode, 'chute');
+      assert.ok(p.y > -10 && p.y < Y + shaft.rise);
+      assert.equal(flow(p.x, Y + shaft.rise + 1, p.z), 0);
+      assert.equal(flow(shaft.x + shaft.radius + 1, Y, shaft.z), 0);
+      c.f = 1;
+      c.deploy = 'wing';
+      p.pitch = -25;
+      for (let i = 0; i < hz * 3; i++) p.update(1 / hz, c, g, null, false, flow);
+      assert.ok(p.z < shaft.z - 29 && p.y > Y + 45);
+    }
+  }
+});
+
+test('The exchange stairs, machine hall and both sides of the glass have continuous footing', async () => {
+  const { Group, Texture } = await import('three');
+  const { Solid } = await world('engine/solid');
+  const { createShared } = await world('engine/shaders');
+  const { Exchange } = await world('levels/relay/exchange');
+  const { room, X, Y, Z, MID } = await world('levels/relay/exchangePlan');
+  const g = new Solid();
+  const pins = [];
+  const e = { shared: createShared(), turnLine: about => pins.push(about(X - 6, Z + MID + 4)) };
+  const t = new Texture();
+  const site = new Exchange(e, { metal: t, concrete: t, white: t }, g, new Group(), []);
+  const c = { ...keys(), f: 1, run: true };
+  const p = new Player();
+  p.place(...room(-37, -3.1, 0), 90);
+  for (let i = 0; i < 6 * 30; i++) p.update(1 / 30, c, g, null);
+  assert.ok(p.x > X + 14 && p.onGround);
+  for (const dir of [-1, 1]) {
+    const x = X + dir * 5.3;
+    p.place(x, Y + 0.02, Z + 24, 180);
+    let last = 0;
+    for (let i = 0; i < 30 * 5; i++) {
+      p.update(1 / 30, c, g, null);
+      site.walk(p);
+      const s = Math.sign(p.x - X) * (p.z - Z - MID) * dir + MID - 24;
+      assert.ok(s >= last && s - last < 0.34);
+      assert.ok(Math.abs(p.y - Y) < 0.03);
+      last = s;
+    }
+    assert.ok(last > 45 && p.vz < -9 && Math.abs(2 * X - x - p.x) < 0.002);
+    assert.deepEqual(pins.pop(), [X + 6, Z + MID - 4]);
+    assert.equal(pins.length, 0);
+  }
+  p.place(...room(-5, 0, 46), 90);
+  for (let i = 0; i < 60; i++) p.update(1 / 30, c, g, null);
+  assert.ok(p.x < X && p.x > X - 1.2, 'the wired glass is solid');
+});
+
+test('The arch, relief wheels and sloping shore can all be reached from the sea', async () => {
+  const { Group, Texture } = await import('three');
+  const { Solid } = await world('engine/solid');
+  const { createShared } = await world('engine/shaders');
+  const { Breakwater, QUAY } = await world('levels/overlook/breakwater');
+  const { SEA } = await world('levels/overlook/terrain');
+  const g = new Solid(), t = new Texture();
+  const e = { time: 0, shared: createShared(), audio: { tone() {}, noise() {} } };
+  const stops = [];
+  const station = new Breakwater(e, new Group(), { metal: t, concrete: t, white: t }, t, g, { add() {} }, stops);
+  const c = { ...keys(), f: 1, run: true };
+  for (const hz of [15, 60, 144]) {
+    const p = new Player();
+    const yaw = 180 - QUAY.yaw * 180 / Math.PI;
+    p.place(...QUAY.point(0, -2.95, -25), yaw);
+    for (let i = 0; i < hz * 2.85; i++) p.update(1 / hz, c, g, SEA);
+    assert.ok(QUAY.along(p.x, p.z) > -10 && Math.abs(QUAY.y - p.y) < 0.02);
+    // Run from the dock to the landing, turn, run up onto the wall.
+    p.place(...QUAY.point(80, 0, -10.21), yaw + 90);
+    for (let i = 0; i < hz * 6; i++) p.update(1 / hz, c, g, SEA);
+    assert.ok(QUAY.across(p.x, p.z) < 26 && p.onGround);
+    p.place(...QUAY.point(26, 0, -6.93), yaw + 90);
+    for (let i = 0; i < hz * 5 && QUAY.across(p.x, p.z) > 6.16; i++) p.update(1 / hz, c, g, SEA);
+    assert.ok(QUAY.across(p.x, p.z) < 6.17 && p.y - QUAY.y > 9.24 && p.onGround, String([p.y, QUAY.across(p.x, p.z)]));
+  }
+  for (const u of [-49.5, -22]) for (let s = -18; s < 26; s += 0.25) {
+    const [x, y, z] = QUAY.point(u, 1.7, s);
+    assert.ok(g.floor(x, z, y + 2.4) < SEA, String([u, s]));
+    assert.equal(g.push({ x, z }, y, 0.4), false, String([u, s]));
+  }
+  const pos = QUAY.point(25, 9.25, 3);
+  const normal = station.air(...pos);
+  stops.find(o => o.id === 'release').onClick();
+  assert.ok(normal > 14 && station.air(...pos) > normal * 1.5);
+});
+
+test('A fast pass in the suit follows the spillway between the two rooms, both ways', async () => {
+  const { Group, Texture } = await import('three');
+  const { Solid } = await world('engine/solid');
+  const { createShared } = await world('engine/shaders');
+  const { buildTailrace, tailrace } = await world('engine/tailrace');
+  const { CONDUIT } = await world('levels/relay/exchangePlan');
+  const { OUTLET } = await world('levels/overlook/breakwater');
+  const t = new Texture();
+  const ends = [OUTLET, CONDUIT].map((line, i) => {
+    const g = new Solid();
+    buildTailrace({ shared: createShared() }, new Group(), { metal: t, concrete: t, white: t }, g, line, !i);
+    for (const u of [-3.9, 0, 3.9]) for (let s = -46; s <= 46; s += 0.5) {
+      const [x, y, z] = line.point(u, u ? 0.18 : 0, s);
+      assert.ok(Math.abs(g.floor(x, z, y + 1) - y) < 0.001);
+      assert.equal(g.push({ x, z }, y, 0.35), false);
+    }
+    return { g, line, door: tailrace(line, !i) };
+  });
+  for (const hz of [15, 60, 144]) for (const dir of [-1, 1]) {
+    const p = new Player();
+    const c = { ...keys(), f: 1, deploy: 'wing' };
+    let end = ends[dir > 0 ? 0 : 1], n = 0;
+    p.place(...end.line.point(0.21, 1.8, -43 * dir), (dir > 0 ? 180 : 0) - end.line.yaw * 180 / Math.PI);
+    p.vx = dir * 43 * end.line.dx;
+    p.vz = dir * 43 * end.line.dz;
+    for (let j = 0; j < hz * 2.6; j++) {
+      const { x, y, z } = p;
+      p.update(1 / hz, c, end.g, null);
+      if (end.door.crossed(x, y, z, p)) {
+        const to = ends[1 - ends.indexOf(end)];
+        to.door.receive(p, end.door);
+        end = to;
+        n++;
+      }
+      assert.equal(p.flight.mode, 'wing');
+      assert.ok(Math.abs(end.line.across(p.x, p.z) - 0.21) < 0.005);
+      if (dir * end.line.along(p.x, p.z) > 42) break;
+    }
+    assert.equal(n, 1);
+    assert.ok(dir * end.line.along(p.x, p.z) > 42);
+    assert.ok(Math.hypot(p.vx, p.vz) > 36);
+  }
+});
+
+test('The crane takes a rider out across open water and sets the floor back onto the quay', async () => {
+  const { Group, PerspectiveCamera, Texture, Vector3 } = await import('three');
+  const { Solid } = await world('engine/solid');
+  const { createShared } = await world('engine/shaders');
+  const { Derrick } = await world('levels/overlook/derrick');
+  const e = { shared: createShared(), camera: new PerspectiveCamera(), hooked: () => false, audio: { tone() {}, noise() {} } };
+  const t = new Texture(), stops = [];
+  const crane = new Derrick(e, new Group(), { metal: t, white: t }, new Solid(), stops);
+  const [floor] = crane.decks;
+  assert.ok(floor.launch);
+  for (const hz of [15, 60, 144]) {
+    const p = new Player();
+    floor.refresh();
+    const home = floor.object.getWorldPosition(new Vector3()).toArray();
+    p.place(...home, 0);
+    stops[0].onClick();
+    let top = 0, slew = 0;
+    for (let j = 0; j < hz * 16; ++j) {
+      const { x, z } = p;
+      floor.hold(p);
+      crane.tick(1 / hz);
+      floor.refresh();
+      assert.ok(floor.carry(p));
+      assert.ok(Math.abs(floor.floor(p.x, p.z, p.y + 0.01) - p.y) < 0.001);
+      top = Math.max(top, p.y);
+      slew = Math.max(slew, hz * Math.hypot(p.x - x, p.z - z));
+    }
+    assert.ok(top > 26 && slew > 15 && slew < 16);
+    assert.ok(length(delta(home, [p.x, p.y, p.z])) < 0.001);
+  }
+});
+
+test('Both ends of the cable gallery have the same floor, recesses and sightline', async () => {
+  const { Group, Texture } = await import('three');
+  const { Solid } = await world('engine/solid');
+  const { createShared } = await world('engine/shaders');
+  const { gallery, galleryLink } = await world('engine/gallery');
+  const { PASS_GALLERY } = await world('levels/switchback/avalanche');
+  const { EXCHANGE } = await world('levels/relay/land');
+  const t = new Texture();
+  const ends = [PASS_GALLERY, EXCHANGE].map((line, i) => {
+    const g = new Solid();
+    gallery({ shared: createShared() }, new Group(), { metal: t, concrete: t, white: t }, g, line, !i);
+    for (let s = -21; s <= 21; s += 0.25) {
+      const [x, y, z] = line.point(0, 0, s);
+      assert.ok(Math.abs(g.floor(x, z, y + 1) - y) < 0.001);
+      assert.equal(g.push({ x, z }, y, 0.35), false);
+    }
+    for (let u = -7.65; u < 1; u += 0.25) {
+      const [x, y, z] = line.point(u, 0, i ? 17.5 : -17.5);
+      assert.ok(Math.abs(g.floor(x, z, y + 1) - y) < 0.001);
+      assert.equal(g.push({ x, z }, y, 0.35), false);
+    }
+    return galleryLink(line, !i);
+  });
+  const p = new Player();
+  p.place(...PASS_GALLERY.point(1.05, 0.2, 0.4), 104);
+  p.vx = 42; p.vz = 14; p.vy = 3;
+  ends[1].receive(p, ends[0]);
+  assert.ok(Math.abs(p.yaw - 180) < 0.01);
+  ends[0].receive(p, ends[1]);
+  assert.ok(length(delta([p.vx, p.vy, p.vz], [42, 3, 14])) < 1e-8);
+  assert.ok(length(delta([p.x, p.y, p.z], PASS_GALLERY.point(1.05, 0.2, 0.4))) < 1e-8);
+});
+
+test('Only a deliberate chain of quick ground jumps at full speed brings out the flourish', () => {
+  for (const hz of [15, 60, 144]) {
+    const p = new Player();
+    const c = { ...keys(), f: 1, run: true, jump: true };
+    p.place(0, 0, 0, 0);
+    p.vz = -HOP_TOP;
+    p.onGround = true;
+    for (let i = 0; i < 2 * hz; i++) {
+      p.update(1 / hz, c, floor, null);
+      if (i < hz * 1.6) assert.equal(p.hopping, false);
+    }
+    assert.equal(p.hopping, true);
+    p.motion.catch(p, 0, p.y + 3, p.z - 10);
+    p.motion.flick(p, true);
+    assert.equal(p.hopping, false);
+    p.place(0, 150, 0, 0);
+    p.vz = -HOP_TOP * 1.34;
+    for (let i = 0; i < 2 * hz; i++) {
+      p.update(1 / hz, c, floor, null);
+      assert.equal(p.hopping, false);
+    }
+    p.place(0, 0, 0, 0);
+    p.vz = -HOP_TOP;
+    p.onGround = true;
+    c.f = 0;
+    for (let i = 0; i < 3 * hz; i++) {
+      p.update(1 / hz, c, floor, null);
+      assert.equal(p.hopping, false);
+    }
+  }
+});
+
 test('A moving anchor transmits velocity. A vehicle reset lets go of the line.', () => {
   const p = new Player();
   p.place(0, 0, 0, 0);
@@ -254,6 +581,72 @@ test('Both approaches clear the underside of the carrier and agree on saddle hei
   }
   for (const s of SADDLES.slice(1, -1)) {
     assert.ok(floorAt(s) - floorAt(s - 0.1) > floorAt(s + 0.1) - floorAt(s));
+  }
+});
+
+test('The walkway joins both berths and crosses the pass in one unbroken run', async () => {
+  const { Group, MeshBasicMaterial } = await import('three');
+  const { Solid } = await world('engine/solid');
+  const { span: crossing } = await world('engine/ropeway');
+  const { finish } = await world('engine/approach');
+  const { catwalk, walkway } = await world('engine/tram');
+  const m = new MeshBasicMaterial();
+  const ends = [BAY_LINE, PASS_LINE].map((line, i) => {
+    const group = new Group();
+    group.position.set(line.x, line.y, line.z);
+    group.rotation.y = line.yaw;
+    const solid = new Solid();
+    finish(catwalk(group, { wood: m, paint: m, lamp: m, stone: m }, solid, (_, s) => walkway(s) - 12));
+    return { solid, link: crossing(line, !!i), line };
+  });
+  const point = (line, s) => line.point(3.13, walkway(s), s);
+  const c = { ...keys(), f: 1, run: true };
+  for (const dir of [-1, 1]) {
+    const p = new Player();
+    let at = dir > 0 ? 0 : 1, hops = 0;
+    p.place(...point(ends[at].line, at ? RUN - 6 : 6), (at ? 0 : 180) - ends[at].line.yaw * 180 / Math.PI);
+    p.onGround = true;
+    for (let i = 0; i < 960; i++) {
+      const { link, solid, line } = ends[at];
+      const { x, y, z } = p;
+      p.update(1 / 30, c, solid, null);
+      const s = line.along(p.x, p.z);
+      assert.ok(Math.abs(line.across(p.x, p.z) - 3.13) < 0.01 && p.onGround);
+      assert.ok(Math.abs(p.y - line.y - walkway(s)) < 0.15);
+      if (link.crossed(x, y, z, p)) {
+        const speed = Math.hypot(p.vx, p.vz);
+        at = 1 - at;
+        hops++;
+        ends[at].link.receive(p, link);
+        assert.ok(Math.abs(speed - Math.hypot(p.vx, p.vz)) < 1e-8);
+        assert.ok(Math.abs(s - ends[at].line.along(p.x, p.z)) < 1e-8);
+      }
+      if (dir > 0 ? s > RUN - 6 : s < 6) break;
+    }
+    assert.equal(hops, 1);
+    const s = ends[at].line.along(p.x, p.z);
+    assert.ok(dir > 0 ? s > RUN - 6 : s < 6);
+  }
+  m.dispose();
+});
+
+test('Flight through the pass works at speed and does not take anyone flying past the side', async () => {
+  const { span: crossing } = await world('engine/ropeway');
+  const a = crossing(PASS_LINE, true), b = crossing(BAY_LINE, false);
+  const p = new Player();
+  for (const offset of [2, 67]) {
+    const before = a.line.point(offset, 10, 4);
+    p.place(...a.line.point(offset, 9.5, -4), 35);
+    p.pitch = -16;
+    p.flight.mode = 'wing';
+    p.vx = 35; p.vy = -9; p.vz = -25;
+    assert.equal(a.crossed(...before, p), offset === 2);
+    b.receive(p, a);
+    assert.equal(p.flight.mode, 'wing');
+    assert.ok(Math.abs(b.line.across(p.x, p.z) - offset) < 1e-6);
+    a.receive(p, b);
+    assert.ok(Math.abs(p.vx - 35) < 1e-6 && Math.abs(p.vz + 25) < 1e-6 && p.vy === -9);
+    assert.ok(Math.abs(p.yaw - 35) < 1e-6 && p.pitch === -16);
   }
 });
 
@@ -669,6 +1062,49 @@ test('The half turn under the mountain takes both ends of a grapple with it', as
   line.dispose();
 });
 
+test('The valley road has two real underpasses, banked corners and room for both lanes', async () => {
+  const { Mesh } = await import('three');
+  const { Builder } = await world('engine/builder');
+  const { Solid } = await world('engine/solid');
+  const { buildTerrain } = await world('levels/switchback/terrain');
+  const { VIADUCT, marks, way } = await world('levels/switchback/alignment');
+  const { across, banks, descentPath, Hull, levelAt, ribbon } = await world('levels/switchback/road');
+  const { viaduct } = await world('levels/switchback/viaduct');
+  const { heapSites } = await world('levels/switchback/wayside');
+  const solid = new Solid().add(new Mesh(buildTerrain()));
+  const floor = (x, z) => solid.floor(x, z);
+  const road = descentPath(floor, 672);
+  const hull = new Hull(), b = new Builder();
+  hull.add(b, () => ribbon(b, road, 7.6, [1, 1, 1]));
+  hull.add(b, () => banks(b, road, 7.6, [1, 1, 1], floor, 3.8, undefined, VIADUCT), true, false);
+  viaduct(road, hull, b, new Builder(), floor);
+  hull.commit(solid, b, b.build());
+
+  assert.ok(way.at(-1).s > 1150);
+  assert.ok(heapSites(road).every(h => Math.abs(h.exit) < 18));
+  for (const [above, below] of [[5, 12], [6, 10]]) {
+    const a = road[marks[above]], b = road[marks[below]];
+    assert.equal(a.x, b.x);
+    assert.equal(a.z, b.z);
+    assert.ok(a.y - b.y > 12);
+    assert.ok(Math.abs(floor(a.x, a.z) - a.y) < 0.02);
+    assert.ok(Math.abs(solid.floor(b.x, b.z, b.y + 5) - b.y) < 0.02);
+  }
+  for (let i = 1; i < way.length - 1; i++) {
+    const a = road[i - 1], p = road[i], q = road[i + 1];
+    const d = Math.hypot(p.x - a.x, p.z - a.z);
+    const turn = Math.atan2(q.z - p.z, q.x - p.x) - Math.atan2(p.z - a.z, p.x - a.x);
+    assert.ok(13 * Math.acos(Math.cos(turn)) < (way[i + 1].s - way[i - 1].s) / 2, 'radius at ' + i);
+    assert.ok(Math.abs(p.y - a.y) < d * 0.156, 'grade at ' + i);
+    const [dx, dz] = across(road, i);
+    for (const w of [-2.32, 2.32]) {
+      const x = p.x + w * dx, z = p.z + w * dz, y = levelAt(p, w);
+      assert.ok(Math.abs(solid.floor(x, z, y + 3.4) - y) < 0.04, 'wheel at ' + [i, w]);
+      assert.equal(solid.push({ x, z }, y, 0.64, [0.45, 1.65, 2.92]), false);
+    }
+  }
+});
+
 test('The slate and its broken faces leave the mountain road and both shoulders clear', async () => {
   const { Builder } = await world('engine/builder');
   const { ledge } = await world('engine/strata');
@@ -986,7 +1422,7 @@ test('Long interaction names fit around the two thumbs and the first hints', asy
   const { Hud } = await world('engine/hud');
   let notes = 0;
   const engine = {
-    touch: true, player: { motion: {} }, explore: { hint: 3 }, talk: {}, controls: {},
+    touch: true, player: new Player(), explore: { hint: 3 }, talk: {}, controls: {},
     audio: { ui: () => notes++ }, hovered: { label: 'Look through the telescope' },
   };
   const hud = new Hud(engine);
@@ -1009,6 +1445,11 @@ test('Long interaction names fit around the two thumbs and the first hints', asy
       assert.ok(!overlap(hints, offer), 'help on ' + [width, height, lines]);
       for (const [id, spot] of Object.entries(hud.spots)) {
         assert.ok(!overlap(offer, spot), id + ' on ' + [width, height, lines]);
+        assert.ok(!overlap(hints, spot), 'hint on ' + id + ' at ' + [width, height, lines]);
+        assert.equal(hud.touchSpot(spot.x + spot.w / 2, spot.y + spot.h / 2), id);
+        for (const [other, b] of Object.entries(hud.spots)) {
+          if (other !== id) assert.ok(!overlap(spot, b), [id, other, width, height, lines]);
+        }
       }
     }
   }
@@ -1292,7 +1733,7 @@ test('There is footing all the way from the last winding stone onto the upper sh
 test('A long note or a sound change leaves the touch buttons and the way ahead clear', async () => {
   const { Hud } = await world('engine/hud');
   const engine = {
-    touch: true, exploring: true, player: { motion: {} }, explore: { hint: 4 }, talk: {},
+    touch: true, exploring: true, player: new Player(), explore: { hint: 4 }, talk: {},
     audio: { ui() {} }, hovered: { label: 'Let a day go by' }, controls: {},
   };
   const hud = new Hud(engine);
@@ -1436,4 +1877,232 @@ test('Raising the arm late leaves the driver room to brake on the next pass', as
   assert.ok(tr.t < PIER_STOP);
   call.clear();
   assert.equal(call.station(tr.t), STOP_T);
+});
+
+test('Baking a yard of lamps agrees with lighting every face one lamp at a time', async () => {
+  const { Builder } = await world('engine/builder');
+  const lamps = Array.from({ length: 60 }, (_, i) => ({
+    pos: [(i % 6) * 8 - 21, i % 4, Math.floor(i / 6) * 12 - 48],
+    color: [0.8, 0.3 + i * 0.01, 0.25], range: 4 + i % 14,
+  }));
+  function make() {
+    const b = new Builder();
+    for (let x = -24; x <= 24; x += 6) {
+      for (let z = -60; z <= 60; z += 6) b.reset().translate(x, -1, z).box(2, 1, 2, [1, 1, 1]);
+    }
+    return b;
+  }
+  const one = make();
+  for (const l of lamps) one.bake([l], 21);
+  const a = one.build(), b = make().bake(lamps, 21).build();
+  assert.ok(a.attributes.light.array.some(n => n > 0));
+  assert.deepEqual(b.attributes.light.array, a.attributes.light.array);
+  a.dispose();
+  b.dispose();
+});
+
+test('Both walks around the carp pond are passable. The moon seat looks through the wall.', async () => {
+  const { Group, Texture } = await import('three');
+  const { createShared } = await world('engine/shaders');
+  const { Garden } = await world('levels/switchback/garden');
+  const { at, GARDEN_Y: y } = await world('levels/switchback/terrain');
+  const { Ground } = await world('levels/switchback/road');
+  const ground = new Ground();
+  ground.triangle(-80, y, -260, 200, y, -260, 200, y, 14);
+  ground.triangle(-80, y, -260, 200, y, 14, -80, y, 14);
+  const p = new Player(), seats = [], particles = [];
+  const engine = {
+    player: p, camera: new Group(), exploring: true, explore: {}, mirrors: new Set(), shared: createShared(),
+    audio: { tone() {}, noise() {} }, sit: (...args) => seats.push(args),
+  };
+  const tex = new Proxy({}, { get: () => new Texture() });
+  const garden = new Garden({
+    engine, ground, root: new Group(), tex, local: tex, roofs: { add() {} }, glows: { add() {} },
+    puffs: { spawn: o => particles.push(o) },
+  }, y - 10);
+  const pos = (t, n, h = 0) => {
+    const [x, z] = at(t, n);
+    p.place(x, y + h, z, 0);
+  };
+  const walk = (path, run = false) => {
+    for (const [t, n] of path) {
+      const [x, z] = at(t, n);
+      for (let i = 0; i < 180 && Math.hypot(x - p.x, z - p.z) > 0.19; ++i) {
+        p.yaw = Math.atan2(x - p.x, p.z - z) * 180 / Math.PI;
+        p.update(1 / 60, { f: 1, r: 0, jump: false, run, up: 0 }, ground, null);
+      }
+      assert.ok(Math.hypot(x - p.x, z - p.z) < 0.24, 'path blocked near ' + [t, n]);
+    }
+  };
+  for (const run of [false, true]) {
+    const west = [[-1, 72], [-7.7, 76.06], [-10.92, 77.56], [-10.92, 81.68]];
+    const round = [[-10.92, 85.43], [-9.46, 90], [-4.1, 97.3], [1.87, 96.84], [6.82, 98.52]];
+    pos(1.7, 64);
+    walk(west, run);
+    assert.ok(p.y > y + 1.07);
+    assert.equal(garden.surface(p.x, p.z, p.y), 'wood');
+    walk(round, run);
+    walk([...west, ...round].reverse(), run);
+    walk([[1.48, 75], [2.26, 80.13], [4.44, 81.9], [7.1, 85.7], [7.23, 89.9]], run);
+  }
+  pos(-3.17, 78.72, 0.44);
+  engine.camera.position.set(p.x, p.y + 1.6, p.z);
+  const feed = garden.interactables.find(o => o.id === 'koi');
+  feed.onClick();
+  assert.ok(feed.hidden() && particles.length);
+  for (let i = 0; i < 300; i++) garden.update(1 / 60, i / 60);
+  assert.ok(!feed.hidden());
+  const gathered = garden.fish.fish.filter(f => Math.hypot(f.x + 2.33, f.z - 1.26) < 1.31);
+  assert.ok(gathered.length >= 5);
+  garden.interactables.find(o => o.id === 'moon').onClick();
+  const [[x, h, z], yaw] = seats[0];
+  p.place(x, h, z, yaw);
+  for (let i = 0; i < 180; i++) p.update(1 / 60, { f: 1, r: 0, jump: false, run: false, up: 0 }, ground, null);
+  assert.ok(Math.hypot(x - p.x, z - p.z) > 6);
+  garden.pond.dispose();
+});
+
+test('A walk, a dive and the motion of the car can prepare the other side. Turning away cannot.', async () => {
+  const { span: crossing } = await world('engine/ropeway');
+  const p = new Player();
+  for (const [site, upper, sign] of [[PASS_LINE, true, -1], [BAY_LINE, false, 1]]) {
+    const link = crossing(site, upper);
+    const { dx, dz } = link.line;
+    const distance = (v) => link.approach(p, dx * sign * v, dz * sign * v);
+    p.place(...link.line.point(0.5, 0, -72 * sign), 0);
+    assert.ok(Number.isFinite(distance(6)));
+    assert.ok(Number.isFinite(distance(10.5)));
+    assert.equal(distance(-22), Infinity);
+    assert.equal(distance(0), Infinity);
+    p.place(...link.line.point(5.2, 31, -157 * sign), 0);
+    assert.ok(Number.isFinite(distance(45)));
+    assert.equal(distance(6), Infinity);
+    assert.equal(link.approach(p, dz * 40, -dx * 40), Infinity);
+  }
+});
+
+test('The next world stays out of the picture until arrival, including on an early crossing', async () => {
+  const { Approach, assemble, build } = await world('engine/approach');
+  const { Group, Scene } = await import('three');
+  for (const prepare of [false, true]) {
+    const scene = new Scene(), mirrors = new Set(), calls = [];
+    const engine = {
+      get scene() { return this.preparing?.scene ?? scene; },
+      get mirrors() { return this.preparing?.mirrors ?? mirrors; },
+    };
+    class Shore {
+      constructor(e, parts) {
+        calls.push('shore');
+        e.scene.add(this.root = new Group());
+        e.mirrors.add(this);
+        parts.applyLight = () => calls.push('light');
+        assemble(parts, this.prepare());
+      }
+      *prepare() {
+        calls.push('water');
+        yield;
+        this.hut = yield* build(parts => {
+          assemble(parts, (function* () { calls.push('walls'); yield; calls.push('roof'); })());
+          return new Group();
+        });
+        this.root.add(this.hut);
+      }
+    }
+    const mod = { default: Shore };
+    const pending = new Approach({ load: async () => mod });
+    await Promise.resolve();
+    if (prepare) for (let i = 0; i < 10; i++) pending.tick(engine);
+    assert.equal(scene.children.length, 0);
+    assert.equal(mirrors.size, 0);
+    assert.equal(engine.preparing, undefined);
+    assert.ok(!calls.includes('light'));
+    if (prepare) assert.equal(pending.scene.children.length, 1);
+    const shore = pending.enter(engine, mod);
+    assert.equal(scene.children[0], shore.root);
+    assert.equal(shore.hut.parent, shore.root);
+    assert.equal(mirrors.has(shore), true);
+    assert.deepEqual(calls, ['shore', 'water', 'walls', 'roof', 'light']);
+    assert.equal(engine.preparing, undefined);
+  }
+});
+
+test('Either face of a lit doorway carries the pilot out over the next hill, even in one long frame', async () => {
+  const { Group } = await import('three');
+  const { Skyline } = await world('engine/skyline');
+  const arch = { x: 70, y: -43, z: -600, width: 21, height: 44, yaw: -0.11614 };
+  const old = new Skyline(new Group(), arch, 'switchback', [-26, 52, 84, 7]);
+  const next = new Skyline(new Group(), arch, 'relay', [-20, 48, 18, 22]);
+  const l = old.line, a = next.exit;
+  for (const dir of [-1, 1]) for (const mode of ['wing', 'chute']) {
+    const p = new Player();
+    const before = l.point(0.52 * dir, -3, -dir * 1.91);
+    p.place(...l.point(0.52 * dir, -3.2, dir * 2.67), (dir > 0 ? 180 : 0) - arch.yaw * 180 / Math.PI);
+    p.vx = 46 * l.dx * dir; p.vz = 46 * l.dz * dir; p.vy = -9;
+    p.motion.recovery = 0.18;
+    p.pitch = -12;
+    p.flight.mode = mode;
+    p.flight.bank = -0.5;
+    assert.equal(old.crossed(...before, p), true);
+    next.receive(p, old);
+    assert.ok(length(delta([p.x, p.y, p.z], a.point(0.52, -3.2, 2.67))) < 1e-6);
+    assert.ok(length(delta([p.vx, p.vy, p.vz], [a.dx * 46, -9, a.dz * 46])) < 1e-6);
+    assert.ok(Math.abs((p.yaw - 22) % 360) < 1e-6);
+    assert.equal(p.pitch, -12);
+    assert.equal(p.motion.recovery, 0.18);
+    assert.equal(p.flight.mode, mode);
+    assert.equal(p.flight.bank, -0.5);
+  }
+  const p = new Player();
+  p.place(...l.point(0, -21.92, 0.29), 0);
+  assert.equal(old.crossed(...l.point(0, -21.92, -0.61), p), false);
+  p.place(...l.point(14, -2, 0.3), 0);
+  p.flight.mode = 'wing';
+  assert.equal(old.crossed(...l.point(14, -2, -2), p), false);
+});
+
+test('Snow, waves and cloud continue across the long way round without a hole in the footing', async () => {
+  const { Mesh } = await import('three');
+  const { Solid } = await world('engine/solid');
+  const { buildTerrain } = await world('levels/switchback/terrain');
+  const { buildSea, heightAt, SEA } = await world('levels/overlook/terrain');
+  const { cloudGeometry } = await world('levels/relay/land');
+  const snow = new Solid().add(new Mesh(buildTerrain()));
+  const sea = new Solid().add(new Mesh(buildSea()));
+  const mist = cloudGeometry();
+  const cloud = new Solid().add(new Mesh(mist));
+  for (const sign of [-1, 1]) for (let k = -10000; k <= 10000; k += 125) {
+    for (const [x, z] of [[k, sign * 10000], [sign * 10000, k]]) {
+      assert.ok(Math.abs(snow.floor(x, z) - 48) < 0.0001);
+      assert.ok(Math.abs(sea.floor(x, z) - SEA) < 0.0001);
+      assert.equal(cloud.floor(x, z), 0);
+    }
+  }
+  for (let i = 0; i < 80; i++) {
+    assert.ok(heightAt(5280 * Math.cos(i), 5280 * Math.sin(i)) < SEA);
+  }
+  // All rings must face up, even at their widest spacing.
+  const a = mist.attributes.position, t = mist.index;
+  for (let i = 0; i < t.count; i += 3) {
+    const [u, v, w] = [t.getX(i), t.getX(i + 1), t.getX(i + 2)];
+    const ny = (a.getZ(v) - a.getZ(u)) * (a.getX(w) - a.getX(u))
+      - (a.getX(v) - a.getX(u)) * (a.getZ(w) - a.getZ(u));
+    assert.ok(ny > 0);
+  }
+});
+
+test('A long flight keeps the last fraction of a metre and the moor keeps going below the weather', async () => {
+  const { Horizon } = await world('engine/horizon');
+  const rim = new Horizon();
+  assert.ok(!rim.step(0.02, -10000, 13, 9999.9));
+  assert.ok(rim.step(0.02, -10000.25, 13, 10001.6));
+  assert.deepEqual([rim.dx, rim.dy, rim.dz], [20000, 0, -20000]);
+  assert.ok(!rim.step(0.02, 10521, -117, -10555, -52));
+  assert.equal(rim.haze, 0);
+  assert.ok(rim.step(0.02, 31100, 29, -9987, -52));
+  assert.equal(rim.dx, -40000);
+  assert.ok(rim.step(0.02, 3, -266, 10));
+  assert.equal(rim.cloud, 1);
+  assert.equal(-266 + rim.dy, 834);
+  for (let i = 0; i < 90; i++) assert.ok(!rim.step(0.02, 3, 834 - 2 * i, 10));
+  assert.equal(rim.cloud, 0);
 });

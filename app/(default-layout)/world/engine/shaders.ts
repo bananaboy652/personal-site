@@ -345,7 +345,11 @@ void main() {
   #endif
   vec3 col = mix(uTexAvg, t.rgb, fade) * vColor;
   #ifdef SHADE
-    col *= 1.0 - texture2D(uShade, vShade).r * vec3(1.0, 0.94, 0.835);
+    // On the coarse mip levels, clamping to the last row drags
+    // a tree's shadow for kilometres across the open snow.
+    vec2 inset = min(vShade, 1.0 - vShade);
+    float field = smoothstep(0.0, 0.01, min(inset.x, inset.y));
+    col *= 1.0 - field * texture2D(uShade, vShade).r * vec3(1.0, 0.94, 0.835);
   #endif
   #ifdef ROAD_SHADE
     // A soft footprint below the sill. Narrow, darker contacts
@@ -1207,11 +1211,14 @@ export function postMaterial() {
       uVignette: { value: 0.55 },
       uFade: { value: 0 },
       uAlong: { value: new Vector4() },
+      uDrift: { value: new Matrix3() },
       uMistRays: { value: new Matrix3() },
       uMistEye: { value: new Vector4() },
       uMistTint: { value: new Vector4(0, 0, 0, 0) },
       tMist: { value: null },
       uCloud: { value: 0 },
+      uBeyond: { value: v3() },
+      uHorizon: { value: v3() },
       uFlash: { value: v3() },
       uScope: { value: new Vector4(0.5, 0.5, 0.45, 0) },
       uAspect: { value: 1.6 },
@@ -1229,11 +1236,14 @@ export function postMaterial() {
       uniform float uVignette;
       uniform float uFade;
       uniform vec4 uAlong;
+      uniform mat3 uDrift;
       uniform mat3 uMistRays;
       uniform vec4 uMistEye;
       uniform vec4 uMistTint;
       uniform sampler2D tMist;
       uniform float uCloud;
+      uniform vec3 uBeyond;
+      uniform vec3 uHorizon;
       // Integral of (1 - x²)² over the part of a sightline in cloud.
       float bank(float x) {
         x = clamp(x, -1.0, 1.0);
@@ -1246,7 +1256,7 @@ export function postMaterial() {
         vec3 ray = uMistRays * vec3(uv - 0.5, 1.0);
         float reach = min(metres, 2600.0);
         bool hill = uMistTint.w > 1.5;
-        float scale = hill ? 17.4 : 11.5;
+        float scale = hill ? 26.0 : 11.5;
         float a = uMistEye.y / scale;
         float dy = ray.y / scale;
         float b = a + dy * reach;
@@ -1266,9 +1276,9 @@ export function postMaterial() {
           // you also see the depths, especially along the contour,
           // when looking almost level across the next hairpin.
           float h = uMistEye.y;
-          float skirt = 1.0 - smoothstep(4.0, 26.0, abs(h));
+          float skirt = 1.0 - smoothstep(5.0, 41.0, abs(h));
           // Let the lit tops keep their relief near the horizon.
-          skirt *= 1.0 - 0.8 * smoothstep(4.0, 14.0, h) * smoothstep(55.0, 285.0, metres);
+          skirt *= 1.0 - 0.77 * smoothstep(6.0, 21.0, h) * smoothstep(55.0, 285.0, metres);
           // Sample out in front, on two oblique planes. Sampling
           // right at the exit would give a streak on the horizon
           // where a tiny change in pitch moves it hundreds of metres.
@@ -1283,9 +1293,13 @@ export function postMaterial() {
           cloud = air.zx + air.y * vec2(-1.42, -0.9);
           float swirl = texture2D(tMist, cloud * 0.013 + wind.yx * 1.76).r;
           float k = (folds * 0.62 + swirl * 0.38 - 0.5) * (1.0 - smoothstep(7.0, 23.0, h));
-          float haze = 1.0 - exp(-length(ray) * max(0.0, path) * (0.044 + 0.049 * k));
+          float haze = 1.0 - exp(-length(ray) * max(0.0, path) * (0.021 + 0.028 * k));
           vec3 tint = uMistTint.xyz * (1.0 + 0.146 * k);
-          return mix(colour, tint, skirt * haze);
+          // Looking down through a thinning hole, a chimney may be
+          // only ten metres away while its foundations are sixty below.
+          float deep = smoothstep(13.0, 51.0, -b * scale)
+            * smoothstep(-16.0, 4.0, h) * (1.0 - smoothstep(28.0, 43.0, h));
+          return mix(colour, tint, mix(skirt * haze, 0.96, deep));
         }
         float shore = 1.0 - smoothstep(-116.0, -34.0, p.y);
         float weather = texture2D(tMist, p / vec2(276.0, 191.0) + uMistEye.w * vec2(0.0043, 0.0013)).a;
@@ -1322,8 +1336,27 @@ export function postMaterial() {
           float depth = abs(along) < 0.00001
             ? pow(max(0.0, 1.0 - a*a), 2.0) * (reach - 2.6)
             : (bank(b) - bank(a)) / along;
-          vec3 vapour = vec3(0.36, 0.44, 0.55) + uv.y * vec3(0.17, 0.19, 0.21);
-          c = mix(c, vapour, uCloud * (1.0 - exp(-max(0.0, depth) * 0.36)));
+          // Thin streamers blow across the suspension ropes. Preserve
+          // contrast on nearby steel, even in the middle of the bank.
+          vec2 pos = (uDrift * vec3(uv, 1.0)).xy * min(28.0, reach * 0.53)
+                   + vec2(uDrift[0].z, uDrift[1].z);
+          float billow = sin(pos.y * 0.28 + pos.x * 0.038 + sin(pos.x * 0.158))
+                       + 0.63 * sin(pos.y * 0.733 - pos.x * 0.108 + uDrift[2].z);
+          vec3 vapour = vec3(0.191, 0.256, 0.353) * (1.0 + 0.079 * billow)
+                      + uv.y * vec3(0.106, 0.126, 0.143);
+          float density = 0.026 + 0.089 * smoothstep(12.0, 56.0, depth) + 0.004 * billow;
+          c = mix(c, vapour, uCloud * (1.0 - exp(-max(0.0, depth) * density)));
+        }
+        if (uBeyond.x + uBeyond.y > 0.0 && metres > 5.0) {
+          // A thin layer well offshore, clear overhead and underfoot.
+          // The wind travels across the join at the same speed.
+          vec3 ray = normalize(uMistRays * vec3(vUv - 0.5, 1.0));
+          float wind = uBeyond.z;
+          float streak = sin(27.0*ray.y + 3.2*ray.x - wind*0.34 + sin(7.0*ray.z + wind*0.13));
+          float band = 1.0 - smoothstep(0.143, 0.464, abs(ray.y));
+          vec3 air = uHorizon * (1.04 + 0.046 * streak - 0.33 * ray.y);
+          c = mix(c, air, uBeyond.x * band * smoothstep(116.0, 680.0, metres));
+          c = mix(c, air + vec3(0.055, 0.065, 0.079), uBeyond.y * smoothstep(5.0, 45.0, metres));
         }
         c += uFlash;
         vec2 q = vUv - 0.5;

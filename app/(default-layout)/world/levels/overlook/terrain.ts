@@ -4,6 +4,7 @@
 // You stand in a notch at the top of a cliff. To the right a spur of rock
 // carries the camp; to the left a wooded shoulder. Below, a valley floor runs
 // down to the water; beyond that, open sea, islands, and far ranges.
+import { finish } from '../../engine/approach';
 import { BAY_LINE } from '../../engine/cable';
 import { BufferGeometry, Float32BufferAttribute } from 'three';
 import { type RGB, TAU, fbm, hash2, hex, lerp, mixRGB, noise2, ridged, rng, smooth } from '../../engine/math';
@@ -107,6 +108,9 @@ function coast(x: number, z: number, y: number) {
 
 export function heightAt(x: number, z: number) {
   let y = coast(x, z, heightWith(x, z, brinkZ));
+  // Let the mantle of rock run below the tide before the last ring.
+  const r2 = x * x + z * z;
+  if (r2 > 4640 * 4640) return lerp(y, SEA - 14, smooth(4640, 5110, Math.sqrt(r2)));
   if (z < 5) return y;
   // Ice rounded the back of the hill, leaving a pair of long rock ribs
   // and a shallow hanging valley between them. The line climbs the gap.
@@ -314,6 +318,10 @@ export function landColour(x: number, z: number, campFire: [number, number]): RG
 /** The terrain mesh: rings of vertices spreading from the viewpoint, so there
  *  is detail underfoot and big simple shapes on the horizon. */
 export function buildTerrain(campFire: [number, number]): BufferGeometry {
+  return finish(terrainStrips(campFire));
+}
+
+export function* terrainStrips(campFire: [number, number]): Generator<void, BufferGeometry> {
   const NA = 192;
   const radii: number[] = [];
   for (let r = 1; r < 5800; r *= 1.085) radii.push(r);
@@ -323,6 +331,7 @@ export function buildTerrain(campFire: [number, number]): BufferGeometry {
   const pz = new Float32Array(NR * NA);
   const col: RGB[] = new Array(NR * NA);
   for (let i = 0; i < NR; i++) {
+    if (i % 5 === 0) yield;
     for (let a = 0; a < NA; a++) {
       const ang = ((a + (hash2(i, a, 3) - 0.5) * 0.6) / NA) * TAU;
       const r = radii[i] * (1 + (hash2(i, a, 4) - 0.5) * 0.05);
@@ -333,6 +342,7 @@ export function buildTerrain(campFire: [number, number]): BufferGeometry {
     }
   }
   for (let i = 0; i < NR; i++) {
+    if (i % 5 === 0) yield;
     for (let a = 0; a < NA; a++) {
       const k = i * NA + a;
       const x = px[k];
@@ -376,6 +386,7 @@ export function buildTerrain(campFire: [number, number]): BufferGeometry {
     put(a);
   }
   for (let i = 0; i < NR - 1; i++) {
+    if (i % 5 === 0) yield;
     for (let a = 0; a < NA; a++) {
       const b = (a + 1) % NA;
       const v00 = i * NA + a;
@@ -403,7 +414,7 @@ export function buildTerrain(campFire: [number, number]): BufferGeometry {
 /** The sea's sheet: how many spokes it has, and how far out each of its rings is. */
 const SEA_SPOKES = 96;
 const SEA_RINGS: number[] = [0];
-for (let r = 24; r < 9000; r *= 1.13) SEA_RINGS.push(r);
+for (let r = 24; r < 34000; r *= 1.13) SEA_RINGS.push(r);
 
 /** The sea: a flat fan of rings; the waves are made in the shader. */
 export function buildSea(): BufferGeometry {

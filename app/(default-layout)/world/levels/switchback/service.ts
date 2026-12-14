@@ -4,7 +4,7 @@
 import { clamp, lerp, rad, smooth } from '../../engine/math';
 import type { Footing } from '../../engine/solid';
 import type { Afield } from './afield';
-import { type P3, across, nearest } from './road';
+import { type P3, across, levelAt, nearest } from './road';
 import { busTurn, lineFrame } from './station';
 import { at, heightAt, nOf } from './terrain';
 import { BRIDGE, BRIDGE_Y, MAIN_T, RAIL_Y } from './town';
@@ -94,7 +94,7 @@ export function service({ loopWay, benchWay, road }: Pick<Afield, 'loopWay' | 'b
       const p = road[i];
       const [x, z] = across(road, i);
       const side = dir * 1.49 * smooth(0, 22, distance(end, p)) * (1 - smooth(BRIDGE[0] - 32, BRIDGE[0], nOf(p.x, p.z)));
-      line.push({ x: p.x + x * side, z: p.z + z * side, y: p.y });
+      line.push({ x: p.x + x * side, z: p.z + z * side, y: levelAt(p, side) });
     }
     line.push(street(MAIN_T, BRIDGE[1], BRIDGE_Y), street(MAIN_T, BRIDGE[2], BRIDGE_Y));
     return line;

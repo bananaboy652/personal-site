@@ -9,12 +9,15 @@
 // framed view of the bend is what it always was.
 import type { BufferGeometry } from 'three';
 import { Builder } from '../../engine/builder';
-import { type RGB, clamp, lerp, rad } from '../../engine/math';
+import { type RGB, clamp, lerp, rad, smooth } from '../../engine/math';
 import { Solid } from '../../engine/solid';
 import { EMBER } from './props';
-import { DESCENT, ROAD_HEAD, at, azOf, heightAt, nOf, polar, roadLift, tOf } from './terrain';
+import { ROAD_HEAD, formation, marks, way } from './alignment';
+import { at, azOf, heightAt, nOf, polar, tOf } from './terrain';
 
 export interface P3 {
+  /** Crossfall in metres per metre to the right of the centre line. */
+  bank?: number;
   x: number;
   y: number;
   z: number;
@@ -212,55 +215,16 @@ export function benchPath(ground: (x: number, z: number) => number, startY: numb
  *  lamps follow, with its corners rounded, laid clear of the land as it is
  *  drawn, and carried on as the town's main street. */
 export function descentPath(ground: (x: number, z: number) => number, streetEnd: number): P3[] {
-  // It begins where the bench road ends, heading the way that was heading, and sweeps round onto
-  // the old line where the first hairpin's straight began.
-  // Include the first straight through town so that the bend onto
-  // Main Street gets the same turning circle as the ones above it.
-  const [street, corner] = DESCENT[DESCENT.length - 1];
-  const start = corner + 36;
-  const nodes = [...ROAD_HEAD, ...DESCENT.slice(2), [street, start]].map(([t, n]) => at(t, n));
-  const line: [number, number][] = [];
-  const CUT = 16;
-  const straight = (a: [number, number], b: [number, number]) => {
-    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const parts = Math.max(1, Math.round(len / 9));
-    for (let k = line.length ? 1 : 0; k <= parts; k++) line.push([lerp(a[0], b[0], k / parts), lerp(a[1], b[1], k / parts)]);
-  };
-  let from = nodes[0];
-  for (let i = 1; i < nodes.length - 1; i++) {
-    const [p, c, q] = [nodes[i - 1], nodes[i], nodes[i + 1]];
-    const lin = Math.hypot(c[0] - p[0], c[1] - p[1]);
-    const lout = Math.hypot(q[0] - c[0], q[1] - c[1]);
-    const cut = Math.min(CUT, lin * 0.45, lout * 0.45);
-    const a: [number, number] = [c[0] - ((c[0] - p[0]) / lin) * cut, c[1] - ((c[1] - p[1]) / lin) * cut];
-    const b: [number, number] = [c[0] + ((q[0] - c[0]) / lout) * cut, c[1] + ((q[1] - c[1]) / lout) * cut];
-    straight(from, a);
-    // A quadratic here pinched down to less than a lane's width at
-    // the apex. Set out a circular bend tangent to both straights.
-    // Even at the sharpest the centre line has a radius of 6.53 m.
-    const tx = (c[0] - p[0]) / lin, tz = (c[1] - p[1]) / lin;
-    const ux = (q[0] - c[0]) / lout, uz = (q[1] - c[1]) / lout;
-    const turn = Math.atan2(tx * uz - tz * ux, tx * ux + tz * uz);
-    const count = Math.max(7, Math.ceil(Math.abs(turn) / rad(12)));
-    const r = cut / Math.tan(turn / 2);
-    for (let k = 1; k < count; k++) {
-      const d = turn * k / count;
-      const along = r * Math.sin(d), over = r * (1 - Math.cos(d));
-      line.push([a[0] + tx * along - tz * over, a[1] + tz * along + tx * over]);
-    }
-    line.push(b);
-    from = b;
-  }
-  straight(from, nodes[nodes.length - 1]);
+  const last = way[way.length - 1];
+  const street = last.t, start = last.n;
+  const line = way.map(p => at(p.t, p.n));
   const pts: P3[] = line.map(([x, z], i) => {
     const d = line[Math.min(i + 1, line.length - 1)];
     const p = line[Math.max(i - 1, 0)];
     const len = Math.hypot(d[0] - p[0], d[1] - p[1]) || 1;
     const sx = (-(d[1] - p[1]) / len) * 3.8;
     const sz = ((d[0] - p[0]) / len) * 3.8;
-    // (its head lies low, level with the bench road: see roadLift)
-    const lift = roadLift(Math.hypot(x - nodes[0][0], z - nodes[0][1]));
-    return { x, z, y: Math.max(heightAt(x, z) + lift, ground(x, z) + 0.3, ground(x + sx, z + sz) + 0.3, ground(x - sx, z - sz) + 0.3) };
+    return { x, z, y: Math.max(formation(way[i].s, heightAt(x, z)), ground(x, z) + 0.3, ground(x + sx, z + sz) + 0.3, ground(x - sx, z - sz) + 0.3) };
   });
   // fill the sharpest dips: nothing lies far below the line between its neighbours
   for (let pass = 0; pass < 3; pass++) for (let i = 1; i < pts.length - 1; i++) pts[i].y = Math.max(pts[i].y, (pts[i - 1].y + pts[i + 1].y) / 2 - 0.6);
@@ -283,20 +247,6 @@ export function descentPath(ground: (x: number, z: number) => number, streetEnd:
       pts[i - 1].y = Math.max(pts[i - 1].y, pts[i].y - d1 * ((pts[i + 1].y - pts[i].y) / d2 + (d1 + d2) / (2 * CREST)));
     }
   }
-  // and it is laid in shorter lengths than it was surveyed in, each a little way round the curve
-  // from the last, so that no one joint is much of a bend, up and down or side to side
-  for (let i = pts.length - 2; i >= 2; i--) {
-    if (gap(i) < 6) continue;
-    const [p0, p1, p2, p3] = [pts[i - 1], pts[i], pts[i + 1], pts[Math.min(i + 2, pts.length - 1)]];
-    const mid = (a: number, b: number, c: number, d: number) => (-a + 9 * b + 9 * c - d) / 16;
-    const x = mid(p0.x, p1.x, p2.x, p3.x);
-    const z = mid(p0.z, p1.z, p2.z, p3.z);
-    const len = gap(i);
-    const sx = (-(p2.z - p1.z) / len) * 3.8;
-    const sz = ((p2.x - p1.x) / len) * 3.8;
-    const y = Math.max(mid(p0.y, p1.y, p2.y, p3.y), ground(x, z) + 0.3, ground(x + sx, z + sz) + 0.3, ground(x - sx, z - sz) + 0.3);
-    pts.splice(i + 1, 0, { x, y, z });
-  }
   // (the foot of a slope is a curve too: a hollow sharper than this is filled)
   for (let pass = 0; pass < 4; pass++) {
     for (let i = 3; i < pts.length - 1; i++) {
@@ -305,10 +255,15 @@ export function descentPath(ground: (x: number, z: number) => number, streetEnd:
       pts[i].y = Math.max(pts[i].y, chord - (d1 * d2) / (2 * 35));
     }
   }
-  // The midpoint samples above can pick up a little corner of the
-  // hillside. Carry it out into a grade too, without moving the joints.
-  for (let i = 2; i < pts.length - 2; i++) pts[i + 1].y = Math.max(pts[i + 1].y, pts[i].y - gap(i) * STEEP);
-  for (let i = pts.length - 2; i > 2; i--) pts[i].y = Math.max(pts[i].y, pts[i + 1].y - gap(i) * STEEP);
+  // Run the outside wheel higher through an arc. Spread the roll over
+  // a few car lengths on entry and exit, easing it flat at the junctions.
+  for (let i = 3; i < pts.length - 3; i++) {
+    const [ux, uz] = across(pts, i - 3), [vx, vz] = across(pts, i + 3);
+    const bend = Math.atan2(ux * vz - uz * vx, ux * vx + uz * vz) / (way[i + 3].s - way[i - 3].s);
+    const fade = smooth(32, 65, way[i].s) * smooth(0, 24, way[way.length - 1].s - way[i].s)
+      * smooth(6, 25, Math.abs(way[i].s - way[marks[17]].s));
+    pts[i].bank = -clamp(bend * 2.35, -0.084, 0.084) * fade;
+  }
   // and straight on down the town's main street, lying on the ground
   const end = pts[pts.length - 1];
   for (let n = start + 9; n < streetEnd + 9; n += 9) {
@@ -320,16 +275,22 @@ export function descentPath(ground: (x: number, z: number) => number, streetEnd:
 
 /** Where on a centre line a point is nearest to: which piece, how far along it, and the height there. */
 export function nearest(pts: P3[], x: number, z: number): { i: number; k: number; y: number; d: number } {
-  let best = { i: 0, k: 0, y: pts[0].y, d: Infinity };
+  const best = { i: 0, k: 0, y: pts[0].y, d: Infinity };
   for (let i = 0; i < pts.length - 1; i++) {
     const a = pts[i];
     const b = pts[i + 1];
     const dx = b.x - a.x;
     const dz = b.z - a.z;
     const k = clamp(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1));
-    const d = Math.hypot(x - a.x - dx * k, z - a.z - dz * k);
-    if (d < best.d) best = { i, k, y: lerp(a.y, b.y, k), d };
+    const d = (x - a.x - dx * k) ** 2 + (z - a.z - dz * k) ** 2;
+    if (d < best.d) {
+      best.i = i;
+      best.k = k;
+      best.d = d;
+      best.y = lerp(a.y, b.y, k);
+    }
   }
+  best.d = Math.sqrt(best.d);
   return best;
 }
 
@@ -340,6 +301,8 @@ export function across(pts: P3[], i: number): [number, number] {
   const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
   return [-(b.z - a.z) / len, (b.x - a.x) / len];
 }
+
+export const levelAt = (p: P3, across: number) => p.y + (p.bank ?? 0) * across;
 
 type V = [number, number, number];
 
@@ -366,7 +329,7 @@ export function ribbon(b: Builder, pts: P3[], width: number, color: RGB, lift = 
     const [bx, bz] = across(pts, i + 1);
     const len = Math.hypot(q.x - p.x, q.z - p.z);
     // (a tile to seven metres both ways: a wide road takes two across)
-    b.quad([p.x - ax * h, p.y + lift, p.z - az * h], [p.x + ax * h, p.y + lift, p.z + az * h], [q.x + bx * h, q.y + lift, q.z + bz * h], [q.x - bx * h, q.y + lift, q.z - bz * h], [0, v, Math.max(1, Math.round(width / 7)), v + len / 7], color);
+    b.quad([p.x - ax * h, levelAt(p, -h) + lift, p.z - az * h], [p.x + ax * h, levelAt(p, +h) + lift, p.z + az * h], [q.x + bx * h, levelAt(q, +h) + lift, q.z + bz * h], [q.x - bx * h, levelAt(q, -h) + lift, q.z - bz * h], [0, v, Math.max(1, Math.round(width / 7)), v + len / 7], color);
     v += len / 7;
   }
 }
@@ -389,7 +352,7 @@ export function ribbon(b: Builder, pts: P3[], width: number, color: RGB, lift = 
  *  builder was last used for. They were once laid with whatever it had last
  *  been turned and moved by still on it: the bench road's and the airstrip's
  *  lay about the hillside as loose slabs, and both roads had bare edges.) */
-export function banks(b: Builder, pts: P3[], width: number, color: RGB, ground: (x: number, z: number) => number, out = 3.8, ridge?: (p: P3, i: number) => number) {
+export function banks(b: Builder, pts: P3[], width: number, color: RGB, ground: (x: number, z: number) => number, out = 3.8, ridge?: (p: P3, i: number) => number, span?: { begin: number; end: number }) {
   b.reset();
   const h = width / 2;
   /** how far out from the edge the bank comes down to the land, at a place */
@@ -412,7 +375,7 @@ export function banks(b: Builder, pts: P3[], width: number, color: RGB, ground: 
     const up = ridge ? ridge(p, i) * (0.48 + 0.22 * Math.sin(i * 1.9 + s * 1.3) * Math.cos(i * 0.7 - s)) : 0;
     const ex = p.x + ax * h * s;
     const ez = p.z + az * h * s;
-    return [lerp(ex, fx, k), lerp(p.y, fy, k) + Math.max(0, up), lerp(ez, fz, k)];
+    return [lerp(ex, fx, k), lerp(levelAt(p, h * s), fy, k) + Math.max(0, up), lerp(ez, fz, k)];
   };
   const grit: RGB = [color[0] * 0.78, color[1] * 0.8, color[2] * 0.84];
   // (The snow on them is laid by the metre, as it is on the land beside them: so much of a tile across
@@ -424,9 +387,10 @@ export function banks(b: Builder, pts: P3[], width: number, color: RGB, ground: 
     const [p, q] = [pts[i], pts[i + 1]];
     const [ax, az] = across(pts, i);
     const [bx, bz] = across(pts, i + 1);
+    if (span && i >= span.begin && i < span.end) continue;
     const v1 = v + Math.hypot(q.x - p.x, q.z - p.z) * US;
     for (const s of [-1, 1]) {
-      const [e0, e1]: [number, number, number][] = [[p.x + ax * h * s, p.y, p.z + az * h * s], [q.x + bx * h * s, q.y, q.z + bz * h * s]];
+      const [e0, e1]: [number, number, number][] = [[p.x + ax * h * s, levelAt(p, s * h), p.z + az * h * s], [q.x + bx * h * s, levelAt(q, s * h), q.z + bz * h * s]];
       const [c0, c1] = [crest(p, i, ax, az, s), crest(q, i + 1, bx, bz, s)];
       const [f0, f1] = [foot(p, ax, az, s), foot(q, bx, bz, s)];
       const [ue, uf] = [1.05 * US, -Math.hypot(f0[0] - c0[0], f0[2] - c0[2]) * US];
@@ -513,7 +477,6 @@ export function loopWorks(conc: Builder, snow: Builder, hull: Hull, loop: Loop, 
   const cB: RGB = [0.86, 0.89, 0.98];
   const T = 0.55;                    // how thick the slab is
   const K = PARAPET;
-  type V = [number, number, number];
   const up = (v: V, d: number): V => [v[0], v[1] + d, v[2]];
   for (let i = 0; i < pts.length - 1; i++) {
     const [p, q] = [pts[i], pts[i + 1]];

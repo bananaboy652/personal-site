@@ -3,7 +3,7 @@
 import { type DataTexture, LinearFilter, LinearMipmapLinearFilter } from 'three';
 import { CELL, COLS, advance, cellXY, fontAtlas, glyphSize, runeRows, shift } from '../../engine/font';
 import { type RGB, fbm, hash2, hex, rng, smooth } from '../../engine/math';
-import { makeTexture, ramp } from '../../engine/textures';
+import { makeTexture, paintTiles, ramp } from '../../engine/textures';
 
 const pal = (...c: string[]) => c.map(hex);
 type Px = [number, number, number, number];
@@ -348,25 +348,11 @@ function scud() {
   return t;
 }
 
+const tiles = {
+  bents, scud, gravel, tarmac, concrete, roughcast, plaster, felt,
+  paint, latticeFar, chainlink, grate, drystone, glazing, signs, chart, cargo,
+};
+export type RelayTextures = Record<keyof typeof tiles, DataTexture>;
 export function relayTextures() {
-  return {
-    bents: bents(),
-    scud: scud(),
-    gravel: gravel(),
-    tarmac: tarmac(),
-    concrete: concrete(),
-    roughcast: roughcast(),
-    plaster: plaster(),
-    felt: felt(),
-    paint: paint(),
-    latticeFar: latticeFar(),
-    chainlink: chainlink(),
-    grate: grate(),
-    drystone: drystone(),
-    glazing: glazing(),
-    signs: signs(),
-    chart: chart(),
-    cargo: cargo(),
-  };
+  return paintTiles(tiles);
 }
-export type RelayTextures = Record<keyof ReturnType<typeof relayTextures>, DataTexture>;

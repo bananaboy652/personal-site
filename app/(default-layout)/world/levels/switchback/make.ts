@@ -8,6 +8,7 @@
 // Nothing here is solid by being drawn. What can be stood on or walked into is
 // said separately (Batch.col, Batch.fence), as plain undrawn shapes, so that a
 // walker never snags on a moulding or a table leg.
+import { finish } from '../../engine/approach';
 import { type BufferGeometry, Mesh, type Object3D, type ShaderMaterial } from 'three';
 import { type BakedLight, Builder } from '../../engine/builder';
 import { CELL, COLS, ROWS, advance, cellXY, glyphSize, shift } from '../../engine/font';
@@ -123,9 +124,14 @@ export class Batch {
   /** Make the meshes (their lamp light worked in) and hang them on `parent`; hand what is solid to
    *  `solid`. `place` puts each where it belongs, for things built in a space of their own. */
   finish(parent: Object3D, solid?: Solid | null, place?: (m: Mesh) => void): Mesh[] {
+    return finish(this.layers(parent, solid, place));
+  }
+
+  *layers(parent: Object3D, solid?: Solid | null, place?: (m: Mesh) => void) {
     const out: Mesh[] = [];
-    this.b.forEach((b, name) => {
-      if (!b.triangles) return;
+    for (const [name, b] of this.b) {
+      if (!b.triangles) continue;
+      yield;
       const mat = this.mats[name];
       if (mat.defines && 'BAKED' in mat.defines) b.bake(this.lights);
       const m = new Mesh(b.build(), mat);
@@ -133,7 +139,7 @@ export class Batch {
       place?.(m);
       parent.add(m);
       out.push(m);
-    });
+    }
     if (solid) this.solidify(solid, place);
     return out;
   }

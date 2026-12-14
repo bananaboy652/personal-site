@@ -100,7 +100,7 @@ export class Runtime {
   private notBefore = 0;
   /** Escape has been asked of the browser for as long as the screen is filled (keys) */
   private escape = false;
-  private touches = new Map<number, { role: 'move' | 'look' | 'jump' | 'hook' | 'dash' | 'button' | 'lever'; spot: TouchSpot | null; x0: number; y0: number; x: number; y: number; t0: number; far: number }>();
+  private touches = new Map<number, { role: 'move' | 'look' | 'jump' | 'hook' | 'dash' | 'deploy' | 'button' | 'lever'; spot: TouchSpot | null; x0: number; y0: number; x: number; y: number; t0: number; far: number }>();
   /** reads the phone's notch and home-bar margins (see insets()) */
   private probe: HTMLElement | null = null;
   private timers: number[] = [];
@@ -182,11 +182,11 @@ export class Runtime {
 
   /** `mood` is one the address asked for: the opening ends in the mood the world rests in, so if another
    *  of its moods was asked for, the opening is left out and the world simply shows that one. */
-  private mount(def: WorldDef, mod: Awaited<ReturnType<WorldDef['load']>>, kind: IntroKind, mood?: string) {
-    const level = new mod.default(this.engine);
+  private mount(def: WorldDef, mod: Awaited<ReturnType<WorldDef['load']>>, kind: IntroKind, mood?: string, through = false) {
+    const level = this.engine.arrive(def.id, mod);
     this.level = level;
     this.world = def.id;
-    this.engine.setLevel(level);
+    this.engine.setLevel(level, undefined, through);
     this.frame();
     if (mood && mood !== level.mood && level.moods?.some(([name]) => name === mood)) kind = 'none';
     level.intro(kind);
@@ -200,8 +200,14 @@ export class Runtime {
   go(id: string, via?: Passage) {
     const def = WORLDS.find((w) => w.id === id);
     if (!def) return;
+    if (this.travelling && via) return;
     this.passage = via ? { id, via } : undefined;
-    if (this.onNavigate && def.path !== window.location.pathname) this.onNavigate(def.path);
+    // A crossing already has the destination module on approach.
+    // Keep moving without waiting for the portfolio below to load.
+    if (via && this.level?.walk?.links?.some(l => l.via === via)) {
+      void this.travel(def.id);
+      if (this.onNavigate && def.path !== window.location.pathname) this.onNavigate(def.path);
+    } else if (this.onNavigate && def.path !== window.location.pathname) this.onNavigate(def.path);
     else void this.travel(def.id);
   }
 
@@ -217,6 +223,7 @@ export class Runtime {
     const via = this.passage?.id === id ? this.passage.via : undefined;
     this.passage = undefined;
     this.travelling = true;
+    this.engine.passing = !!via && !!this.level?.walk?.links?.some(l => l.via === via && l.to === id);
     this.onChange?.();
     try {
       await this.cross(def, via);
@@ -225,6 +232,7 @@ export class Runtime {
       this.onFailure(reason);
       return;
     } finally {
+      this.engine.passing = false;
       this.travelling = false;
       if (!this.disposed) this.onChange?.();
     }
@@ -240,23 +248,25 @@ export class Runtime {
     const mod = await def.load();
     if (this.disposed) return;
     const walking = e.exploring;
+    const from = walking ? this.level?.walk?.links?.find(l => l.via === via && l.to === def.id) : undefined;
     const crossing = walking && via === 'lift' ? this.level?.walk?.lift?.passage() : undefined;
     const car = walking && via ? this.level?.walk?.services?.find(l => l.bay.via === via) : undefined;
-    if (!crossing) {
+    if (!crossing && !from) {
+      e.passing = false;
       if (!car) e.audio.ui('travel');
       await e.fadeTo(1, this.lost ? 0 : car ? 0.361 : 0.9);
       if (this.disposed) return;
     }
     const transit = car?.passage();
     this.level = null;
-    e.releaseLevel();
+    e.releaseLevel(!!(crossing || (from && from.via !== 'sky')));
     // Escape during the fade has already handed the mouse and screen
     // back to the page. Do not put the visitor back on foot unasked.
     const again = walking && this.exploring;
     const kind: IntroKind = !e.settings.motion ? 'none' : again ? 'quick' : 'full';
-    this.mount(def, mod, crossing ? 'none' : kind);
-    if (!crossing && !car) e.audio.ui('arrive');
-    if (again && this.exploring && !this.lost) e.enterExplore(via, crossing, transit);
+    this.mount(def, mod, crossing || from ? 'none' : kind, undefined, !!from);
+    if (!from && !crossing && !car) e.audio.ui('arrive');
+    if (again && this.exploring && !this.lost) e.enterExplore(via, crossing, transit, from);
   }
 
   /** Play the current world's opening again, from the top. */
@@ -439,7 +449,15 @@ export class Runtime {
         if (down && e.explore.vehicle) this.tune();
         c.hook = down && !e.explore.vehicle && !e.down;
         break;
-      case 'c': case 'control': c.up = down ? -1 : c.up < 0 ? 0 : c.up; break;
+      case 'x': case 'c':
+        if (!e.player.flying) {
+          if (down && !e.explore.vehicle && !e.down && !e.inScope)
+            c.deploy = key.toLowerCase() === 'x' ? 'wing' : 'chute';
+          break;
+        }
+        if (key.toLowerCase() === 'x') return false;
+        // falls through
+      case 'control': c.up = down ? -1 : c.up < 0 ? 0 : c.up; break;
       case ' ':
         c.jump = down;
         c.up = e.player.flying ? v : c.up < 0 ? c.up : 0;
@@ -660,7 +678,7 @@ export class Runtime {
         const hud = e.hud;
         const [fx, fy] = e.frameXY(ev.clientX, ev.clientY);
         const spot = hud.menu ? null : hud.touchSpot(fx, fy);
-        const t = { role: 'look' as 'move' | 'look' | 'jump' | 'hook' | 'dash' | 'button' | 'lever', spot, x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY, t0: performance.now(), far: 0 };
+        const t = { role: 'look' as 'move' | 'look' | 'jump' | 'hook' | 'dash' | 'deploy' | 'button' | 'lever', spot, x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY, t0: performance.now(), far: 0 };
         const moving = Array.from(this.touches.values()).some((o) => o.role === 'move');
         if (spot === 'throttle') {
           t.role = 'lever';
@@ -670,6 +688,10 @@ export class Runtime {
           // Like Jump these are also a surface to look around on.
           t.role = spot;
           this.walkKey(spot === 'dash' ? 'q' : 'r', true);
+        } else if (spot === 'chute' || spot === 'wing') {
+          // A press, not a held key. Keep taking look gestures on the button.
+          t.role = 'deploy';
+          this.walkKey(spot === 'wing' ? 'x' : 'c', true);
         } else if (spot === 'jump') {
           // (the same thumb can go on to look about; the button stays down until it lifts)
           t.role = 'jump';
@@ -707,6 +729,7 @@ export class Runtime {
         e.controls.f = 0;
         return;
       }
+      if (t.role === 'deploy') return;
       if (t.role === 'dash' || t.role === 'hook') {
         this.walkKey(t.role === 'dash' ? 'q' : 'r', false);
         return;

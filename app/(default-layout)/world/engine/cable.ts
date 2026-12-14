@@ -53,7 +53,14 @@ export class Survey {
     const level = this.y + (top ? RISE : 0);
     const cut = level - 1.17 - (top ? 3.4 * smooth(8, 39, d) : 0);
     const bench = 1 - smooth(15, top ? 50 : 44, Math.max(u, Math.abs(d) * 0.8));
-    const y = lerp(height, cut, bench);
+    let y = lerp(height, cut, bench);
+    // The saddle has the same rocky bottom on both maps. The line
+    // passes high enough over it to dive underneath the maintenance walk.
+    const saddle = smooth(76, 25, Math.abs(s - RUN / 2)) * smooth(56, 18, u);
+    if (saddle > 0) {
+      const ridge = 0.62 * Math.sin(s * 0.207 + u * 0.164) + 1.24 * Math.sin(s * 0.079 - u * 0.197);
+      y = lerp(y, this.y + floorAt(s) - 18.3 + ridge + 0.012 * u * u, saddle);
+    }
     if (d < 0) return y;
     const clearance = this.y + floorAt(s) - 1.15 - 8 * smooth(6, 49, d);
     return lerp(Math.min(clearance, y), y, smooth(7, 28, u));
@@ -63,7 +70,7 @@ export class Survey {
     const s = this.along(x, z);
     if (s < -14 || s > RUN + 15) return false;
     const u = this.across(x, z);
-    return Math.abs(u - 0.5) < (Math.min(s, RUN - s) < 15 ? 10 : 6.5);
+    return Math.abs(u - 0.5) < (Math.min(s, RUN - s) < 15 ? 10 : 6.5 + 13.6 * smooth(63, 24, Math.abs(s - RUN / 2)));
   }
 }
 
