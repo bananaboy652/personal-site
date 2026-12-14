@@ -109,6 +109,7 @@ export class Fall {
     this.object.visible = true;
     // (the faster the fall, the longer they are drawn: at full tilt a good fourteen metres)
     const reach = 3 + 12 * k;
+    const intensity = Math.pow(k, 1.15);
     const { at, pos, col } = this;
     for (let i = 0; i < COUNT; i++) {
       const o = i * 3;
@@ -142,7 +143,10 @@ export class Fall {
       pos[p + 5] = at[o + 2] + dz * len;
       // bright at the end that leads (the upper one, as it goes up past the eye), dying away down its length;
       // and brought up out of nothing as it is first come upon, far ahead
-      const b = Math.pow(k, 1.15) * this.lit[i] * smooth(AHEAD + 8, AHEAD - 12, s) * smooth(-BEHIND, -BEHIND + 6, s);
+      // In sustained flight leave a clear line towards the next
+      // hook. Let the closest air flick by the edges of the lens.
+      const light = rig ? 1 - 0.88 * smooth(0.35, 1.5, s / Math.max(0.1, off)) : 1;
+      const b = light * intensity * this.lit[i] * smooth(AHEAD + 8, AHEAD - 12, s) * smooth(-BEHIND, -BEHIND + 6, s);
       col[p] = TINT[0] * b;
       col[p + 1] = TINT[1] * b;
       col[p + 2] = TINT[2] * b;

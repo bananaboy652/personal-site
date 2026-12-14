@@ -382,7 +382,9 @@ export class Hud {
     }
     // Selection is immediate. Let the dot change colour first, then
     // sound the little note if the eye actually comes to rest here.
-    const dwell = 0.093;
+    // The moon and the beacon can sit dead ahead on a long glide.
+    // Keep them usable without ringing and putting type over the gap.
+    const dwell = hover?.dir && e.player.flight.mode === 'wing' ? Infinity : 0.093;
     if (hover && this.hoverT < dwell && this.hoverT + dt >= dwell && !hover.quiet?.()) e.audio.ui('hover');
     this.hoverT += dt;
     if (!this.menu && !talking && !e.resting && !(ex.vehicle && !ex.seat)) {
