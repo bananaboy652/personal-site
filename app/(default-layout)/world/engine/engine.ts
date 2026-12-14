@@ -25,6 +25,7 @@ import { AudioEngine, type AudioSpec } from './audio';
 import { type Deck, Ground } from './deck';
 import { Hud, isHidden } from './hud';
 import { Knife } from './knife';
+import { Horizon } from './horizon';
 import { Skyline } from './skyline';
 import { Approach, type LevelModule } from './approach';
 import { worldOf } from './worlds';
@@ -110,6 +111,8 @@ export interface Walk {
   solid: Solid;
   /** the height of open water, if there is any: below it you swim */
   water?: number;
+  /** Below this height, the terrain is generated as far as anyone goes. */
+  openBelow?: number;
   /** Rising air in metres per second at the harness. */
   updraft?(x: number, y: number, z: number): number;
   /** A swimmer rides the surface drawn under their head. */
@@ -372,6 +375,7 @@ export class Engine {
   readonly player = new Player();
   private steps = new Steps();
   private grapple = new Line();
+  private horizon = new Horizon();
   /** what a long drop looks and sounds like (fall.ts) */
   readonly fall = new Fall();
   /** what somebody who has hopped their way up to the most that hopping gives has in their hand (knife.ts) */
@@ -1222,6 +1226,7 @@ export class Engine {
     this.hud.clearToasts();
     this.hud.menu = null;
     const pl = this.player;
+    this.horizon = new Horizon();
     pl.eye = w.eye ?? 1.62;
     pl.flying = false;
     const car = via && w.services?.find(s => s.bay.via === via);
@@ -1633,6 +1638,24 @@ export class Engine {
       this.dropLine();
     }
     w.tick?.(dt, pl, v);
+    if (dt > 0 && !pl.flying && !this.free.on && !this.carry && this.lying.t <= 0
+        && this.horizon.step(dt, pl.x, pl.y, pl.z, w.openBelow)) {
+      const { dx, dy, dz } = this.horizon;
+      // Take the pilot's craft and anything close enough to jump to,
+      // including a plane they just stepped out of.
+      for (const craft of w.vehicles ?? []) {
+        if (craft === v || Math.hypot(pl.x - craft.x, pl.y - craft.y, pl.z - craft.z) < 150) {
+          craft.translate(dx, dy, dz);
+        }
+      }
+      pl.x += dx;
+      pl.y += dy;
+      pl.z += dz;
+      this.riding?.hold(pl);
+      if (dy) this.grapple.rejoin(pl);
+      else this.grapple.translate(pl, null, dx, dy, dz);
+      return;
+    }
     if (dt > 0) {
       let next: string | undefined;
       if (!v && !pl.flying && !this.free.on && !this.carry && this.lying.t <= 0) {
@@ -1861,14 +1884,21 @@ export class Engine {
     u.uFade.value = f.v;
     u.uCloud.value = ex.on && w?.lift ? w.lift.mist(this.camera, u.uAlong.value, u.uDrift.value) : 0;
     const mist = this.level?.mistLayer;
-    if (mist && (mist.kind === 'coast' || Math.abs(this.camera.position.y - mist.y) < 48)) {
+    const bank = mist && (mist.kind === 'coast' || Math.abs(this.camera.position.y - mist.y) < 48);
+    const { haze, cloud } = this.horizon;
+    const far = ex.on && !this.free.on && !this.player.flying && (haze > 0 || cloud > 0);
+    u.uBeyond.value.set(far ? haze : 0, far ? cloud : 0, this.time);
+    if (far) u.uHorizon.value.copy(this.shared.uHorCool.value).lerp(this.shared.uHorWarm.value, 0.21);
+    if (bank || far) {
       this.camera.updateMatrixWorld();
       const { x, y, z } = this.camera.position;
       const m = this.camera.matrixWorld.elements, p = this.camera.projectionMatrix.elements;
       u.uMistRays.value.set(2 * m[0] / p[0], 2 * m[4] / p[5], -m[8],
                           2 * m[1] / p[0], 2 * m[5] / p[5], -m[9],
                           2 * m[2] / p[0], 2 * m[6] / p[5], -m[10]);
-      u.uMistEye.value.set(x, y - mist.y, z, this.time);
+      if (bank) u.uMistEye.value.set(x, y - mist.y, z, this.time);
+    }
+    if (bank) {
       u.uMistTint.value.set(mist.tint.x, mist.tint.y, mist.tint.z, mist.kind === 'hill' ? 2 : 1);
       u.tMist.value = mist.clouds;
     } else {

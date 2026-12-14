@@ -716,6 +716,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     });
     this.walk = {
       solid: this.solid,
+      openBelow: CLOUD,
       links: [galleryLink(EXCHANGE, false), tailrace(CONDUIT, false), this.gate.skyline(this.id, this.root, [24, 54, 40, -9])],
       updraft: (x, y, z) => this.exchange?.air(x, y, z) ?? 0,
       eye: 1.7,

@@ -180,7 +180,12 @@ function land(x: number, z: number, n: number, t: number) {
 }
 
 export function heightAt(x: number, z: number) {
+  // High snowfields flatten into one continuous sheet beyond the
+  // last ridges. Both sides of the divide are at the same elevation.
+  const r2 = x * x + z * z;
+  if (r2 >= 9010 * 9010) return 48;
   const y = hill(x, z);
+  if (r2 > 7800 * 7800) return lerp(y, 48, smooth(7800, 9010, Math.sqrt(r2)));
   return shoulder(tOf(x, z), nOf(x, z), PASS_LINE.grading(x, z, y));
 }
 
@@ -262,6 +267,7 @@ export function* terrainStrips(): Generator<void, BufferGeometry> {
   const NA = 192;
   const radii: number[] = [];
   for (let r = 1; r < 9600; r *= 1.085) radii.push(r);
+  radii.push(9910, 10800, 12000, 13800, 16100, 19200, 23400, 29300);
   const NR = radii.length;
   const px = new Float32Array(NR * NA);
   const py = new Float32Array(NR * NA);
@@ -304,7 +310,7 @@ export function* terrainStrips(): Generator<void, BufferGeometry> {
       const slope = 1 - 1 / Math.sqrt(1 + sx * sx + sz * sz);
       const c = biome(x, z, slope, radii[i]);
       const j = 1.08 * (0.94 + 0.12 * hash2(i, a, 5));
-      col[k] = [c[0] * j, c[1] * j, c[2] * j];
+      col[k] = radii[i] > 9000 ? [0.83, 0.9, 1.06] : [c[0] * j, c[1] * j, c[2] * j];
     }
   }
   const pos: number[] = [];

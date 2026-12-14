@@ -462,16 +462,20 @@ export function cloudGeometry(): BufferGeometry {
   const cz = -40;
   const radii: number[] = [];
   for (let r = 46; r < 330; r += 13) radii.push(r);
-  while (radii[radii.length - 1] < 11500) radii.push(radii[radii.length - 1] * 1.21);
+  while (radii[radii.length - 1] < 30000) radii.push(radii[radii.length - 1] * 1.21);
   const SEG = 80;
   const pos: number[] = [];
   const amt: number[] = [];
   for (const r of radii) {
+    // Limit the twist to half a spoke per ring out on the plain.
+    // Turning it at a constant rate per metre folds the outer faces
+    // back over themselves, exposing the moor from above.
+    const turn = r < 330 ? r * 0.0007 : 0.231 + 0.16 * Math.log(r / 330);
     for (let k = 0; k < SEG; k++) {
       const a = (k / SEG) * Math.PI * 2;
       // (rings are skewed a little turn by turn so the mesh does not read as spokes)
-      const x = cx + Math.sin(a + r * 0.0007) * r;
-      const z = cz + Math.cos(a + r * 0.0007) * r;
+      const x = cx + Math.sin(a + turn) * r;
+      const z = cz + Math.cos(a + turn) * r;
       pos.push(x, 0, z);
       const depth = CLOUD - (r < 1800 ? heightAt(x, z) : -118);
       amt.push(clamp((depth - 1) / 13));

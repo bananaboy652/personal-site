@@ -352,7 +352,6 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   private loop: P3[] = [];
   private loopAt: number[] = [];
   private top = 0;
-  private safe = { x: 0, y: 0, z: 0, t: 0 };
   /** the fox, on foot: tagging along, leading the way up to the shrine, or settled there */
   private tag = { mode: 'home' as 'home' | 'tag' | 'lead' | 'shrine', leg: 0, wait: 0, moving: false, x: 0, y: 0, z: 0 };
   private r = rng(88);
@@ -608,8 +607,6 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     this.afield.explore(on);
     this.lift?.show(on);
     if (on) {
-      const pl = this.engine.player;
-      this.safe = { x: pl.x, y: pl.y, z: pl.z, t: 0 };
       if (this.fox.state === 'sit') this.tag.mode = 'tag';
       return;
     }
@@ -1935,13 +1932,6 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       Object.assign(m, { vx: pl.vx * 1.5, vy: 1 + pace * 0.22, vz: pl.vz * 1.5, still: false });
       empty(e.audio, e.camera, can.position, pace * 1.5);
     });
-    // (falling out of the world is not the end of anything: back to the last place stood on)
-    const s = this.safe;
-    if (pl.onGround && pl.y > FLOOR - 6) {
-      s.t += dt;
-      if (s.t > 0.8) Object.assign(s, { x: pl.x, y: pl.y, z: pl.z, t: 0 });
-    }
-    if (pl.y < FLOOR - 40) pl.place(s.x, s.y + 0.5, s.z, pl.yaw);
   }
 
   /** The summit tunnel turns about its middle whoever goes on past it (tunnel.ts): the walker, or what

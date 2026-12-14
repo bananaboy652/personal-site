@@ -108,6 +108,9 @@ function coast(x: number, z: number, y: number) {
 
 export function heightAt(x: number, z: number) {
   let y = coast(x, z, heightWith(x, z, brinkZ));
+  // Let the mantle of rock run below the tide before the last ring.
+  const r2 = x * x + z * z;
+  if (r2 > 4640 * 4640) return lerp(y, SEA - 14, smooth(4640, 5110, Math.sqrt(r2)));
   if (z < 5) return y;
   // Ice rounded the back of the hill, leaving a pair of long rock ribs
   // and a shallow hanging valley between them. The line climbs the gap.
@@ -411,7 +414,7 @@ export function* terrainStrips(campFire: [number, number]): Generator<void, Buff
 /** The sea's sheet: how many spokes it has, and how far out each of its rings is. */
 const SEA_SPOKES = 96;
 const SEA_RINGS: number[] = [0];
-for (let r = 24; r < 9000; r *= 1.13) SEA_RINGS.push(r);
+for (let r = 24; r < 34000; r *= 1.13) SEA_RINGS.push(r);
 
 /** The sea: a flat fan of rings; the waves are made in the shader. */
 export function buildSea(): BufferGeometry {

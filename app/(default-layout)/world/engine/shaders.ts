@@ -345,7 +345,11 @@ void main() {
   #endif
   vec3 col = mix(uTexAvg, t.rgb, fade) * vColor;
   #ifdef SHADE
-    col *= 1.0 - texture2D(uShade, vShade).r * vec3(1.0, 0.94, 0.835);
+    // On the coarse mip levels, clamping to the last row drags
+    // a tree's shadow for kilometres across the open snow.
+    vec2 inset = min(vShade, 1.0 - vShade);
+    float field = smoothstep(0.0, 0.01, min(inset.x, inset.y));
+    col *= 1.0 - field * texture2D(uShade, vShade).r * vec3(1.0, 0.94, 0.835);
   #endif
   #ifdef ROAD_SHADE
     // A soft footprint below the sill. Narrow, darker contacts
@@ -1213,6 +1217,8 @@ export function postMaterial() {
       uMistTint: { value: new Vector4(0, 0, 0, 0) },
       tMist: { value: null },
       uCloud: { value: 0 },
+      uBeyond: { value: v3() },
+      uHorizon: { value: v3() },
       uFlash: { value: v3() },
       uScope: { value: new Vector4(0.5, 0.5, 0.45, 0) },
       uAspect: { value: 1.6 },
@@ -1236,6 +1242,8 @@ export function postMaterial() {
       uniform vec4 uMistTint;
       uniform sampler2D tMist;
       uniform float uCloud;
+      uniform vec3 uBeyond;
+      uniform vec3 uHorizon;
       // Integral of (1 - x²)² over the part of a sightline in cloud.
       float bank(float x) {
         x = clamp(x, -1.0, 1.0);
@@ -1338,6 +1346,17 @@ export function postMaterial() {
                       + uv.y * vec3(0.106, 0.126, 0.143);
           float density = 0.026 + 0.089 * smoothstep(12.0, 56.0, depth) + 0.004 * billow;
           c = mix(c, vapour, uCloud * (1.0 - exp(-max(0.0, depth) * density)));
+        }
+        if (uBeyond.x + uBeyond.y > 0.0 && metres > 5.0) {
+          // A thin layer well offshore, clear overhead and underfoot.
+          // The wind travels across the join at the same speed.
+          vec3 ray = normalize(uMistRays * vec3(vUv - 0.5, 1.0));
+          float wind = uBeyond.z;
+          float streak = sin(27.0*ray.y + 3.2*ray.x - wind*0.34 + sin(7.0*ray.z + wind*0.13));
+          float band = 1.0 - smoothstep(0.143, 0.464, abs(ray.y));
+          vec3 air = uHorizon * (1.04 + 0.046 * streak - 0.33 * ray.y);
+          c = mix(c, air, uBeyond.x * band * smoothstep(116.0, 680.0, metres));
+          c = mix(c, air + vec3(0.055, 0.065, 0.079), uBeyond.y * smoothstep(5.0, 45.0, metres));
         }
         c += uFlash;
         vec2 q = vUv - 0.5;

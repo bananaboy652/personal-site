@@ -148,11 +148,12 @@ export class Line {
     pin.vz = -pin.vz;
   }
 
-  /** A train and its rider have changed origins together. The point
-   * on the coach is still local to it, only its world position changes. */
-  translate(p: Player, train: Object3D, dx: number, dy: number, dz: number) {
+  /** A train and its rider change origins together. Only the world
+   * position of a point on the coach changes. When the land itself
+   * loops round, shift the point on its surface too. */
+  translate(p: Player, train: Object3D | null, dx: number, dy: number, dz: number) {
     if (!this.which && !this.retract) return;
-    if (this.which && !this.onObject(train)) {
+    if (train && this.which && !this.onObject(train)) {
       this.which = null;
       this.retract = this.out = 0;
       this.object.visible = this.pulling = false;
@@ -162,6 +163,7 @@ export class Line {
     this.point.x += dx;
     this.point.y += dy;
     this.point.z += dz;
+    if (!train) this.shift(this.point);
     if (!p.motion.attached) return;
     const pin = p.motion.pin;
     pin.x += dx;

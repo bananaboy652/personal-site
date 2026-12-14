@@ -412,7 +412,7 @@ export class Low implements Api {
    *  three squares of it one inside another round the eye, the nearest cut fine, each kept to lines that
    *  stand still in the world. */
   private underfoot(cam: Vector3, under: number) {
-    this.floor.visible = under > 0.5;
+    this.floor.visible = under > 0.14;
     if (!this.floor.visible) return;
     const key = `${Math.round(cam.x / 12)},${Math.round(cam.z / 12)}`;
     if (key === this.moorAt) return;

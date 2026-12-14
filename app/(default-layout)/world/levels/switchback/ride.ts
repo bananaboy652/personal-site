@@ -845,12 +845,12 @@ export class Rail {
 
     /* ---- what stands still: the water, the moon's path on it, the far ranges, the tower ---- */
     const sea = new Builder();
-    const rings = [0, 60, 220, 700, 2000, 5200, 13000];
+    const rings = [0, 60, 220, 700, 2000, 5200, 13000, 29000];
     for (let i = 0; i < rings.length - 1; i++) {
       for (let j = 0; j < 20; j++) {
         const p = (rr: number, q: number): V => [Math.cos((q / 20) * TAU) * rr, WATER, Math.sin((q / 20) * TAU) * rr];
         const tone = (q: number): RGB => [0.02 + 0.045 * q, 0.035 + 0.07 * q, 0.07 + 0.11 * q];
-        const [ca, cb] = [tone(i / 5), tone((i + 1) / 5)];
+        const [ca, cb] = [tone(Math.min(1, i / 5)), tone(Math.min(1, (i + 1) / 5))];
         sea.quad(p(rings[i], j), p(rings[i], j + 1), p(rings[i + 1], j + 1), p(rings[i + 1], j), [0, 0, 1, 1], ca, ca, cb, cb);
       }
     }

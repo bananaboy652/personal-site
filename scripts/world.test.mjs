@@ -2035,3 +2035,50 @@ test('Either face of a lit doorway carries the pilot out over the next hill, eve
   p.flight.mode = 'wing';
   assert.equal(old.crossed(...l.point(14, -2, -2), p), false);
 });
+
+test('Snow, waves and cloud continue across the long way round without a hole in the footing', async () => {
+  const { Mesh } = await import('three');
+  const { Solid } = await world('engine/solid');
+  const { buildTerrain } = await world('levels/switchback/terrain');
+  const { buildSea, heightAt, SEA } = await world('levels/overlook/terrain');
+  const { cloudGeometry } = await world('levels/relay/land');
+  const snow = new Solid().add(new Mesh(buildTerrain()));
+  const sea = new Solid().add(new Mesh(buildSea()));
+  const mist = cloudGeometry();
+  const cloud = new Solid().add(new Mesh(mist));
+  for (const sign of [-1, 1]) for (let k = -10000; k <= 10000; k += 125) {
+    for (const [x, z] of [[k, sign * 10000], [sign * 10000, k]]) {
+      assert.ok(Math.abs(snow.floor(x, z) - 48) < 0.0001);
+      assert.ok(Math.abs(sea.floor(x, z) - SEA) < 0.0001);
+      assert.equal(cloud.floor(x, z), 0);
+    }
+  }
+  for (let i = 0; i < 80; i++) {
+    assert.ok(heightAt(5280 * Math.cos(i), 5280 * Math.sin(i)) < SEA);
+  }
+  // All rings must face up, even at their widest spacing.
+  const a = mist.attributes.position, t = mist.index;
+  for (let i = 0; i < t.count; i += 3) {
+    const [u, v, w] = [t.getX(i), t.getX(i + 1), t.getX(i + 2)];
+    const ny = (a.getZ(v) - a.getZ(u)) * (a.getX(w) - a.getX(u))
+      - (a.getX(v) - a.getX(u)) * (a.getZ(w) - a.getZ(u));
+    assert.ok(ny > 0);
+  }
+});
+
+test('A long flight keeps the last fraction of a metre and the moor keeps going below the weather', async () => {
+  const { Horizon } = await world('engine/horizon');
+  const rim = new Horizon();
+  assert.ok(!rim.step(0.02, -10000, 13, 9999.9));
+  assert.ok(rim.step(0.02, -10000.25, 13, 10001.6));
+  assert.deepEqual([rim.dx, rim.dy, rim.dz], [20000, 0, -20000]);
+  assert.ok(!rim.step(0.02, 10521, -117, -10555, -52));
+  assert.equal(rim.haze, 0);
+  assert.ok(rim.step(0.02, 31100, 29, -9987, -52));
+  assert.equal(rim.dx, -40000);
+  assert.ok(rim.step(0.02, 3, -266, 10));
+  assert.equal(rim.cloud, 1);
+  assert.equal(-266 + rim.dy, 834);
+  for (let i = 0; i < 90; i++) assert.ok(!rim.step(0.02, 3, 834 - 2 * i, 10));
+  assert.equal(rim.cloud, 0);
+});
