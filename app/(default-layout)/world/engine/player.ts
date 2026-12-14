@@ -171,7 +171,7 @@ export class Player {
     this.pitch = clamp(this.pitch - dy, -88, 88);
   }
 
-  update(dt: number, c: Controls, solid: Footing, water: number | null, ice = false) {
+  update(dt: number, c: Controls, solid: Footing, water: number | null, ice = false, updraft?: (x: number, y: number, z: number) => number) {
     this.splashed = false;
     this.footfall = false;
     this.gliding = false;
@@ -217,7 +217,7 @@ export class Player {
     const jump = c.jump || this.wanted > 0;
 
     const free = this.motion.start(this, c, dt);
-    this.flight.start(this, c, dt);
+    this.flight.start(this, c, dt, updraft?.(this.x, this.y, this.z));
     if (this.flight.mode) {
       this.coyote = this.wanted = this.fell = 0;
     }
@@ -333,7 +333,11 @@ export class Player {
         }
       }
       const g = solid.floor(this.x, this.z, this.y + (this.onGround ? STEP : 0.3));
-      if (this.flight.mode) this.flight.step(this, c, h, Math.max(g, water ?? -Infinity));
+      const lift = updraft?.(this.x, this.y, this.z) ?? 0;
+      if (this.flight.mode) this.flight.step(this, c, h, Math.max(g, water ?? -Infinity), lift);
+      else if (lift > 0 && !this.onGround && this.vy < lift * 0.6) {
+        this.vy += (lift * 0.6 - this.vy) * (1 - Math.exp(-h * 2.4));
+      }
       // A swimmer stays on the surface through the trough of a
       // wave. A taut line or an upward dash can lift them clear.
       if (afloat > g && this.vy <= 0 && this.y <= afloat + (this.swimming ? 0.31 : 0.04)) {

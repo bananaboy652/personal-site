@@ -1248,7 +1248,7 @@ export function postMaterial() {
         vec3 ray = uMistRays * vec3(uv - 0.5, 1.0);
         float reach = min(metres, 2600.0);
         bool hill = uMistTint.w > 1.5;
-        float scale = hill ? 17.4 : 11.5;
+        float scale = hill ? 26.0 : 11.5;
         float a = uMistEye.y / scale;
         float dy = ray.y / scale;
         float b = a + dy * reach;
@@ -1268,9 +1268,9 @@ export function postMaterial() {
           // you also see the depths, especially along the contour,
           // when looking almost level across the next hairpin.
           float h = uMistEye.y;
-          float skirt = 1.0 - smoothstep(4.0, 26.0, abs(h));
+          float skirt = 1.0 - smoothstep(5.0, 41.0, abs(h));
           // Let the lit tops keep their relief near the horizon.
-          skirt *= 1.0 - 0.8 * smoothstep(4.0, 14.0, h) * smoothstep(55.0, 285.0, metres);
+          skirt *= 1.0 - 0.77 * smoothstep(6.0, 21.0, h) * smoothstep(55.0, 285.0, metres);
           // Sample out in front, on two oblique planes. Sampling
           // right at the exit would give a streak on the horizon
           // where a tiny change in pitch moves it hundreds of metres.
@@ -1285,9 +1285,13 @@ export function postMaterial() {
           cloud = air.zx + air.y * vec2(-1.42, -0.9);
           float swirl = texture2D(tMist, cloud * 0.013 + wind.yx * 1.76).r;
           float k = (folds * 0.62 + swirl * 0.38 - 0.5) * (1.0 - smoothstep(7.0, 23.0, h));
-          float haze = 1.0 - exp(-length(ray) * max(0.0, path) * (0.044 + 0.049 * k));
+          float haze = 1.0 - exp(-length(ray) * max(0.0, path) * (0.021 + 0.028 * k));
           vec3 tint = uMistTint.xyz * (1.0 + 0.146 * k);
-          return mix(colour, tint, skirt * haze);
+          // Looking down through a thinning hole, a chimney may be
+          // only ten metres away while its foundations are sixty below.
+          float deep = smoothstep(13.0, 51.0, -b * scale)
+            * smoothstep(-16.0, 4.0, h) * (1.0 - smoothstep(28.0, 43.0, h));
+          return mix(colour, tint, mix(skirt * haze, 0.96, deep));
         }
         float shore = 1.0 - smoothstep(-116.0, -34.0, p.y);
         float weather = texture2D(tMist, p / vec2(276.0, 191.0) + uMistEye.w * vec2(0.0043, 0.0013)).a;

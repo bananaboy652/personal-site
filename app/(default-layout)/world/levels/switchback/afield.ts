@@ -1,3 +1,4 @@
+import { avalanche } from './avalanche';
 import { viaduct } from './viaduct';
 import { VIADUCT, FORK } from './alignment';
 import { serviceRoad } from './serviceRoad';
@@ -84,7 +85,7 @@ const WARM: RGB = [1.5, 0.9, 0.42];
 const LANTERNS = 34;
 
 /** where the town's streets come out into its main street (t, n): the plough leaves no ridge across them */
-const MOUTHS: [number, number][] = [FORK, [MAIN_T, 623], [MAIN_T, 690.5]];
+const MOUTHS: [number, number][] = [FORK, [-9.5, 409], [MAIN_T, 623], [MAIN_T, 690.5]];
 
 const v3 = (p: P3, lift = 0) => new Vector3(p.x, p.y + lift, p.z);
 
@@ -180,6 +181,7 @@ export class Afield {
     };
     hull.add(snowB, () => banks(snowB, road, 7.6, BANK, floor, 3.8, windrow(road, () => c.loop), VIADUCT), true, false);
     for (const l of viaduct(road, hull, conc, bits, floor)) this.lamp(l, [1.23, 0.65, 0.23], 0.39);
+    for (const l of avalanche(c, road, hull, conc, bits, snowB, lights)) this.lamp(l, [1.32, 0.81, 0.47], 1.24);
     poles(bits, road, 7.6, 58, 0, VIADUCT.begin);
     poles(bits, road, 7.6, 58, VIADUCT.end);
     serviceRoad(road, floor, hull, snowB, bits);

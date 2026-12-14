@@ -40,7 +40,7 @@ import type { Player, Vehicle } from '../../engine/player';
 import { psxMaterial } from '../../engine/shaders';
 import { EMBER } from './props';
 import { type Ground, type P3, across, nearest } from './road';
-import { VIADUCT, marks } from './alignment';
+import { SHED, VIADUCT, marks } from './alignment';
 import type { LocalTextures } from './textures';
 
 // Pegs in the shared survey where a plough can push straight on.
@@ -79,7 +79,7 @@ const NUMERALS = ['111101101101111', '010110010010111', '111001111100111', '1110
  *  set out, and how many. Each set is moved to the nearest lamp, so that it stands in light and can be
  *  seen coming. All of them are on the runout above the town. */
 const SETS: [number, number, 'row' | 'skittles' | 'huddle', number][] = [
-  [15, 0.48, 'row', 4],
+  [14, 0.94, 'row', 4],
   [17, 0.36, 'skittles', 10],
   [18, 0.68, 'huddle', 6],
 ];
@@ -395,6 +395,7 @@ export class Wayside {
       const [ax, az] = across(road, i);
       taken.push([road[i].x + ax * 4.3 * side, road[i].z + az * 4.3 * side]);
     }
+    const covered = (s: number) => [VIADUCT, SHED].some(span => s > lens[span.begin] - 2 && s < lens[span.end] + 2);
     const [top, foot] = [corners[CORNERS[0]] + 34, corners[corners.length - 1] - 6];
     let stretch: Item[] = [];
     let since = 0;
@@ -404,7 +405,7 @@ export class Wayside {
       since = 0;
     };
     for (let s = top; s < foot; s += POLE.every) {
-      if ((s < lens[VIADUCT.begin] || s > lens[VIADUCT.end]) && !CORNERS.some((k) => Math.abs(s - corners[k]) < 34)) {
+      if (!covered(s) && !CORNERS.some((k) => Math.abs(s - corners[k]) < 34)) {
         const p = along(s);
         for (const side of [-1, 1]) {
           const [x, z] = [p.x + p.rx * (ROAD_HALF + POLE.out) * side, p.z + p.rz * (ROAD_HALF + POLE.out) * side];
@@ -418,7 +419,7 @@ export class Wayside {
     // (one that would stand at a bend, where a truck that does not turn leaves the road, is set a little way up from it)
     for (let k = 1; foot - k * 200 > top; k++) {
       let s = foot - k * 200;
-      if (s > lens[VIADUCT.begin] && s < lens[VIADUCT.end]) continue;
+      if (covered(s)) continue;
       const bend = CORNERS.find((n) => Math.abs(s - corners[n]) < 40);
       if (bend !== undefined) s = corners[bend] - 44;
       const p = along(s);

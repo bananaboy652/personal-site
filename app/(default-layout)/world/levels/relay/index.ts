@@ -63,6 +63,7 @@ import { pluck } from '../../engine/steel';
 import { Timeline, easeOut } from '../../engine/timeline';
 import { type Below, buildBelow } from './below';
 import { Cat } from './cat';
+import { Exchange } from './exchange';
 import { Low } from './low';
 import { railLanding } from './halt';
 import { Night } from './night';
@@ -91,7 +92,8 @@ import { Monitor } from './monitor';
 import { Breakers, circuits, lever } from './breakers';
 import { Receiver, STATIONS, detent, speaker, switchSound } from './receiver';
 import { hearing } from '../../engine/hearing';
-import { BACKGATE } from './land';
+import { gallery, galleryLink } from '../../engine/gallery';
+import { EXCHANGE, BACKGATE } from './land';
 import { BAY, backWay, makeHull, onBackWay, wayLamps, yardLamps, yardWays, yardWorks } from './yard';
 import {
   PLANE_AT, PLANE_HEADING, SHELTER, SOCK, SOCK_H, WIND_TO, fingerpost, pathStones, stripDress, stripGround, stripLamps, stripMarkers, stripPaint, stripPath,
@@ -242,7 +244,7 @@ const UNDER: Hour = {
   horCool: k('#161d2b'),
   horWarm: k('#19212f'),
   glowCore: k('#1b2433'),
-  fogDensity: 0.03,
+  fogDensity: 0.019,
   fogMax: 0.985,
   mist: 0,
   ambient: k('#1f2b37'),
@@ -602,6 +604,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   private below: Below | null = null;
   /** everything under the cloud past the lay-by (low.ts) */
   private low!: Low;
+  private exchange?: Exchange;
   private farMat: ShaderMaterial | null = null;
   private terrain: Mesh | null = null;
   private nextSong = 6;
@@ -695,12 +698,14 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     });
     this.walk = {
       solid: this.solid,
+      links: [galleryLink(EXCHANGE, false)],
+      updraft: (x, y, z) => this.exchange?.air(x, y, z) ?? 0,
       eye: 1.7,
       spawn: { pos: [0, 0.05, 0], yaw: 0 },
       arrivals: { sleeper: railLanding },
       services: [new ServiceLift(engine, this.root, this.tex.white, bay)],
       vehicles: [this.buggy, this.plane],
-      surface: (x, z, y) => this.outfield.field.surface(x, z) ?? this.low.kind(x, z, y) ?? groundKind(x, z, y),
+      surface: (x, z, y) => this.exchange?.surface(x, y, z) ?? this.outfield.field.surface(x, z) ?? this.low.kind(x, z, y) ?? groundKind(x, z, y),
       tick: (dt, pl, v) => this.walkTick(dt, pl, v),
     };
   }
@@ -1111,6 +1116,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
         varying vec3 vCol;
         varying vec4 vFog;
         varying float vA;
+        varying vec3 vSight;
         varying vec2 vUvA;
         varying vec2 vUvB;
         void main() {
@@ -1143,25 +1149,34 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
           vCol = col;
           float f = (1.0 - exp(-dist * uFog.x * 1.25)) * uFog.y;
           vFog = vec4(fogColor(toV), f);
-          float sunk = 1.0 - smoothstep(1.0, 13.0, cameraPosition.y - uCloudY);
-          vA = aAmount * smoothstep(4.0 + 53.0 * sunk, 34.0 + 102.0 * sunk, dist);
+          vSight = toV;
+          vA = aAmount;
           vUvA = wp.xz * 0.0052 + vec2(t * 0.0021, t * 0.0013);
           vUvB = wp.xz * 0.0147 - vec2(t * 0.0031, -t * 0.0017);
           gl_Position = psxSnap(projectionMatrix * viewMatrix * wp);
         }`,
       fragment: /* glsl */ `
         uniform sampler2D map;
+        uniform float uCloudY;
         varying vec3 vCol;
         varying vec4 vFog;
         varying float vA;
+        varying vec3 vSight;
         varying vec2 vUvA;
         varying vec2 vUvB;
         void main() {
           float a = texture2D(map, vUvA).r;
           float b = texture2D(map, vUvB).r;
           float w = a * 0.6 + b * 0.4;
-          // where there is little of it, it is torn rather than thin
-          if (w < (1.0 - vA) * 1.05 - 0.02) discard;
+          // The triangles far from the hill are wider than the whole
+          // cloud bank is deep. Fade their edges from the actual ray,
+          // so flying through never opens a triangular hole in the sky.
+          float sunk = 1.0 - smoothstep(-9.0, 25.0, cameraPosition.y - uCloudY);
+          float reach = smoothstep(2.0 + 26.0 * sunk, 29.0 + 80.0 * sunk, length(vSight));
+          float edge = w + (vA - 1.0) * 1.05 + 0.02;
+          float veil = smoothstep(-0.15, 0.19, edge) * reach;
+          float pixel = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(0.06711, 0.0058388))));
+          if (veil <= pixel) discard;
           vec3 col = vCol * (0.8 + 0.42 * w);
           gl_FragColor = vec4(mix(col, vFog.rgb, vFog.a), 1.0);
         }`,
@@ -1575,7 +1590,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     }
     // down in the cloud the world closes in
     const eyeY = e.camera.position.y;
-    const under = e.exploring ? smooth(CLOUD + 5, CLOUD - 8, eyeY) : 0;
+    const under = e.exploring ? smooth(CLOUD + 22, CLOUD - 33, eyeY) : 0;
     // lying on your back in the grass, the blue hour goes on into night: in the couple of seconds it takes
     // to lie back and look up, and back again as quickly
     const lying = e.resting;
@@ -1666,6 +1681,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.detail.update(e.camera.position);
     this.below?.update(dt, time, this.glows, under);
     this.low.update(dt, time, under);
+    this.exchange?.update(dt, time);
     // (The sky turns far faster than a real one, which is right for a picture and wrong for lying under:
     // it slows almost to a stop, so that the only things seen to move up there are the things that do.)
     this.sky.update(dt * lerp(1, 0.025, nk));
@@ -2654,11 +2670,16 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.grid.cross(a, v, dt);
     this.below?.walk(dt, pl, v);
     this.low.walk(dt, pl, v);
+    if (!v) this.exchange?.walk(pl);
   }
 
   explore(on: boolean) {
     const e = this.engine;
     if (on) {
+      if (!this.exchange) {
+        gallery(e, this.root, this.tex, this.solid, EXCHANGE, false);
+        this.exchange = new Exchange(e, this.tex, this.solid, this.root, this.interactables);
+      }
       // Somebody who fell asleep on the way here (the bunk on the Switchback's train) does not arrive on their
       // feet on the tor: they wake where anybody would have lain down, in the grass beside Will, flat on
       // their back with the whole night out over them, and get up when they move. Their eyes come open slowly.
@@ -2692,6 +2713,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     if (this.mood !== 'bluehour' && !this.timeline) this.rest();
     this.detail.reset();
     this.low.reset();
+    this.exchange?.reset();
     this.under = 0;
     this.nightK = this.nightWas = 0;
     this.night.set(0, this.now.stars);

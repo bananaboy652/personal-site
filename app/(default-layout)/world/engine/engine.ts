@@ -107,6 +107,8 @@ export interface Walk {
   solid: Solid;
   /** the height of open water, if there is any: below it you swim */
   water?: number;
+  /** Rising air in metres per second at the harness. */
+  updraft?(x: number, y: number, z: number): number;
   /** A swimmer rides the surface drawn under their head. */
   swell?(x: number, z: number): number;
   /** Ground reached on foot or by train. Vehicles left behind still
@@ -1633,7 +1635,7 @@ export class Engine {
     const ice = !was && pl.onGround && pl.vx * pl.vx + pl.vz * pl.vz > 51
       && this.level?.walk?.surface?.(pl.x, pl.z, pl.y) === 'ice';
     const level = water !== null && pl.y < water + 2 ? this.level?.walk?.swell?.(pl.x, pl.z) ?? water : water;
-    pl.update(dt, c, ground, level, ice);
+    pl.update(dt, c, ground, level, ice, this.level?.walk?.updraft);
     this.grapple.after(pl, dt, this.audio);
     // which deck they are on now, if any: the floor under their feet (or under their jump) is its floor
     const gap = pl.y - ground.floor(pl.x, pl.z, pl.y + 0.3);

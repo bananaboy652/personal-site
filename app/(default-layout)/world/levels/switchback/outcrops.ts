@@ -11,7 +11,7 @@ import { Batch, type Mats } from './make';
 import type { Ctx } from './afield';
 import { type P3, nearest } from './road';
 import { heapSites } from './wayside';
-import { type Tree, at } from './terrain';
+import { type Tree, at, nOf, tOf } from './terrain';
 
 // Along the hill, down it, half the width of the outcrop and how far
 // it stands above the snow. The road takes the lower side at the cut.
@@ -21,7 +21,7 @@ const BEDS: Section[][] = [
   [[-52, 278, 2, 0], [-42, 279, 13, 6.7], [-32, 281, 15, 5.2], [-24, 268, 9, 3.8], [-15, 262, 1, 0]],
   [[71, 253, 3, 0], [91, 254, 21, 6], [120, 252, 15, 2.4], [148, 251, 20, 7.8], [163, 247, 24, 6], [192, 242, 22, 0]],
   [[-48, 374, 1, 0], [-28, 372, 15, 8.7], [-8, 366, 26, 15.1], [29, 363, 27, 11.6], [63, 354, 28, 9], [89, 362, 15, 5.6], [107, 368, 18, 2.4], [162, 374, 19, 0]],
-  [[-45, 445, 18, 0], [-25, 452, 26, 6.4], [14, 448, 22, 5.1], [36, 438, 22, 4], [62, 436, 15, 7.7], [74, 434, 9, 5.7], [85, 431, 1, 0]],
+  [[-45, 445, 18, 0], [-25, 452, 21, 6.4], [14, 452, 21, 5.1], [36, 449, 18, 4], [62, 436, 15, 7.7], [74, 434, 9, 5.7], [85, 431, 1, 0]],
 ];
 
 // Across the bed, height, value in shade. A fault in the lower third
@@ -129,6 +129,7 @@ function roadFirs(c: Ctx, road: P3[]) {
   ]) {
     for (let i = 0; i < count; i++) {
       const [x, z] = at(t + (2 * r() - 1) * width, n + (r() + r() - 1) * depth);
+      if (Math.abs(tOf(x, z) - 8) < 33 && Math.abs(nOf(x, z) - 418) < 16) continue;
       if (nearest(road, x, z).d < 9.77 || trees.some(v => Math.hypot(v.x - x, v.z - z) < 3.13)) continue;
       if (leaps.some(h => {
         const a = x - h.x, b = z - h.z, u = a * h.dx + b * h.dz;

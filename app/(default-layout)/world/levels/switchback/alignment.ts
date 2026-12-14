@@ -43,6 +43,7 @@ function survey() {
 }
 
 export const { way, marks } = survey();
+export const SHED = { begin: marks[14] + 7, end: marks[15] - 9, entrance: marks[14] + 14 };
 export const VIADUCT = { begin: marks[4] + 4, end: marks[7] - 4 };
 
 // Approach the valley on a shallow crown. Its two ends run into

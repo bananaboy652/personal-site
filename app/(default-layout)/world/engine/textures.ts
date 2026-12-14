@@ -334,6 +334,23 @@ export class FireTexture {
   }
 }
 
+// Concrete cast against vertical planks. The runs under the ties,
+// the edges of a pour and the occasional pocket of aggregate repeat
+// on a different pitch from the sheet steel over it.
+function shuttered() {
+  return makeTexture(64, 64, (x, y) => {
+    const tie = (x + 8) % 32 - 16;
+    const dy = (y + 6) % 32 - 16;
+    const joint = x % 16 === 0 || y === 0;
+    const grain = hash2(x, y, 317);
+    const leak = (1 - smooth(0, 5, Math.abs(tie))) * smooth(0, 16, -dy);
+    const base = 0.61 + 0.17 * noise2(x / 8, y / 16, 451) + 0.13 * grain + 0.05 * hash2(x >> 4, 0, 17)
+      - (joint ? 0.11 : 0) - (grain < 0.036 ? 0.13 : 0) - 0.155 * leak
+      - (tie * tie + dy * dy < 2 ? 0.38 : 0);
+    return [base, base * 0.989, base * 0.975];
+  });
+}
+
 export function createTextures() {
   return {
     white: white(),
@@ -342,6 +359,7 @@ export function createTextures() {
     bark: bark(),
     needles: needles(),
     stone: stone(),
+    concrete: shuttered(),
     metal: metal(),
     canvas: canvas(),
     wood: wood(),

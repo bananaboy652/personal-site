@@ -69,6 +69,9 @@ import { stairGap } from './springWalk';
 import { Ground, Hull, type P3, benchNear, inGap } from './road';
 import { Emitters, lampBuzz, machineHum, sockFlap, wireSong } from './sound';
 import { TRACE, onTrace } from './traverse';
+import { galleryLink } from '../../engine/gallery';
+import { PASS_GALLERY } from './avalanche';
+import { SHED, way } from './alignment';
 import { nOf, tOf, FLOOR, type RoadPoint, TRACK_N, at, backwoods, buildTerrain, descent, heightAt, plantPines, springGlade, polar, railLine, riverN } from './terrain';
 import { type LocalTextures, createLocalTextures } from './textures';
 import { OtherEnd, addCut, buildTunnel, concreteEcho, enclosed, inSummit, summitAbout, summitCut, summitTurn } from './tunnel';
@@ -508,7 +511,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       solid: this.ground,
       footing: () => this.afield?.rail.footing,
       services: [new ServiceLift(e, this.root, this.tex.white, bay)],
-      links: [span(PASS_LINE, true)],
+      links: [span(PASS_LINE, true), galleryLink(PASS_GALLERY, true)],
       arrivals: { lift: stationStart(PASS_LINE, true), sleeper: { pos: [railX, PLATFORM_Y + 0.03, railZ], yaw: 92, pitch: -4 } },
       eye: 1.86,
       vehicles: [this.drive.vehicle],
@@ -1018,7 +1021,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
     // Space them farther apart on the open run below the bridge.
     let next = 0;
     for (const p of pts) {
-      if (p.s < next) continue;
+      if (p.s < next || (p.s > way[SHED.begin].s - 5 && p.s < way[SHED.end].s + 5)) continue;
       next = p.s + 46 + (p.s > 760 ? 21 : 0);
       baked.push({ pos: [p.x, p.y + 4, p.z], color: [1.08, 1.06, 1.14], range: 15 });
       // they come on from the bottom of the valley upward

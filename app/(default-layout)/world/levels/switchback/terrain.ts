@@ -476,6 +476,7 @@ export function plantPines(): Tree[] {
     const n = nOf(x, z);
     if (n > 52 && n < 156 && t > -29 && t < 45) return;
     if (n > 151 && n < 556 && Math.abs(t) < 178 && distToDescent(x, z) < 12) return;
+    if (Math.abs(t - 8) < 34 && Math.abs(n - 420) < 18) return;
     if (n > 486 && n < 844 && t > -202 && t < 468) return;
     add(x, z, h);
   };

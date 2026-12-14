@@ -24,7 +24,7 @@ export class Flight {
 
   /** A key pressed during the cast still counts when the hook lands.
    * Each key is a toggle. Switching between rigs never cuts the line. */
-  start(p: Player, c: Controls, dt: number) {
+  start(p: Player, c: Controls, dt: number, updraft = 0) {
     if (c.deploy) {
       this.request = c.deploy;
       c.deploy = undefined;
@@ -36,8 +36,8 @@ export class Flight {
     }
     if (!this.request) return;
     if (p.onGround || p.swimming) {
-      // Only a tautening line can raise a canopy from a standing start.
-      if (this.request !== 'chute' || !p.motion.attached) {
+      // A tautening line or a column of rising air fills the canopy.
+      if (this.request !== 'chute' || (!p.motion.attached && updraft < 4)) {
         this.wait -= dt;
         if (this.wait <= 0) this.request = undefined;
         return;
@@ -56,12 +56,16 @@ export class Flight {
   }
 
   /** One collision step. The hook has already acted on the harness. */
-  step(p: Player, c: Controls, dt: number, floor: number) {
+  step(p: Player, c: Controls, dt: number, floor: number, updraft = 0) {
     const wing = this.mode === 'wing';
     const towing = p.motion.attached && c.f >= -0.1;
     const brake = Math.max(0, -c.f);
     const sp = Math.hypot(p.vx, p.vz);
-    const speed = Math.hypot(sp, p.vy);
+    // Resolve the suit in the moving air mass. Steering relative
+    // to the ground can leave a stalled pilot hanging indefinitely
+    // where the plume thins to the canopy's sink rate.
+    const wind = wing ? 0.73 * updraft : 0;
+    const speed = Math.hypot(sp, p.vy - wind);
     const heading = rad(p.yaw);
     const course = sp < 0.05 ? heading : Math.atan2(p.vx, -p.vz);
     const yaw = heading + c.r * rad(wing ? 37 : 64);
@@ -80,7 +84,7 @@ export class Flight {
     if (wing) {
       // Integrate speed along the flight path. A dive builds speed,
       // climbing spends it. A fast low pass buys a shallow ground effect.
-      const a = Math.atan2(p.vy, sp);
+      const a = Math.atan2(p.vy - wind, sp);
       const above = p.y - floor;
       const low = (1 - smooth(0.45, 4.8, above)) * smooth(17, 34, sp);
       this.skim += (low - this.skim) * (1 - Math.exp(-8 * dt));
@@ -97,8 +101,11 @@ export class Flight {
         + speed * speed * (0.00105 - 0.00022 * Math.max(0, c.f)) + Math.max(0, speed - 79) * 0.88;
       // Use the rotated direction to account for the exact height this step costs.
       const next = Math.max(0, speed - (Math.sin(angle) * 19.8 + drag) * dt);
-      across = Math.cos(angle) * next;
-      p.vy = Math.sin(angle) * next;
+      // Below flying speed there's no lift. Fall through the apex
+      // and pick up the nose again as the fabric begins to load.
+      const flying = smooth(2.3, 8.5, speed);
+      across = sp + (Math.cos(angle) * next - sp) * flying;
+      p.vy = (p.vy - 19.8 * dt) * (1 - flying) + (Math.sin(angle) * next + wind) * flying;
     } else {
       // Two very different rides under cloth. Towed, the ram air cells
       // climb into the pull. Free, the canopy settles to a walking pace.
@@ -107,7 +114,7 @@ export class Flight {
       across = target + (sp - target) * Math.exp(-dt * ease);
       const lift = clamp((sp - 11.6) * (towing ? 1.01 : 0.53 + 0.18 * brake), 0, towing ? 23.8 : 13.3);
       const sink = 2.38 + Math.max(0, c.f) * 0.6 - brake * 0.91;
-      const v = lift - sink;
+      const v = Math.max(lift, updraft) - sink;
       const response = p.vy < v ? (towing ? 5.6 : 6.9) : 1.92;
       p.vy += (v - p.vy) * (1 - Math.exp(-dt * response));
     }

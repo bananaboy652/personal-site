@@ -214,6 +214,99 @@ test('A parachute can arrest a long fall and turn. The sea and a landing pack it
   }
 });
 
+test('A canopy fills over the exhaust and clears the cloud. The jet disperses above it.', async () => {
+  const { shafts, Y } = await world('levels/relay/exchangePlan');
+  const g = { floor: () => Y, push: () => false };
+  for (const shaft of shafts) {
+    for (const hz of [15, 60, 144]) {
+      const flow = (x, y, z) => shaft.at(x, y, z);
+      const p = new Player(), c = { ...keys(), f: -1, deploy: 'chute' };
+      p.place(shaft.x, shaft.y, shaft.z, 0);
+      p.onGround = true;
+      for (let i = 0; i < hz * 8; i++) p.update(1 / hz, c, g, null, false, flow);
+      assert.equal(p.flight.mode, 'chute');
+      assert.ok(p.y > -10 && p.y < Y + shaft.rise);
+      assert.equal(flow(p.x, Y + shaft.rise + 1, p.z), 0);
+      assert.equal(flow(shaft.x + shaft.radius + 1, Y, shaft.z), 0);
+      c.f = 1;
+      c.deploy = 'wing';
+      p.pitch = -25;
+      for (let i = 0; i < hz * 3; i++) p.update(1 / hz, c, g, null, false, flow);
+      assert.ok(p.z < shaft.z - 29 && p.y > Y + 45);
+    }
+  }
+});
+
+test('The exchange stairs, machine hall and both sides of the glass have continuous footing', async () => {
+  const { Group, Texture } = await import('three');
+  const { Solid } = await world('engine/solid');
+  const { createShared } = await world('engine/shaders');
+  const { Exchange } = await world('levels/relay/exchange');
+  const { room, X, Y, Z, MID } = await world('levels/relay/exchangePlan');
+  const g = new Solid();
+  const pins = [];
+  const e = { shared: createShared(), turnLine: about => pins.push(about(X - 6, Z + MID + 4)) };
+  const t = new Texture();
+  const site = new Exchange(e, { metal: t, concrete: t, white: t }, g, new Group(), []);
+  const c = { ...keys(), f: 1, run: true };
+  const p = new Player();
+  p.place(...room(-37, -3.1, 0), 90);
+  for (let i = 0; i < 6 * 30; i++) p.update(1 / 30, c, g, null);
+  assert.ok(p.x > X + 14 && p.onGround);
+  for (const dir of [-1, 1]) {
+    const x = X + dir * 5.3;
+    p.place(x, Y + 0.02, Z + 24, 180);
+    let last = 0;
+    for (let i = 0; i < 30 * 5; i++) {
+      p.update(1 / 30, c, g, null);
+      site.walk(p);
+      const s = Math.sign(p.x - X) * (p.z - Z - MID) * dir + MID - 24;
+      assert.ok(s >= last && s - last < 0.34);
+      assert.ok(Math.abs(p.y - Y) < 0.03);
+      last = s;
+    }
+    assert.ok(last > 45 && p.vz < -9 && Math.abs(2 * X - x - p.x) < 0.002);
+    assert.deepEqual(pins.pop(), [X + 6, Z + MID - 4]);
+    assert.equal(pins.length, 0);
+  }
+  p.place(...room(-5, 0, 46), 90);
+  for (let i = 0; i < 60; i++) p.update(1 / 30, c, g, null);
+  assert.ok(p.x < X && p.x > X - 1.2, 'the wired glass is solid');
+});
+
+test('Both ends of the cable gallery have the same floor, recesses and sightline', async () => {
+  const { Group, Texture } = await import('three');
+  const { Solid } = await world('engine/solid');
+  const { createShared } = await world('engine/shaders');
+  const { gallery, galleryLink } = await world('engine/gallery');
+  const { PASS_GALLERY } = await world('levels/switchback/avalanche');
+  const { EXCHANGE } = await world('levels/relay/land');
+  const t = new Texture();
+  const ends = [PASS_GALLERY, EXCHANGE].map((line, i) => {
+    const g = new Solid();
+    gallery({ shared: createShared() }, new Group(), { metal: t, concrete: t, white: t }, g, line, !i);
+    for (let s = -21; s <= 21; s += 0.25) {
+      const [x, y, z] = line.point(0, 0, s);
+      assert.ok(Math.abs(g.floor(x, z, y + 1) - y) < 0.001);
+      assert.equal(g.push({ x, z }, y, 0.35), false);
+    }
+    for (let u = -7.65; u < 1; u += 0.25) {
+      const [x, y, z] = line.point(u, 0, i ? 17.5 : -17.5);
+      assert.ok(Math.abs(g.floor(x, z, y + 1) - y) < 0.001);
+      assert.equal(g.push({ x, z }, y, 0.35), false);
+    }
+    return galleryLink(line, !i);
+  });
+  const p = new Player();
+  p.place(...PASS_GALLERY.point(1.05, 0.2, 0.4), 104);
+  p.vx = 42; p.vz = 14; p.vy = 3;
+  ends[1].receive(p, ends[0]);
+  assert.ok(Math.abs(p.yaw - 180) < 0.01);
+  ends[0].receive(p, ends[1]);
+  assert.ok(length(delta([p.vx, p.vy, p.vz], [42, 3, 14])) < 1e-8);
+  assert.ok(length(delta([p.x, p.y, p.z], PASS_GALLERY.point(1.05, 0.2, 0.4))) < 1e-8);
+});
+
 test('Only a deliberate chain of quick ground jumps at full speed brings out the flourish', () => {
   for (const hz of [15, 60, 144]) {
     const p = new Player();

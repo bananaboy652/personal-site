@@ -10,6 +10,7 @@
 // that, and Land.ground() reads the mesh back, so that anything stood on the
 // ground stands on the triangles that are drawn, not on the formula.
 import { BufferGeometry, Float32BufferAttribute } from 'three';
+import { Survey } from '../../engine/cable';
 import type { Builder, V3 } from '../../engine/builder';
 import { type RGB, TAU, clamp, fbm, hash2, lerp, mixRGB, noise2, rad, smooth } from '../../engine/math';
 
@@ -21,6 +22,7 @@ export const MAST: [number, number] = [0, -104];
 export const YARD = -8;
 /** the top of the cloud */
 export const CLOUD = -52;
+export const EXCHANGE = new Survey(102, -115.12, -648, 0, 1);
 /** how tall the mast is, to the platform under the beacon */
 export const MAST_H = 64;
 /** the yard's fence, as [x0, z0, x1, z1] */
@@ -291,6 +293,10 @@ export function heightAt(x: number, z: number) {
     const join = smooth(17, 23, across) * (1 - smooth(2, 10, Math.abs(along - 26)));
     h = lerp(bed, h, Math.max(blend, join));
   }
+  // A level bench under the exchange. Leave the line that comes
+  // down from the mast and the roadside kiosk exactly as they are.
+  const skirt = Math.max(41 - x, x - 110, -679 - z, z + 566);
+  if (skirt < 19) h = lerp(EXCHANGE.y - 0.39, h, smooth(0, 19, skirt));
   // under the yard's gravel
   const [x0, z0, x1, z1] = FENCE;
   const inYard = Math.min(x - x0, x1 - x, z - z0, z1 - z);
