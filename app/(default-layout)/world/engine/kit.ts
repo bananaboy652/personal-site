@@ -4,7 +4,7 @@
 //   the gate  - a doorway with something alight in it; the way on to the next world
 //   the tower - seen from far off in every world but its own
 import { Group, Mesh, type Object3D, type ShaderMaterial, type Texture, Vector3 } from 'three';
-import { Builder } from './builder';
+import { Builder, type V3 } from './builder';
 import type { Engine, Interactable } from './engine';
 import { G } from './font';
 import type { GlowBatch } from './fx';
@@ -266,6 +266,38 @@ export interface FarTowerOptions {
   white: Texture;
 }
 
+// A hot centre with a little light scattered into the low air. The shaft
+// thins and cools as it climbs, disappearing in the sky above the moon.
+export function towerBeam(engine: Engine, white: Texture, x: number, top: number, z: number, scale = 1) {
+  const beam = new Builder();
+  const bands = [
+    // height, radius, brightness, fraction of cold light
+    [0, 7, 1.21, 0], [42, 8, 1.08, 0.1], [116, 6, 0.87, 0.34],
+    [219, 4.7, 0.56, 0.64], [347, 3.5, 0.25, 0.82],
+    [504, 2.6, 0.069, 1], [810, 1.7, 0, 1],
+  ];
+  const strip = [-5.4, -1.6, -0.75, 0.75, 1.6, 5.4];
+  const falloff = [0, 0.177, 1, 1, 0.177, 0];
+  const corner = (i: number, j: number): V3 => [bands[i][1] * strip[j], bands[i][0], 0];
+  const light = (i: number, j: number): V3 => {
+    const [, , gain, cool] = bands[i];
+    const v = gain * falloff[j];
+    return [v * (1 - 0.79 * cool), v * (1 - 0.16 * cool), v * (1 + 0.33 * cool)];
+  };
+  for (let k = 0; k < 2; k++) {
+    beam.reset().translate(x, top + 60 * scale, z).scale(scale).rotateY(k * Math.PI / 2 + 0.2);
+    for (let i = 0; i < bands.length - 1; i++) for (let j = 0; j < strip.length - 1; j++) {
+      beam.quad(corner(i, j), corner(i, j + 1), corner(i + 1, j + 1), corner(i + 1, j), undefined,
+        light(i, j), light(i, j + 1), light(i + 1, j + 1), light(i + 1, j));
+    }
+  }
+  const mat = psxMaterial(engine.shared, { map: white, lit: false, blend: 'add', twoSided: true, vertexColors: true, alpha: 0, tint: [3.2, 2.2, 1.5] });
+  const beamMesh = new Mesh(beam.build(), mat);
+  beamMesh.frustumCulled = false;
+  beamMesh.renderOrder = 14;
+  return beamMesh;
+}
+
 /** The tower with the broken ring, as every world but the Overlook sees it: a
  *  long way off, its beam standing on the horizon. It is the one thing all
  *  worlds have in common. Set `awake` (0..1) for how brightly it burns,
@@ -326,15 +358,8 @@ export class FarTower {
     this.mid = new Vector3(o.x, o.base + H * 0.6, o.z);
     this.beacon = glows.add(this.top.x, this.top.y, this.top.z, 20 * k, [0, 0, 0]);
 
-    const beam = new Builder();
-    for (let i = 0; i < 2; i++) {
-      beam.reset().translate(o.x, o.base + H + 60 * k, o.z).rotateY(i * (Math.PI / 2) + 0.2);
-      beam.quad([-13 * k, 0, 0], [13 * k, 0, 0], [13 * k, 3400 * k, 0], [-13 * k, 3400 * k, 0], [0, 0, 1, 1], [1, 1, 1], [1, 1, 1], [0, 0, 0], [0, 0, 0]);
-    }
-    this.beamMat = psxMaterial(engine.shared, { map: o.white, lit: false, blend: 'add', twoSided: true, vertexColors: true, alpha: 0, tint: [3.2, 2.2, 1.5] });
-    const beamMesh = new Mesh(beam.build(), this.beamMat);
-    beamMesh.frustumCulled = false;
-    beamMesh.renderOrder = 14;
+    const beamMesh = towerBeam(engine, o.white, o.x, o.base + H, o.z, k);
+    this.beamMat = beamMesh.material;
     parent.add(beamMesh);
   }
 

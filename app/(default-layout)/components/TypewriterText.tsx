@@ -33,16 +33,17 @@ const TypewriterText: React.FC<TypewriterTextProps> = ({ text, accent }) => {
 
   return (
     <div className={styles.typewriter}>
-      {/* The whole line, unseen, holds its final size so nothing under it moves while it types. */}
-      <div className={styles.ghost} aria-hidden>
-        {text}<span className={styles.cursor}>|</span>
+      <div className={styles.full}>
+        {from < 0 ? text : <>{text.slice(0, from)}<span className={styles.lit}>{text.slice(from, to)}</span>{text.slice(to)}</>}
       </div>
-      <div>
+      <div className={styles.typing} aria-hidden>
         {runs.map((run, i) => (
           <span key={i} className={run.lit ? styles.lit : undefined}>{run.text}</span>
         ))}
         {/* Remounted when the line is done, to blink twice more from the start and stay off. */}
-        <span key={done ? 'done' : 'typing'} className={`${styles.cursor} ${done ? styles.done : ''}`} aria-hidden>|</span>
+        <span key={done ? 'done' : 'typing'} className={`${styles.cursor} ${done ? styles.done : ''}`}>|</span>
+        {/* Let the browser balance the finished line while it types. */}
+        <span className={styles.remaining}>{text.slice(typed.length)}</span>
       </div>
     </div>
   );

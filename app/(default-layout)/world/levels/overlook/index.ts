@@ -47,7 +47,7 @@ import { G } from '../../engine/font';
 import type { Hud } from '../../engine/hud';
 import { EMBER as HUD_EMBER, MUTED } from '../../engine/hud';
 import { ServiceLift } from '../../engine/serviceLift';
-import { Gate, Radio } from '../../engine/kit';
+import { Gate, Radio, towerBeam } from '../../engine/kit';
 import { Vehicle } from '../../engine/player';
 import { type RGB, TAU, clamp, hex, lerp, mixRGB, noise2, rad, rng, scaleRGB, smooth } from '../../engine/math';
 import { psxMaterial, ripple, starMaterial, swellAt, underCar, waterMaterial } from '../../engine/shaders';
@@ -1541,16 +1541,8 @@ export default class Overlook implements Level {
     this.keeperGlow = this.glows.add(tx, TOWER_BASE, tz, 1.6, [0, 0, 0]);
     this.towerDir.set(tx, TOWER_BASE + TOWER_H * 0.62, tz).normalize();
 
-    // the beam it throws when it is awake
-    const beam = new Builder();
-    for (let i = 0; i < 2; i++) {
-      beam.reset().translate(tx, TOWER_BASE + TOWER_H + 60, tz).rotateY(i * (Math.PI / 2) + 0.2);
-      beam.quad([-13, 0, 0], [13, 0, 0], [13, 3400, 0], [-13, 3400, 0], [0, 0, 1, 1], [1, 1, 1], [1, 1, 1], [0, 0, 0], [0, 0, 0]);
-    }
-    this.beamMat = psxMaterial(shared, { map: this.tex.white, lit: false, blend: 'add', twoSided: true, vertexColors: true, alpha: 0, tint: [3.2, 2.2, 1.5] });
-    const beamMesh = new Mesh(beam.build(), this.beamMat);
-    beamMesh.frustumCulled = false;
-    beamMesh.renderOrder = 14;
+    const beamMesh = towerBeam(this.engine, this.tex.white, tx, TOWER_BASE + TOWER_H, tz);
+    this.beamMat = beamMesh.material;
     this.root.add(beamMesh);
   }
 

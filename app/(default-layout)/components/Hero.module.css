@@ -7,7 +7,8 @@
     margin-bottom: 0.9rem;
     margin-right: -0.5rem;
     margin-left: 0.05rem;
-    max-width: 29rem;
+    /* Keep the end of the line clear of the moon on tablets. */
+    max-width: min(9.35em, 37vw);
     line-height: 3rem;
 }
 
@@ -22,6 +23,7 @@
 /* Narrow screens: the same block, set smaller. */
 @media (max-width: 46rem) {
     .titlecard_h2{
+        max-width: 100%;
         font-size: 1.7rem;
         line-height: 2.1rem;
         margin-bottom: 0.6rem;
@@ -29,7 +31,7 @@
 }
 @media (orientation: landscape) and (max-height: 33rem) {
     .titlecard_h2{
-        max-width: 19rem;
+        max-width: min(19rem, 37vw);
         margin-bottom: 0.45rem;
         font-size: 1.25rem;
         line-height: 1.12;
