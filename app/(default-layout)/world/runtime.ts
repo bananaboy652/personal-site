@@ -100,7 +100,7 @@ export class Runtime {
   private notBefore = 0;
   /** Escape has been asked of the browser for as long as the screen is filled (keys) */
   private escape = false;
-  private touches = new Map<number, { role: 'move' | 'look' | 'jump' | 'hook' | 'dash' | 'button' | 'lever'; spot: TouchSpot | null; x0: number; y0: number; x: number; y: number; t0: number; far: number }>();
+  private touches = new Map<number, { role: 'move' | 'look' | 'jump' | 'hook' | 'dash' | 'deploy' | 'button' | 'lever'; spot: TouchSpot | null; x0: number; y0: number; x: number; y: number; t0: number; far: number }>();
   /** reads the phone's notch and home-bar margins (see insets()) */
   private probe: HTMLElement | null = null;
   private timers: number[] = [];
@@ -439,7 +439,15 @@ export class Runtime {
         if (down && e.explore.vehicle) this.tune();
         c.hook = down && !e.explore.vehicle && !e.down;
         break;
-      case 'c': case 'control': c.up = down ? -1 : c.up < 0 ? 0 : c.up; break;
+      case 'x': case 'c':
+        if (!e.player.flying) {
+          if (down && !e.explore.vehicle && !e.down && !e.inScope)
+            c.deploy = key.toLowerCase() === 'x' ? 'wing' : 'chute';
+          break;
+        }
+        if (key.toLowerCase() === 'x') return false;
+        // falls through
+      case 'control': c.up = down ? -1 : c.up < 0 ? 0 : c.up; break;
       case ' ':
         c.jump = down;
         c.up = e.player.flying ? v : c.up < 0 ? c.up : 0;
@@ -660,7 +668,7 @@ export class Runtime {
         const hud = e.hud;
         const [fx, fy] = e.frameXY(ev.clientX, ev.clientY);
         const spot = hud.menu ? null : hud.touchSpot(fx, fy);
-        const t = { role: 'look' as 'move' | 'look' | 'jump' | 'hook' | 'dash' | 'button' | 'lever', spot, x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY, t0: performance.now(), far: 0 };
+        const t = { role: 'look' as 'move' | 'look' | 'jump' | 'hook' | 'dash' | 'deploy' | 'button' | 'lever', spot, x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY, t0: performance.now(), far: 0 };
         const moving = Array.from(this.touches.values()).some((o) => o.role === 'move');
         if (spot === 'throttle') {
           t.role = 'lever';
@@ -670,6 +678,10 @@ export class Runtime {
           // Like Jump these are also a surface to look around on.
           t.role = spot;
           this.walkKey(spot === 'dash' ? 'q' : 'r', true);
+        } else if (spot === 'chute' || spot === 'wing') {
+          // A press, not a held key. Keep taking look gestures on the button.
+          t.role = 'deploy';
+          this.walkKey(spot === 'wing' ? 'x' : 'c', true);
         } else if (spot === 'jump') {
           // (the same thumb can go on to look about; the button stays down until it lifts)
           t.role = 'jump';
@@ -707,6 +719,7 @@ export class Runtime {
         e.controls.f = 0;
         return;
       }
+      if (t.role === 'deploy') return;
       if (t.role === 'dash' || t.role === 'hook') {
         this.walkKey(t.role === 'dash' ? 'q' : 'r', false);
         return;

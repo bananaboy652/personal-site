@@ -62,6 +62,7 @@ export class Momentum {
     this.length = d;
     this.lip = this.age = 0;
     this.first = this.attached = true;
+    p.breakHops();
   }
 
   move(x: number, y: number, z: number, dt: number) {
@@ -184,7 +185,16 @@ export class Momentum {
     const a = x / d, b = y / d, g = z / d;
     const approach = (p.vx - pin.vx) * a + (p.vy - pin.vy) * b + (p.vz - pin.vz) * g;
     this.age += dt;
-    const wind = c.f < -0.1 ? -15 : c.f > 0.1 ? WINCH * c.f : 6 + (1 - smooth(0.24, 0.6, this.age)) * 11;
+    // A ground anchor works like a tow in either rig. Reel even with
+    // both thumbs off the stick. When the pin is about to pass below,
+    // the reel lets go before it can haul the pilot back into the road.
+    const rig = p.flight.mode;
+    const tow = rig && c.f >= -0.1;
+    if (tow && (b < -0.69 || (d < 5.2 && approach > 0))) {
+      this.release();
+      return;
+    }
+    const wind = tow ? (rig === 'chute' ? 32 : 46) : c.f < -0.1 ? -15 : c.f > 0.1 ? WINCH * c.f : 6 + (1 - smooth(0.24, 0.6, this.age)) * 11;
     if (c.f > 0.1 && d < 5.5 && (approach < 0 || this.length < 3.5)) {
       if (approach >= 0) this.lip = 0.133;
       this.release();
@@ -192,7 +202,7 @@ export class Momentum {
     }
     // Take up slack while reeling. A slack line in free swing cannot
     // push a falling player out again.
-    if (c.f > 0.1) this.length = Math.min(d + 0.01, this.length);
+    if (tow || c.f > 0.1) this.length = Math.min(d + 0.01, this.length);
     this.length = clamp(this.length - dt * wind, MIN, REACH + 2);
     const extension = d - this.length;
     let push = 0;
@@ -203,9 +213,13 @@ export class Momentum {
         p.vy = Math.max(p.vy, 5.5);
         p.onGround = p.swimming = false;
       }
-    } else if (extension > 0 || c.f > 0.1) {
-      const closing = Math.max(0, wind + clamp(13 * extension, 0, 24));
-      push = clamp(closing - approach, 0, dt * (123 + 70 * Math.max(0, extension)));
+    } else if (extension > 0 || c.f > 0.1 || tow) {
+      // A low tow is limited by the speed of the reel across the
+      // ground. Don't count climbing away from it as falling behind.
+      const close = tow && b < 0
+        ? (wind - (approach - (p.vy - pin.vy) * b) / Math.hypot(a, g))
+        : Math.max(0, wind + clamp(13 * extension, 0, 24)) - approach;
+      push = clamp(close, 0, dt * (123 + 70 * Math.max(0, extension)));
     }
     this.taut = clamp(1 + extension / 1.7);
     // A side input swings out across the line. No adjustment of the
@@ -214,7 +228,9 @@ export class Momentum {
     const rx = Math.cos(this.steering), rz = Math.sin(this.steering);
     const take = (rx * a + rz * g) * t;
     p.vx += (push - take) * a + rx * t;
-    p.vy += (push - take) * b;
+    // Lift opposes the downward component. The pilot can still
+    // dive at the pin and can always pay out to let the line go slack.
+    p.vy += (push - take) * b * (tow && b < 0 ? (rig === 'chute' ? 0.09 : 0.36) : 1);
     p.vz += (push - take) * g + rz * t;
     if (p.vy > 0.18) p.onGround = p.swimming = false;
   }

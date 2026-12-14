@@ -22,7 +22,7 @@ registerHooks({
 });
 
 const world = (name) => import(new URL(name + '.ts', root));
-const { Player } = await world('engine/player');
+const { Player, HOP_TOP } = await world('engine/player');
 const { ISLANDS, CRAG, Land, islandHeight, nearRoad, ROAD_HALF } = await world('levels/relay/land');
 const { HUB, LINKS, spread } = await world('levels/relay/links');
 const { span } = await world('levels/relay/stays');
@@ -147,6 +147,104 @@ for (const hz of [15, 60, 144]) {
     assert.ok(run(hz, false, true).height > 12);
   });
 }
+
+test('A low hook, both rigs and a dash cross a flat field at any frame rate', () => {
+  for (const hz of [15, 30, 60, 144]) {
+    const p = new Player(), c = { ...keys(), hook: true, deploy: 'chute' };
+    p.place(0, 0, 0, 0);
+    p.onGround = true;
+    // Open even if the request preceded the hook striking the tarmac.
+    p.update(0.14, c, floor, null);
+    assert.equal(p.flight.mode, null);
+    p.motion.catch(p, 0, 0, -55);
+    for (let i = 0; i < hz * 7; i++) {
+      if (i === hz) {
+        assert.ok(p.y > 12 && p.motion.attached);
+        assert.equal(p.flight.mode, 'chute');
+        c.deploy = 'wing';
+      }
+      if (i === hz * 2) {
+        assert.equal(p.motion.attached, false);
+        c.dash = true;
+      }
+      p.update(1 / hz, c, floor, null);
+      if (i === hz) assert.ok(p.motion.attached && p.vy > 0);
+      assert.equal(p.hopping, false);
+    }
+    assert.equal(p.flight.mode, 'wing');
+    assert.ok(-p.z > 288 && -p.z < 300 && p.y > 0 && p.y < 3, [hz, p.z, p.y]);
+    assert.ok(p.flight.skim > 0.78);
+    c.deploy = 'wing';
+    p.update(1 / hz, c, floor, null);
+    assert.equal(p.flight.mode, null);
+    assert.ok(p.vz < -36);
+  }
+});
+
+test('A dive builds speed and a flare spends it. A stall still falls.', () => {
+  const sail = (pitch, speed, f = 0) => {
+    const p = new Player(), c = { ...keys(), deploy: 'wing', f };
+    p.place(0, 70, 0, 0);
+    p.vz = -speed;
+    p.pitch = pitch;
+    for (let i = 0; i < 120; i++) p.update(1 / 60, c, floor, null);
+    return p;
+  };
+  const straight = sail(0, 38), dive = sail(-23, 38), climb = sail(25, 38), flare = sail(0, 38, -1);
+  assert.ok(dive.y + 20 < straight.y && -dive.vz > -straight.vz + 5);
+  for (const p of [climb, flare]) assert.ok(p.y > 83 && -p.vz < 27);
+  assert.ok(sail(50, 0).y < 62);
+});
+
+test('A parachute can arrest a long fall and turn. The sea and a landing pack it away.', () => {
+  for (const sea of [false, true]) {
+    const p = new Player(), c = { ...keys(), deploy: 'chute', r: 1 };
+    p.place(0, 9, 0, 0);
+    p.vy = -65;
+    for (let i = 0; i < 360; i++) {
+      p.update(1 / 60, c, floor, sea ? 3 : null);
+      if (i === 60) {
+        assert.ok(p.vy > -3 && p.y > 5 && p.x > 1);
+        assert.equal(p.flight.mode, 'chute');
+      }
+    }
+    assert.equal(p.flight.mode, null);
+    assert.equal(p.swimming, sea);
+    assert.equal(p.onGround, !sea);
+  }
+});
+
+test('Only a deliberate chain of quick ground jumps at full speed brings out the flourish', () => {
+  for (const hz of [15, 60, 144]) {
+    const p = new Player();
+    const c = { ...keys(), f: 1, run: true, jump: true };
+    p.place(0, 0, 0, 0);
+    p.vz = -HOP_TOP;
+    p.onGround = true;
+    for (let i = 0; i < 2 * hz; i++) {
+      p.update(1 / hz, c, floor, null);
+      if (i < hz * 1.6) assert.equal(p.hopping, false);
+    }
+    assert.equal(p.hopping, true);
+    p.motion.catch(p, 0, p.y + 3, p.z - 10);
+    p.motion.flick(p, true);
+    assert.equal(p.hopping, false);
+    p.place(0, 150, 0, 0);
+    p.vz = -HOP_TOP * 1.34;
+    for (let i = 0; i < 2 * hz; i++) {
+      p.update(1 / hz, c, floor, null);
+      assert.equal(p.hopping, false);
+    }
+    p.place(0, 0, 0, 0);
+    p.vz = -HOP_TOP;
+    p.onGround = true;
+    c.f = 0;
+    for (let i = 0; i < 3 * hz; i++) {
+      p.update(1 / hz, c, floor, null);
+      assert.equal(p.hopping, false);
+    }
+  }
+});
 
 test('A moving anchor transmits velocity. A vehicle reset lets go of the line.', () => {
   const p = new Player();
@@ -986,7 +1084,7 @@ test('Long interaction names fit around the two thumbs and the first hints', asy
   const { Hud } = await world('engine/hud');
   let notes = 0;
   const engine = {
-    touch: true, player: { motion: {} }, explore: { hint: 3 }, talk: {}, controls: {},
+    touch: true, player: new Player(), explore: { hint: 3 }, talk: {}, controls: {},
     audio: { ui: () => notes++ }, hovered: { label: 'Look through the telescope' },
   };
   const hud = new Hud(engine);
@@ -1009,6 +1107,11 @@ test('Long interaction names fit around the two thumbs and the first hints', asy
       assert.ok(!overlap(hints, offer), 'help on ' + [width, height, lines]);
       for (const [id, spot] of Object.entries(hud.spots)) {
         assert.ok(!overlap(offer, spot), id + ' on ' + [width, height, lines]);
+        assert.ok(!overlap(hints, spot), 'hint on ' + id + ' at ' + [width, height, lines]);
+        assert.equal(hud.touchSpot(spot.x + spot.w / 2, spot.y + spot.h / 2), id);
+        for (const [other, b] of Object.entries(hud.spots)) {
+          if (other !== id) assert.ok(!overlap(spot, b), [id, other, width, height, lines]);
+        }
       }
     }
   }
@@ -1292,7 +1395,7 @@ test('There is footing all the way from the last winding stone onto the upper sh
 test('A long note or a sound change leaves the touch buttons and the way ahead clear', async () => {
   const { Hud } = await world('engine/hud');
   const engine = {
-    touch: true, exploring: true, player: { motion: {} }, explore: { hint: 4 }, talk: {},
+    touch: true, exploring: true, player: new Player(), explore: { hint: 4 }, talk: {},
     audio: { ui() {} }, hovered: { label: 'Let a day go by' }, controls: {},
   };
   const hud = new Hud(engine);

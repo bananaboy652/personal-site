@@ -40,7 +40,7 @@ const AH = ROWS * CELL;
 /** what the touch buttons say */
 const TOUCH: Record<string, string> = { back: 'Back', full: 'Full screen', note: 'Note', out: 'Get out', view: 'View', horn: 'Horn', radio: 'Radio' };
 
-export type TouchSpot = 'back' | 'full' | 'note' | 'out' | 'view' | 'horn' | 'radio' | 'jump' | 'hook' | 'dash' | 'stick' | 'throttle';
+export type TouchSpot = 'back' | 'full' | 'note' | 'out' | 'view' | 'horn' | 'radio' | 'jump' | 'hook' | 'dash' | 'wing' | 'chute' | 'stick' | 'throttle';
 interface Rect { x: number; y: number; w: number; h: number }
 
 export class Hud {
@@ -408,17 +408,17 @@ export class Hud {
             ? ['Stick to sail and steer']
           : ex.vehicle
             ? ['Stick to drive', 'Pull back to brake']
-            : ['Push far to run', 'Drag to look', 'Tap to use']
+            : ['Drag to look', 'Tap to use', 'Hook + Chute']
         : flying
           ? ['W S throttle    A D roll', 'Space pull up    Shift push down', 'V view    E get out    / keys']
           : sailing
             ? ['W S sail    A D steer', 'V view    E get out    / keys']
           : ex.vehicle
             ? ['W S drive    A D steer    Space brake', 'R radio   H horn   V view   E get out   / keys']
-            : ['WASD move    Shift run    Space jump    E use', 'Q dash    Hold R to grapple    / keys'];
+            : ['WASD move    Shift run    Space jump    E use', 'Q dash    Hold R to grapple    / keys', 'Hook then C to launch    X wingsuit'];
       if (ex.help && !e.touch) {
         if (flying) hints.push('Roll then pull to turn', 'Hold S to brake    H horn');
-        else if (!ex.vehicle) hints.push('Right click also grapples', 'W reel in    S pay out');
+        else if (!ex.vehicle) hints.push('Right click also grapples', 'W reel in    S pay out', 'C parachute    Hook low for lift', 'Look to dive    S to flare', 'Tap the same key to fold');
         hints.push(`M sound    F screen    ${this.canNote ? 'N note    ' : ''}Esc back`);
       }
       const lines: string[] = [];
@@ -494,8 +494,9 @@ export class Hud {
     const kw = this.measure(key);
     let left = this.safe.x0 * this.w, right = this.safe.x1 * this.w;
     if (e.touch && !e.down && this.w > this.h) {
-      const stick = this.spots.stick;
-      if (stick) left = Math.max(left, stick.x + stick.w + this.css(9));
+      for (const spot of [this.spots.stick, this.spots.chute, this.spots.wing]) {
+        if (spot) left = Math.max(left, spot.x + spot.w + this.css(9));
+      }
       for (const spot of [this.spots.hook, this.spots.dash, this.spots.jump]) {
         if (spot) right = Math.min(right, spot.x - this.css(9));
       }
@@ -506,7 +507,7 @@ export class Hud {
     const x = Math.round(Math.max(left, Math.min(cx - bw / 2, right - bw)));
     const bh = (lines.length * 10 + 3) * u;
     if (e.touch && !e.down) {
-      for (const spot of [this.spots.hook, this.spots.dash, this.spots.stick, this.spots.jump]) {
+      for (const spot of [this.spots.hook, this.spots.dash, this.spots.chute, this.spots.wing, this.spots.stick, this.spots.jump]) {
         if (!spot || x >= spot.x + spot.w || x + bw <= spot.x) continue;
         bottom = Math.min(bottom, spot.y - this.css(9));
       }
@@ -711,29 +712,38 @@ export class Hud {
 
     // the button: bottom right
     const word = driving ? 'Brake' : e.player.flying ? 'Up' : 'Jump';
-    const r = Math.max(this.css(38), Math.round(this.measure(word, k) / 2 + 6 * u));
+    const r = driving ? Math.max(this.css(38), Math.round(this.measure(word, k) / 2 + 6 * u)) : this.css(38);
+    const size = Math.min(k, 1.77 * r / this.measure(word));
     const j = { x: Math.round(s.x1 * this.w - this.css(26) - r), y: Math.round(foot - this.css(48) - r), r };
     this.jumpAt = j;
     spots.jump = { x: j.x - r, y: j.y - r, w: r * 2, h: r * 2 };
     this.disc(j.x, j.y, r + u, [EDGE[0], EDGE[1], EDGE[2], 0.42]);
     this.disc(j.x, j.y, r - u, this.jumpHeld ? [EMBER[0], EMBER[1], EMBER[2], 0.95] : [PANEL[0], PANEL[1], PANEL[2], 0.7]);
     const ink: RGBA = this.jumpHeld ? [0.06, 0.05, 0.05, 1] : [INK[0], INK[1], INK[2], 0.9];
-    this.text(word, Math.round(j.x - this.measure(word, k) / 2), Math.round(j.y - 3.5 * k * u), ink, k, false);
+    this.text(word, Math.round(j.x - this.measure(word, size) / 2), Math.round(j.y - 3.5 * size * u), ink, size, false);
     if (!driving && !e.down && !e.player.flying) {
       // The same thumb can steer the view while holding on. Leave room
       // between the running stick and the buttons on a narrow phone.
-      const pad = Math.max(this.css(26), this.measure('Hook') / 2 + 4 * u);
-      const button = (id: 'hook' | 'dash', label: string, x: number, y: number, active: boolean) => {
+      const pad = Math.min(this.css(32), Math.max(this.css(26), this.measure('Chute') / 2 + 2 * u));
+      const button = (id: 'hook' | 'dash' | 'wing' | 'chute', label: string, x: number, y: number, active: boolean) => {
         const r = pad;
         spots[id] = { x: x - r, y: y - r, w: 2 * r, h: 2 * r };
         this.disc(x, y, r + u, [EDGE[0], EDGE[1], EDGE[2], 0.42]);
         this.disc(x, y, r - u, active ? [EMBER[0], EMBER[1], EMBER[2], 0.91] : [PANEL[0], PANEL[1], PANEL[2], 0.61]);
-        this.text(label, Math.round(x - this.measure(label) / 2), Math.round(y - 3.5 * u), active ? [0.06, 0.05, 0.05, 1] : INK, 1, false);
+        const font = Math.min(1, 1.84 * r / this.measure(label));
+        this.text(label, Math.round(x - this.measure(label, font) / 2), Math.round(y - 3.5 * u * font), active ? [0.06, 0.05, 0.05, 1] : INK, font, false);
       };
       const gap = r + pad + this.css(8);
       button('hook', 'Hook', j.x, j.y - gap, !!e.controls.hook);
-      const narrow = j.x - gap - pad < this.home.x + R * 1.35;
-      button('dash', 'Dash', j.x - gap, j.y - (narrow ? gap : this.css(24)), e.player.motion.recovery > 0);
+      const high = right - left < this.css(412);
+      button('dash', 'Dash', j.x - gap, j.y - (high ? 0 : this.css(24)), e.player.motion.recovery > 0);
+      // The left thumb can open either rig while the right holds the
+      // hook and aims it. Neither steals the continuous jump surface.
+      const row = Math.min(j.y - gap, this.home.y - Math.round(R * 1.35) - pad - this.css(7));
+      const x = left + this.css(18) + pad;
+      const mode = e.player.flight.mode;
+      button('chute', 'Chute', x, row, mode === 'chute');
+      button('wing', 'Wing', x + pad * 2 + this.css(9), row, mode === 'wing');
     }
     this.spots = spots;
   }
@@ -752,7 +762,7 @@ export class Hud {
     if (lv && x >= lv.x && x < lv.x + lv.w && y >= lv.y && y < lv.y + lv.h) return 'throttle';
     const j = this.jumpAt;
     if (this.spots.jump && Math.hypot(x - j.x, y - j.y) < j.r + g) return 'jump';
-    for (const name of ['dash', 'hook'] as const) {
+    for (const name of ['dash', 'hook', 'chute', 'wing'] as const) {
       const r = this.spots[name];
       if (r && Math.hypot(x - r.x - r.w / 2, y - r.y - r.h / 2) < r.w / 2 + g) return name;
     }

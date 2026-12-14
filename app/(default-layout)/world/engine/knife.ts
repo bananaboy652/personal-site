@@ -22,19 +22,19 @@ import {
 import type { AudioEngine } from './audio';
 import { type LoftOptions, Mesher, type V3 } from './figure';
 import { type RGB, TAU, clamp, hex, mixRGB, rad, scaleRGB, smooth } from './math';
-import { HOP_TOP, type Player } from './player';
+import type { Player } from './player';
 import { psxMaterial, type Uniforms } from './shaders';
 import { makeTexture } from './textures';
 
-const SLEEVE = hex('#323a2b');
-const TURNUP = hex('#4b5240');
+const SLEEVE = hex('#273644');
+const TURNUP = hex('#3e5261');
 const GLOVE = hex('#1f2024');
-const PAD = hex('#53565e');
-const STRAP = hex('#8c6b3f');
+const PAD = hex('#353d49');
+const STRAP = hex('#ab6749');
 const GRIP = hex('#151518');
 const STEEL = hex('#7a7d86');
 /** the fade, from the heel of the blade to its point */
-const FADE = ['#f7d65c', '#ff9a72', '#f45fb4', '#9a5cff'].map(hex);
+const FADE = ['#ffd497', '#dd834c', '#81cbc0', '#7896d2'].map(hex);
 /** light of their own, so that a hand is never only a shadow (and the blade catches a little more) */
 const OWN: RGB = [0.08, 0.08, 0.09];
 const SHINE: RGB = [0.24, 0.22, 0.26];
@@ -322,17 +322,15 @@ const TRICKS: { dur: number; pose: (u: number, p: Pose) => void }[] = [
 ];
 const TOSS = 1;
 /** how long it takes to get out, and to put away */
-const DRAW = 0.6;
-const STOW = 0.28;
-/** at the most that hopping gives, give or take what rounding costs a turn in the air */
-const SLACK = 0.01;
+const DRAW = 0.43;
+const STOW = 0.19;
 /** The lens the hand is seen through, whatever the world's is doing: degrees from the top of the frame
  *  to the bottom, widened for a frame narrower than LENS_SHAPE so that the hand is never out of it. And
  *  where in the frame it is held: across from the middle and down, as shares of the half-frame, and
  *  metres in front of the eye. */
 const LENS = 54;
 const LENS_SHAPE = 1.5;
-const HOLD = { x: 0.45, y: -0.52, d: 0.4 };
+const HOLD = { x: 0.54, y: -0.61, d: 0.458 };
 
 export class Knife {
   readonly scene = new Scene();
@@ -408,7 +406,7 @@ export class Knife {
   /** One frame. `eye`: the view is from the eye of somebody on their feet (if not, there is no knife). */
   update(dt: number, pl: Player, eye: boolean, cam: PerspectiveCamera) {
     // at the most that hopping gives (strafing can carry them a little past it), and still hopping
-    const want = eye && pl.hopping && Math.hypot(pl.vx, pl.vz) >= HOP_TOP - SLACK;
+    const want = eye && pl.hopping;
     if (!eye) {
       this.out = 0;
       this.wanted = false;
@@ -437,7 +435,7 @@ export class Knife {
       if (this.trick === TOSS && before < 0.8 && this.trickT / t.dur >= 0.8) this.click();
       if (this.trickT >= t.dur) {
         this.trick = -1;
-        this.wait = 0.25 + Math.random() * 0.4;
+        this.wait = 1.91 + Math.random() * 1.13;
       }
     } else if (this.out >= 1 && (this.wait -= dt) <= 0) {
       this.trick = [0, TOSS, 2, 3][this.next++ % 4];
@@ -501,9 +499,9 @@ export class Knife {
 
   private shing() {
     const a = this.audio;
-    a.noise({ dur: 0.34, gain: 0.07, type: 'bandpass', f: [2400, 7800], q: 3, attack: 0.01, pan: 0.3, send: 0.2 });
-    a.tone({ f: 3150, dur: 0.5, type: 'sine', gain: 0.028, attack: 0.02, pan: 0.3, send: 0.35, vib: [9, 12] });
-    a.tone({ f: 4710, dur: 0.38, type: 'sine', gain: 0.02, attack: 0.02, pan: 0.3, send: 0.35 });
+    a.noise({ dur: 0.34, gain: 0.046, type: 'bandpass', f: [2400, 7800], q: 3, attack: 0.01, pan: 0.3, send: 0.2 });
+    a.tone({ f: 3150, dur: 0.5, type: 'sine', gain: 0.016, attack: 0.02, pan: 0.3, send: 0.35, vib: [9, 12] });
+    a.tone({ f: 4710, dur: 0.38, type: 'sine', gain: 0.011, attack: 0.02, pan: 0.3, send: 0.35 });
   }
 
   private whoosh() {

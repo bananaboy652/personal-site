@@ -8,6 +8,7 @@
 import { AdditiveBlending, BufferAttribute, BufferGeometry, DynamicDrawUsage, LineBasicMaterial, LineSegments } from 'three';
 import type { AudioEngine } from './audio';
 import { clamp, smooth } from './math';
+import type { Rig } from './flight';
 import type { Player } from './player';
 
 /** Metres a second of falling before any of it begins (a jump comes down at about eight), and by which it is all there. */
@@ -54,6 +55,8 @@ export class Fall {
   private live = false;
   private nodes: Nodes | null = null;
   private quiet = 0;
+  private rig: Rig | null = null;
+  private flutter = 0;
 
   constructor() {
     const g = new BufferGeometry();
@@ -70,8 +73,13 @@ export class Fall {
     const falling = pl.onGround ? 0 : rushOf(pl.vy);
     // A little of the same air in a swing or dash. Landings on
     // foot, and jumping from a standstill, still get their silence.
-    const across = 0.52 * smooth(15, 43, Math.hypot(pl.vx, Math.max(0, pl.vy), pl.vz));
+    const rig = on ? pl.flight.mode : null;
+    const wind = Math.hypot(pl.vx, Math.max(0, pl.vy), pl.vz);
+    const across = rig === 'wing' ? (0.72 + pl.flight.skim * 0.24) * smooth(10, 52, wind)
+      : rig === 'chute' ? 0.31 * smooth(5, 37, wind) : 0.52 * smooth(15, 43, wind);
     const want = on && !pl.swimming && !pl.flying ? Math.max(falling, across) : 0;
+    if (on && dt > 0) this.fabric(dt, pl, rig, audio);
+    this.rig = rig;
     // it gathers as the fall does, and stops dead at the ground
     this.rush = want > this.rush ? this.rush + (want - this.rush) * Math.min(1, dt * 10) : want;
     this.voice(dt, audio);
@@ -143,6 +151,45 @@ export class Fall {
     const g = this.object.geometry;
     g.attributes.position.needsUpdate = true;
     g.attributes.color.needsUpdate = true;
+  }
+
+  /** The two risers take the load a fraction apart. Quieter, closer
+   * to the ears in the suit, with a slap on the outside of a hard turn. */
+  private fabric(dt: number, pl: Player, mode: Rig | null, a: AudioEngine) {
+    const { bank, skim } = pl.flight;
+    if (mode !== this.rig) {
+      this.flutter = 0.29;
+      if (mode === 'chute') {
+        a.noise({ dur: 0.18, gain: 0.14, f: [540, 3680], q: 0.84, attack: 0.034, pan: -0.19 });
+        for (const pan of [-0.51, 0.51]) {
+          const at = pan < 0 ? 0.093 : 0.124;
+          a.noise({ at, dur: 0.078, gain: 0.136, f: [2430, 356], q: 0.38, pan });
+          a.tone({ at, dur: 0.067, gain: 0.06, f: [214, 79], type: 'triangle', pan });
+          a.noise({ at: at + 0.078, dur: 0.26, gain: 0.105, f: [1270, 238], q: 1.65, pan });
+        }
+        a.tone({ at: 0.132, f: [115, 38], dur: 0.29, attack: 0.009, gain: 0.158, send: 0.19 });
+        a.noise({ at: 0.114, dur: 0.39, gain: 0.23, f: [424, 92], q: 0.61, send: 0.18 });
+      } else if (mode === 'wing') {
+        for (const pan of [-0.62, 0.62]) {
+          const at = pan < 0 ? 0.032 : 0;
+          a.noise({ at, dur: 0.164, gain: 0.084, f: [710, 3960], q: 1.2, pan });
+          a.noise({ at: at + 0.116, dur: 0.257, attack: 0.016, gain: 0.126, f: [1540, 226], q: 0.76, pan });
+        }
+        a.tone({ at: 0.078, dur: 0.126, gain: 0.084, f: [181, 67], type: 'triangle', send: 0.09 });
+      } else if (!pl.swimming) {
+        a.noise({ dur: 0.233, gain: 0.071, f: [2954, 430], q: 0.96, pan: 0.29 });
+      }
+    }
+    if (!mode) return;
+    this.flutter -= dt;
+    if (this.flutter > 0) return;
+    const bend = Math.max(skim, Math.abs(bank));
+    const pan = Math.abs(bank) > 0.25 ? -bank * 0.72 : Math.random() - 0.5;
+    this.flutter = (0.51 + Math.random() * 0.61) * (1 - 0.81 * bend);
+    const gain = (mode === 'wing' ? 0.012 : 0.018) + 0.035 * bend;
+    const f = 810 + Math.random() * 670 + skim * 980;
+    a.noise({ dur: 0.14, gain, f: [f, f * 0.28], q: 0.91, pan, attack: 0.026 });
+    a.noise({ at: 0.053, dur: 0.082, gain: gain * 0.57, f: [f * 1.2, 242], q: 1.13, pan });
   }
 
   /** The sound of it: not a hiss. A body of air going past, low and wide, that opens and rises as the

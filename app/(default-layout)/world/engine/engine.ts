@@ -25,6 +25,7 @@ import { AudioEngine, type AudioSpec } from './audio';
 import { type Deck, Ground } from './deck';
 import { Hud, isHidden } from './hud';
 import { Knife } from './knife';
+import { FlightView } from './flightView';
 import { clamp, lerp, rad, smooth } from './math';
 import type { Mirror } from './mirror';
 import { People } from './people';
@@ -358,6 +359,7 @@ export class Engine {
   readonly fall = new Fall();
   /** what somebody who has hopped their way up to the most that hopping gives has in their hand (knife.ts) */
   readonly knife = new Knife(this.shared, this.audio);
+  private rig?: FlightView;
   /** what their keys or thumbs are asking for */
   readonly controls: Controls = { f: 0, r: 0, run: false, jump: false, up: 0 };
   /** walking-about state: `t` runs 0..1 as the camera goes from the framed view to the eye */
@@ -516,6 +518,7 @@ export class Engine {
     this.audio.dispose();
     this.hud.dispose();
     this.knife.dispose();
+    this.rig?.dispose();
     this.grapple.dispose();
     this.fall.dispose();
     this.target.dispose();
@@ -608,7 +611,10 @@ export class Engine {
     r.render(this.postScene, this.postCam);
     // Screen lettering and touch controls keep the same size on every backdrop.
     r.autoClear = false;
-    if (this.fade.v < 0.5) this.knife.draw(r);
+    if (this.fade.v < 0.5) {
+      this.knife.draw(r);
+      this.rig?.draw(r);
+    }
     r.render(this.hud.scene, this.hud.camera);
     r.autoClear = true;
   }
@@ -1248,6 +1254,7 @@ export class Engine {
 
   dropLine() {
     this.controls.dash = this.controls.hook = false;
+    this.controls.deploy = undefined;
     this.grapple.clear(this.player);
   }
 
@@ -1279,6 +1286,7 @@ export class Engine {
 
   /** Get into something that can be driven, or (null) out of what you are in. */
   board(v: Vehicle | null) {
+    this.player.clearFlight();
     this.dropLine();
     const ex = this.explore;
     const pl = this.player;
@@ -1568,6 +1576,7 @@ export class Engine {
       if (!this.carry(dt, pl)) this.carry = null;
     } else if (!this.lieAbout(dt, c)) this.afoot(dt, c, here.water ?? null);
     if (v || this.carry || this.lying.t > 0) {
+      pl.clearFlight();
       this.riding = null;
       this.dropLine();
     }
@@ -1607,7 +1616,7 @@ export class Engine {
     this.grapple.after(pl, dt, this.audio);
     // which deck they are on now, if any: the floor under their feet (or under their jump) is its floor
     const gap = pl.y - ground.floor(pl.x, pl.z, pl.y + 0.3);
-    const now = ground.on && !pl.swimming && !pl.flying && gap < (pl.onGround ? 0.3 : 2.5) ? ground.on : null;
+    const now = ground.on && !pl.swimming && !pl.flying && !pl.flight.mode && gap < (pl.onGround ? 0.3 : 2.5) ? ground.on : null;
     if (now) now.hold(pl);
     else if (was && !pl.onGround && !pl.swimming) {
       // Keep even the night train's speed. A change of scene in the
@@ -1728,7 +1737,10 @@ export class Engine {
     this.fall.update(real, this.player, this.explore.on && !this.explore.vehicle && this.lying.t <= 0 && !this.carry, this.audio);
     this.updateCamera(dt, real);
     const ex = this.explore;
-    this.knife.update(real, this.player, ex.on && !ex.vehicle && !this.carry && this.lying.t <= 0 && !this.player.flying && this.scope.t <= 0 && !this.free.on, this.camera);
+    const eye = ex.on && !ex.vehicle && !this.carry && this.lying.t <= 0 && !this.player.flying && this.scope.t <= 0 && !this.free.on;
+    this.knife.update(real, this.player, eye && !this.player.flight.mode && !this.player.motion.attached, this.camera);
+    if (eye && this.player.flight.mode) this.rig ??= new FlightView(this.shared);
+    this.rig?.update(real, this.player, this.camera, eye, this.settings.motion);
     // scrolling the page changes the scene (the level decides how), not the view
     const sc = this.scroll;
     sc.page += (sc.pageTarget - sc.page) * (this.settings.motion ? 1 - Math.exp(-real * 3.5) : 1);
