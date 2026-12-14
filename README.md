@@ -43,9 +43,9 @@ Each page opens onto a different window on the same place. The top of the page i
 
 | Window | What you see when you arrive | Further afield |
 | --- | --- | --- |
-| [Overlook](app/(default-layout)/world/levels/overlook) at `/` | The log, a fire, the tent, an owl and the tower across the bay | A cut through the firs, the trestle, a working boat shed, a sea arch and the island watch room |
-| [Switchback](app/(default-layout)/world/levels/switchback) at `/games` | A ploughed bend, the pickup, a fox, the drinks machine and the gate below the road | The water garden and bath, the uphill shrine, the summit tunnel, the snow road down to the station and a strip for skis |
-| [Relay](app/(default-layout)/world/levels/relay) at `/media` | A cat on the hill, a guyed mast and the lights of the rest of the chain above the cloud | The service hut, pastures, an airstrip, a descent through the weather and a railway cut off below |
+| [Overlook](app/(default-layout)/world/levels/overlook) at `/` | The log, a fire, the tent, an owl and the tower across the bay | A cut through the firs, the trestle, a working boat shed, a breakwater with a crane, sea arches and the island watch room |
+| [Switchback](app/(default-layout)/world/levels/switchback) at `/games` | A ploughed bend, the pickup, a fox, the drinks machine and the gate below the road | A spring, the koi pond, a dry garden, the bath, the shrine and a snow road that crosses itself twice on the way down to the station |
+| [Relay](app/(default-layout)/world/levels/relay) at `/media` | A cat on the hill, a guyed mast and the lights of the rest of the chain above the cloud | The service hut, pastures, an airstrip, a descent through the weather, an underground exchange and a railway cut off below |
 
 The animal in each view notices you. Will is there for the same reason you are. There is no job to finish or level to earn. On the pass, a bus, a train and a plough all run without needing you to drive them.
 
@@ -58,27 +58,32 @@ Use **Play** or `E` to step in. `Esc` comes back to the page. `/` brings up the 
 | On foot | `W A S D` move, `Shift` runs, `Space` jumps. Carry speed by holding jump through a landing. Look with the mouse or drag. `E` uses what you're looking at. |
 | Dash | Tap `Q` or **Dash**. With no direction held it follows your eyes. Watch the two ticks beside the dot for recovery. |
 | Grapple | Hold `R`, the right mouse button or **Hook**. Steer forward to reel in, back to pay out. Let go to carry your speed. You can catch moving things. Try a jump as the line brings you close. |
+| Parachute | Press `C` or **Chute** in the air or on a line. Aim at the ground a little way ahead, hold the hook and open the chute to take off. `S` slows you down. |
+| Wingsuit | Press `X` or **Wing** in the air. Look down to build speed and up to trade it for height. Steer with the mouse, bank with `A D`, pull back on the stick or hold `S` to flare. |
 | In a vehicle | `E` gets out even at speed. `V` changes camera. `H` sounds the horn. `W S` drive ahead and astern, `A D` steer. On land, `Space` is the handbrake. |
 | Car stereo | With sound on, `R` or **Radio** cycles between 88.6 FM, 96.2 FM and off. The dial is remembered separately from the site sound switch. |
-| Flying | `W S` set the throttle. `A D` roll, `Space` pulls back and `Shift` pushes forward. The up and down arrows also work as a stick. The throttle holds when you let go. |
+| In a plane | `W S` set the throttle. `A D` roll, `Space` pulls back and `Shift` pushes forward. The up and down arrows also work as a stick. The throttle holds when you let go. |
+
+Try this from the fire. Hook the slope beyond the cliff, open the chute, then switch to the suit as you rise. Let go of the line, dive towards the pier and level out just over the water. Use a dash to get through the gate. Both rigs keep the view in first person. Swap between them on a line, or tap the same key again to fold.
 
 There is no fall damage. Leave a moving seat and you take the velocity with you. If you end up a long way from the road, stepping out to the page puts the vehicles back.
 
 <details>
 <summary>Routes and things worth trying, including a few surprises</summary>
 
-The three lit gates still take you round the original circuit from Overlook to Switchback to Relay and back to the bay. There are other ways through.
+The three lit gates still take you round the original circuit from Overlook to Switchback to Relay and back to the bay. Fly through one and you can see the next hillside through the opening. You come out above it with your speed and heading relative to the gate. You can also travel between any two places in either direction without getting into a vehicle.
 
 | Between | One way | Coming back |
 | --- | --- | --- |
-| The bay and the pass | Follow the track behind camp to the lower ropeway. The cord is inside the car. | Find the snow stair above the road to the upper station. The same car can make the trip back. |
-| The pass and the moor | Ride down to the railway and find a bunk on the sleeper. | Sit a while at the abandoned halt below the cloud. |
+| The bay and the pass | Follow the track behind camp to the lower ropeway. The cord is inside the car. A stair runs beside the cable if you want to walk. | Find the snow stair above the road to the upper station. Fly through the saddle between the pylons or come down on the inspection walk. |
+| The pass and the moor | Step through the side door of the snow shed on the lower road, or head on to the railway and take a bunk on the sleeper. | Follow the cables out of the side of the exchange, or sit a while at the abandoned halt below the cloud. |
+| The bay and the moor | Follow the breakwater to the spillway. You can swim, walk the service ledge or fly through. | Follow the wet channel out of the exchange. Open the chute over a fan to get back above the weather. |
 | The distant towers | Fly to the service doors at the snowfield or the moor. Both goods lifts open onto the same works. | A plane can depart from the ground outside either lift. On the island the incline runs down to a launch at the jetty. |
 
-- **Overlook.** The moonlit bay is big enough for a floatplane. Try the opening under the rock, the travelling hoist in the shed, or playing a rhythm across the water. Take the long way back through the trees and look up.
-- **Switchback.** Catch a bus at either stop, pull the bell, get on the roof, slide down the frozen stream or follow the fox uphill. If you stop in the garden for a minute, listen to what happens after the bamboo fills. Take Will along for a drive. The track off the next-to-last hairpin runs to the lower cable station.
+- **Overlook.** The moonlit bay is big enough for a floatplane. Try the relief wheel down on the quay, jump off the crane as it swings out over the water, or play a rhythm across the bay. Take the long way back through the trees and look up.
+- **Switchback.** Catch a bus at either stop, pull the bell, get on the roof, slide down the frozen stream or follow the fox uphill. Look for the dish on the cedar landing and the seat in front of the round window. Upstream, follow the sound of the falls. Try gliding under the viaduct on the way down. Take Will along for a drive. The track off the next-to-last hairpin runs to the lower cable station.
 - **The coast.** Stay awake on the train and the second tunnel brings you back to town. You can ride on the roof, jump into the sea or walk the line. At the little pier, pull the handle and wait on the bench under the shelter.
-- **Relay.** Follow a feeder from the poles to the hut. There is a test panel under the monitor, an aerial on the roof, four circuits, a kettle and a return line. The stays themselves make a sound. Lower down, what you hear behind you sometimes comes to a stop when you do.
+- **Relay.** Follow a feeder from the poles to the hut. There is a test panel under the monitor, an aerial on the roof, four circuits, a kettle and a return line. The stays themselves make a sound. Below the weather, walk the length of the aisle and look through the wired glass. Try the dampers on the floor of the fan hall.
 
 </details>
 
@@ -123,6 +128,8 @@ All paths below start in `app/(default-layout)/world/`. The levels, models, text
 | Distance and texture | `engine/engine.ts` sets the pixel budget. `engine/shaders.ts` samples depth to give close subjects larger pixels while keeping the far horizon fine. The HUD uses its own grid. `engine/sky.ts` carries the curtains of light round the observer. |
 | Draw cost | `engine/visibility.ts` selects runs of triangles for each view. `engine/forest.ts` changes tree detail near the eye. `engine/reflection.ts` and `engine/mirror.ts` handle secondary views. The level's walking ground and distant sites can be built on demand. |
 | Momentum | `engine/player.ts`, `momentum.ts` and `line.ts` cover the walker, dash and line. `solid.ts` and `deck.ts` put feet on the drawn surfaces, including moving ones. `vehicle.ts`, `plane.ts` and `airframe.ts` handle driving and flight. |
+| Flight on foot | `engine/flight.ts` steers in moving air. `thermal.ts` describes rising columns. `flightView.ts` draws the hands, lines and fabric, and `fall.ts` gives them sound. |
+| Walking and flying between worlds | `engine/through.ts` carries a crossing between two surveys. `gallery.ts`, `tailrace.ts` and `ropeway.ts` give both sides common ground. `approach.ts` builds the next scene in stages. `skyline.ts` looks through the gates. `horizon.ts` joins the distant edges of each map. |
 | Through journeys | `runtime.ts` takes the destination and passage across a page change. `engine/cable.ts`, `tram.ts` and `ropeway.ts` share one surveyed line. `serviceLift.ts` and `shaft.ts` map the two lift interiors. `levels/switchback/ride.ts` and `levels/relay/halt.ts` meet at the sleeper. `railway.ts` carries it around the coast, `bore.ts` joins both tunnel mouths and `flag.ts` runs the request stop. |
 | The station network | `levels/relay/links.ts` calculates both fittings of each radio link. `feeders.ts`, `breakers.ts`, `monitor.ts`, `receiver.ts` and `stays.ts` cover local power, operation and rigging. |
 | Sound | `engine/audio.ts` runs the Web Audio graph. `foley.ts` makes a small bank of short sounds for `steps.ts` and the machinery. `motor.ts` and `planevoice.ts` follow the vehicles. `levels/switchback/railSound.ts` keeps the diesel at the head of the train and the wheel beats at the joints in the rails. `tracks.ts`, `sampler.ts` and `stereo.ts` play two original stations over the quieter ambient score. |
