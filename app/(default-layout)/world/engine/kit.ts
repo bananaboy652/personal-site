@@ -13,6 +13,7 @@ import { type RGB, TAU, hash2, hex, lerp, scaleRGB } from './math';
 import { psxMaterial } from './shaders';
 import type { Solid } from './solid';
 import { makeTexture, ramp } from './textures';
+import { Skyline, soaring } from './skyline';
 import { nextWorld } from './worlds';
 
 /* ---- the radio ------------------------------------------------------------- */
@@ -190,6 +191,7 @@ export class Gate {
   private tint: RGB;
   private size: number;
   private used = -1e9;
+  private pane?: Skyline;
 
   constructor(private engine: Engine, parent: Object3D, private glows: GlowBatch, private o: GateOptions) {
     this.tint = o.tint ?? [0.5, 1.1, 1.25];
@@ -211,12 +213,20 @@ export class Gate {
       center: mid,
       radius: Math.max(o.width, o.height) * 0.55,
       anchor: new Vector3(o.x, o.y + o.height * 1.05, o.z),
-      onClick: () => this.open(),
+      quiet: () => !!this.pane && !this.engine.explore.vehicle && soaring(this.engine.player),
+      onClick: () => this.open(false),
     };
   }
 
-  /** Go through: on to the next world round. A level calls this too, when somebody walks into the light. */
-  open() {
+  /** The next flying visitor comes out above this landscape. */
+  skyline(id: string, parent: Object3D, exit: [number, number, number, number]) {
+    return this.pane = new Skyline(parent, this.o, nextWorld(id).id, exit);
+  }
+
+  /** Crossing on foot takes the usual way. Someone flying must pass
+   * through the opening, not merely brush past the light on one side. */
+  open(stepped = true) {
+    if (stepped && this.pane && !this.engine.explore.vehicle && soaring(this.engine.player)) return;
     // (Whoever a stone has sent is carried into the light, and is already on their way to the place
     // the stone chose: arriving in it is not also asking for the next place round. See warp.ts.)
     if (this.engine.carried) return;
@@ -231,8 +241,9 @@ export class Gate {
     const hover = this.engine.hovered === this.interactable ? 0.35 : 0;
     const more = this.energy + this.surge;
     const k = 0.34 + 0.06 * Math.sin(time * 0.8) + more * 0.9 + hover;
-    this.mat.uniforms.uAlpha.value = k;
-    const g = 0.22 + more * 0.6 + hover * 0.4;
+    const clear = this.pane?.clear ?? 0;
+    this.mat.uniforms.uAlpha.value = k * (1 - 0.995 * clear);
+    const g = (0.22 + more * 0.6 + hover * 0.4) * (1 - 0.958 * clear);
     this.glows.setColor(this.glow, this.tint[0] * 0.4 * g, this.tint[1] * 0.75 * g, this.tint[2] * 0.75 * g);
     this.glows.setSize(this.glow, this.size * (1 + more * 0.4));
   }

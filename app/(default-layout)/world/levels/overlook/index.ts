@@ -401,7 +401,7 @@ export default class Overlook implements Level {
       // the figure in the stars: each of its stars rings a note of the tune the music keeps coming back to
       ...this.sky.figure.map((dir, i): Interactable => ({ id: `star${i}`, label: 'The Lamplighter', dir, angle: rad(1.3), marker: false, hidden: () => this.now.stars < 0.4, onClick: () => this.touchStar(i) })),
       this.moonIt,
-      { id: 'tower', label: 'Hail the tower', dir: this.towerDir, angle: rad(2.6), onClick: () => this.hailTower() },
+      { id: 'tower', label: 'Hail the tower', quiet: () => !!this.engine.player.flight.mode, dir: this.towerDir, angle: rad(2.6), onClick: () => this.hailTower() },
     );
     this.interactables.push(this.boatV.interactable);
     if (approach) approach.applyLight = () => this.applyMood(this.now);
@@ -497,7 +497,7 @@ export default class Overlook implements Level {
       updraft: (x, y, z) => this.seaWall.air(x, y, z),
       swell: (x, z) => this.seaAt(x, z),
       services: innerBays(this.extra.keep.levels).map(b => new ServiceLift(engine, this.root, this.tex.white, b)),
-      links: [span(BAY_LINE, false), tailrace(OUTLET, true)],
+      links: [span(BAY_LINE, false), tailrace(OUTLET, true), this.gate.skyline(this.id, this.root, [-26, 52, 84, 7])],
       arrivals: { lift: stationStart(BAY_LINE, false) },
       decks: [shed.deck, ...this.crane.decks],
       before: (dt) => {
@@ -1934,6 +1934,15 @@ export default class Overlook implements Level {
         audio.noise({ dur: 2.2, gain: 0.035 * k, type: 'highpass', f: 3800, attack: 1.3, at: 0.3, pan });
       }
     }
+  }
+
+  glimpse(eye: Vector3) {
+    this.forest.update(eye);
+    this.heavens.pose(0);
+    const hv = this.heavens;
+    this.sky.setMoon(hv.moonAz, hv.moonEl, MOON_SIZE, MOODS.night.moonTint, hv.light);
+    this.sky.setAurora(this.now.aurora);
+    this.glows.commit();
   }
 
   private applyMood(m: Mood) {

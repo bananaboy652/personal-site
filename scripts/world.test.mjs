@@ -2001,3 +2001,37 @@ test('The next world stays out of the picture until arrival, including on an ear
     assert.equal(engine.preparing, undefined);
   }
 });
+
+test('Either face of a lit doorway carries the pilot out over the next hill, even in one long frame', async () => {
+  const { Group } = await import('three');
+  const { Skyline } = await world('engine/skyline');
+  const arch = { x: 70, y: -43, z: -600, width: 21, height: 44, yaw: -0.11614 };
+  const old = new Skyline(new Group(), arch, 'switchback', [-26, 52, 84, 7]);
+  const next = new Skyline(new Group(), arch, 'relay', [-20, 48, 18, 22]);
+  const l = old.line, a = next.exit;
+  for (const dir of [-1, 1]) for (const mode of ['wing', 'chute']) {
+    const p = new Player();
+    const before = l.point(0.52 * dir, -3, -dir * 1.91);
+    p.place(...l.point(0.52 * dir, -3.2, dir * 2.67), (dir > 0 ? 180 : 0) - arch.yaw * 180 / Math.PI);
+    p.vx = 46 * l.dx * dir; p.vz = 46 * l.dz * dir; p.vy = -9;
+    p.motion.recovery = 0.18;
+    p.pitch = -12;
+    p.flight.mode = mode;
+    p.flight.bank = -0.5;
+    assert.equal(old.crossed(...before, p), true);
+    next.receive(p, old);
+    assert.ok(length(delta([p.x, p.y, p.z], a.point(0.52, -3.2, 2.67))) < 1e-6);
+    assert.ok(length(delta([p.vx, p.vy, p.vz], [a.dx * 46, -9, a.dz * 46])) < 1e-6);
+    assert.ok(Math.abs((p.yaw - 22) % 360) < 1e-6);
+    assert.equal(p.pitch, -12);
+    assert.equal(p.motion.recovery, 0.18);
+    assert.equal(p.flight.mode, mode);
+    assert.equal(p.flight.bank, -0.5);
+  }
+  const p = new Player();
+  p.place(...l.point(0, -21.92, 0.29), 0);
+  assert.equal(old.crossed(...l.point(0, -21.92, -0.61), p), false);
+  p.place(...l.point(14, -2, 0.3), 0);
+  p.flight.mode = 'wing';
+  assert.equal(old.crossed(...l.point(14, -2, -2), p), false);
+});

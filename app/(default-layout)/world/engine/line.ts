@@ -171,9 +171,9 @@ export class Line {
 
   /** Fixed steel shared by two places is built in the same local
    * coordinates. Keep the point in the steel, even during the cast. */
-  rejoin(p: Player, scene: Scene) {
+  rejoin(p: Player, scene?: Scene) {
     const name = this.which?.name;
-    const next = name?.startsWith('crossing/') && scene.getObjectByName(name);
+    const next = name?.startsWith('crossing/') && scene?.getObjectByName(name);
     if (!next) {
       this.which = null;
       this.retract = this.out = 0;

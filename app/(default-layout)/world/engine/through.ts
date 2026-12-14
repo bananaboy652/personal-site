@@ -7,12 +7,12 @@ import type { Uniforms } from './shaders';
 import type { Survey } from './cable';
 import type { Player } from './player';
 
-export type Route = 'span' | 'tailrace' | 'gallery';
+export type Route = 'span' | 'tailrace' | 'gallery' | 'sky';
 
 export class Link {
   constructor(
     readonly via: Route, readonly to: string, readonly line: Survey,
-    private out: 1 | -1, private width: number, private low: number, private high: number,
+    protected out: 1 | -1, private width: number, private low: number, private high: number,
   ) {}
 
   /** Distance on a plausible approach, including a flight at an
@@ -49,13 +49,16 @@ export class Link {
   /** Express position and momentum in the new frame. No spawn, no
    * resetting a dash, a bank, a takeoff or the pilot's held inputs. */
   receive(p: Player, from: Link) {
-    const a = from.line, b = this.line;
-    const yaw = a.yaw - b.yaw;
-    [p.x, p.y, p.z] = b.point(a.across(p.x, p.z), p.y - a.y, a.along(p.x, p.z));
-    p.yaw += yaw * 180 / Math.PI;
-    const c = Math.cos(yaw), s = Math.sin(yaw);
-    [p.vx, p.vz] = [p.vx * c - p.vz * s, p.vz * c + p.vx * s];
+    carryThrough(p, from.line, this.line);
   }
+}
+
+export function carryThrough(p: Player, a: Survey, b: Survey) {
+  const yaw = a.yaw - b.yaw;
+  [p.x, p.y, p.z] = b.point(a.across(p.x, p.z), p.y - a.y, a.along(p.x, p.z));
+  p.yaw += yaw * 180 / Math.PI;
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  [p.vx, p.vz] = [p.vx * c - p.vz * s, p.vz * c + p.vx * s];
 }
 
 // A surface that exists on both sides should keep its colour as the

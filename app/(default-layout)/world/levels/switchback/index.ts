@@ -490,7 +490,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       { id: 'train', label: 'Wave at the train', center: this.train.pos, radius: 40, reach: 4000, hidden: () => this.train.t > RUN_OUT || (this.engine.exploring && this.train.pos.distanceTo(this.engine.camera.position) < 320), onClick: () => this.whistle() },
       this.radio.interactable,
       this.gate.interactable,
-      { id: 'tower', label: 'Hail the tower', center: this.tower.mid, radius: 170, reach: 1e5, marker: false, onClick: () => this.hail() },
+      { id: 'tower', label: 'Hail the tower', quiet: () => !!this.engine.player.flight.mode, center: this.tower.mid, radius: 170, reach: 1e5, marker: false, onClick: () => this.hail() },
       this.drive.vehicle.interactable,
     );
     if (approach) approach.applyLight = () => this.setAtmos(NIGHT);
@@ -528,7 +528,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       solid: this.ground,
       footing: () => this.afield?.rail.footing,
       services: [new ServiceLift(e, this.root, this.tex.white, bay)],
-      links: [span(PASS_LINE, true), galleryLink(PASS_GALLERY, true)],
+      links: [span(PASS_LINE, true), galleryLink(PASS_GALLERY, true), this.gate.skyline(this.id, this.root, [-20, 48, 18, 22])],
       arrivals: { lift: stationStart(PASS_LINE, true), sleeper: { pos: [railX, PLATFORM_Y + 0.03, railZ], yaw: 92, pitch: -4 } },
       eye: 1.86,
       vehicles: [this.drive.vehicle],
@@ -1408,6 +1408,12 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
   }
 
   /* ---- per frame ---- */
+
+  glimpse(eye: Vector3) {
+    this.firs.update(eye);
+    this.tower.update(0, this.engine.time);
+    this.glows.commit();
+  }
 
   protected applyExtras(a: Hour) {
     this.sky.setStars(a.stars);

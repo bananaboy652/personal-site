@@ -716,7 +716,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     });
     this.walk = {
       solid: this.solid,
-      links: [galleryLink(EXCHANGE, false), tailrace(CONDUIT, false)],
+      links: [galleryLink(EXCHANGE, false), tailrace(CONDUIT, false), this.gate.skyline(this.id, this.root, [24, 54, 40, -9])],
       updraft: (x, y, z) => this.exchange?.air(x, y, z) ?? 0,
       eye: 1.7,
       spawn: { pos: [0, 0.05, 0], yaw: 0 },
@@ -1594,6 +1594,11 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.beamMat = psxMaterial(shared, { map: this.tex.white, lit: false, blend: 'add', twoSided: true, vertexColors: true, alpha: 0, tint: [0.72, 0.84, 1], fogScale: 0.3 });
     this.mesh(cone, this.beamMat, this.beam, 15);
     this.root.add(this.beam);
+  }
+
+  glimpse() {
+    this.tower.update(0, this.engine.time);
+    this.glows.commit();
   }
 
   protected applyExtras(a: Hour) {

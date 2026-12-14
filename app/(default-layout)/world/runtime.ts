@@ -223,6 +223,7 @@ export class Runtime {
     const via = this.passage?.id === id ? this.passage.via : undefined;
     this.passage = undefined;
     this.travelling = true;
+    this.engine.passing = !!via && !!this.level?.walk?.links?.some(l => l.via === via && l.to === id);
     this.onChange?.();
     try {
       await this.cross(def, via);
@@ -231,6 +232,7 @@ export class Runtime {
       this.onFailure(reason);
       return;
     } finally {
+      this.engine.passing = false;
       this.travelling = false;
       if (!this.disposed) this.onChange?.();
     }
@@ -250,13 +252,14 @@ export class Runtime {
     const crossing = walking && via === 'lift' ? this.level?.walk?.lift?.passage() : undefined;
     const car = walking && via ? this.level?.walk?.services?.find(l => l.bay.via === via) : undefined;
     if (!crossing && !from) {
+      e.passing = false;
       if (!car) e.audio.ui('travel');
       await e.fadeTo(1, this.lost ? 0 : car ? 0.361 : 0.9);
       if (this.disposed) return;
     }
     const transit = car?.passage();
     this.level = null;
-    e.releaseLevel(!!(from || crossing));
+    e.releaseLevel(!!(crossing || (from && from.via !== 'sky')));
     // Escape during the fade has already handed the mouse and screen
     // back to the page. Do not put the visitor back on foot unasked.
     const again = walking && this.exploring;

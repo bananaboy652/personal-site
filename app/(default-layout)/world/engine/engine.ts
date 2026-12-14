@@ -25,6 +25,7 @@ import { AudioEngine, type AudioSpec } from './audio';
 import { type Deck, Ground } from './deck';
 import { Hud, isHidden } from './hud';
 import { Knife } from './knife';
+import { Skyline } from './skyline';
 import { Approach, type LevelModule } from './approach';
 import { worldOf } from './worlds';
 import { CrossingLight, type Link, type Route } from './through';
@@ -220,6 +221,8 @@ export interface Level {
   };
   audio: AudioSpec;
   intro(kind: IntroKind): void;
+  /** Set the distant view through a gate without starting playback. */
+  glimpse?(position: Vector3): void;
   /** the visitor clicked or scrolled during the opening: get on with it */
   hurry?(): void;
   update(dt: number, time: number): void;
@@ -324,6 +327,9 @@ export class Engine {
   preparing?: Approach;
   private incoming?: Approach;
   private receding = 0;
+  /** Keep the last frame at the threshold until the opposite bank
+   * can take the next step, even on a late module download. */
+  passing = false;
   get scene() { return this.preparing?.scene ?? this.liveScene; }
   get mirrors() { return this.preparing?.mirrors ?? this.activeMirrors; }
   readonly camera = new PerspectiveCamera(50, 1, 0.3, 14000);
@@ -483,11 +489,17 @@ export class Engine {
     level?.dispose();
   }
 
+  private forgetApproach() {
+    this.incoming?.discard(this);
+    this.incoming = undefined;
+  }
+
   /** Discard an unused approach if somebody went another way. */
   arrive(id: string, mod: LevelModule) {
     const approach = this.incoming;
     this.incoming = undefined;
     if (approach?.destination.id === id) return approach.enter(this, mod);
+    approach?.discard(this);
     return new mod.default(this);
   }
 
@@ -531,7 +543,7 @@ export class Engine {
 
   dispose() {
     this.disposed = true;
-    this.incoming = undefined;
+    this.forgetApproach();
     this.stop();
     this.observer.disconnect();
     document.removeEventListener('visibilitychange', this.onVisibility);
@@ -1243,7 +1255,11 @@ export class Engine {
     this.asleep = false;
     this.audio.setInside(true);
     if (from) {
-      this.grapple.rejoin(pl, this.scene);
+      this.grapple.rejoin(pl, from.via === 'sky' ? undefined : this.scene);
+      if (from.via === 'sky') {
+        this.audio.noise({ dur: 0.46, type: 'bandpass', f: [1460, 171], q: 1.8, attack: 0.028, gain: 0.19, send: 0.72 });
+        this.audio.chime(14, { gain: 0.044, decay: 1.3, octave: 1 });
+      }
       this.setFade(0);
     } else if (car) {
       car.receive();
@@ -1294,7 +1310,7 @@ export class Engine {
 
   /** Step back out to the page: the scene is put back as it was framed. */
   exitExplore() {
-    this.incoming = undefined;
+    this.forgetApproach();
     const ex = this.explore;
     if (!ex.on) return;
     this.board(null);
@@ -1639,9 +1655,12 @@ export class Engine {
         next ??= w.services?.find(car => car.boarding)?.bay.to;
       }
       if (next) {
-        if (this.incoming?.destination.id !== next) this.incoming = new Approach(worldOf(next));
+        if (this.incoming?.destination.id !== next) {
+          this.forgetApproach();
+          this.incoming = new Approach(worldOf(next));
+        }
         this.receding = 0;
-      } else if ((this.receding += dt) > 5) this.incoming = undefined;
+      } else if (this.incoming && (this.receding += dt) > 5) this.forgetApproach();
     }
     // the horn, if the level did not take it for something of its own
     if (c.horn) {
@@ -1794,10 +1813,12 @@ export class Engine {
   /** Advance the world by dt seconds and draw it. `real` is the time that
    *  actually passed (it still counts when the world is frozen). */
   step(dt: number, real = dt) {
+    if (this.passing) return;
     this.time += dt;
     this.shared.uTime.value = this.time;
     this.worldDt = dt;
     this.walkAbout(real);
+    if (this.passing) return;
     // (what their feet sound like; a vehicle has its own voice)
     const w = this.level?.walk;
     if (this.explore.on && w && !this.explore.vehicle) this.steps.update(real, this.player, w, this.audio, this.riding?.surface, this.controls.jump);
@@ -1814,6 +1835,9 @@ export class Engine {
     if (Math.abs(sc.page - sc.told) > 0.0015) {
       sc.told = sc.page;
       this.level?.scroll?.(sc.page);
+    }
+    if (ex.on && w?.links) {
+      for (const link of w.links) if (link instanceof Skyline) link.look(this, this.incoming, real);
     }
     this.level?.update(dt, this.time);
     this.people.update(real, this.time);
