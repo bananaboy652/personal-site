@@ -3,7 +3,7 @@
 // shallows. Horizontal distance to dry land catches foam at steep faces
 // where the bottom is metres down even a hand's breadth off the rock.
 import {
-  type BufferGeometry, DataTexture, LinearFilter, RGFormat, UnsignedByteType, Vector4,
+  type BufferGeometry, type Matrix4, DataTexture, LinearFilter, RGFormat, UnsignedByteType, Vector4,
 } from 'three';
 import type { Camera } from 'three';
 import type { AudioEngine } from '../../engine/audio';
@@ -11,7 +11,7 @@ import { hearing } from '../../engine/hearing';
 import { rng, clamp } from '../../engine/math';
 import { SEA } from './terrain';
 
-const LEFT = -288, BACK = -288, W = 1088, H = 576, SCALE = 2;
+const LEFT = -288, BACK = -466, W = 1088, H = 936, SCALE = 2;
 const DEPTH = 5;
 const step = 32;
 
@@ -29,8 +29,9 @@ export class Tide {
   }
 
   /** Every point of a triangle in a square grid, as seen from above. */
-  trace(g: BufferGeometry) {
-    const p = g.getAttribute('position');
+  trace(g: BufferGeometry, world?: Matrix4) {
+    const local = g.getAttribute('position');
+    const p = world ? local.clone().applyMatrix4(world) : local;
     for (let i = 0; i < p.count; i += 3) {
       const a = p.getY(i) - SEA, b = p.getY(i + 1) - SEA, c = p.getY(i + 2) - SEA;
       if (Math.max(a, b, c) < -DEPTH || Math.min(a, b, c) > 1.7) continue;

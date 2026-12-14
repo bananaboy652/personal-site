@@ -60,6 +60,9 @@ import { Afield } from './afield';
 import { Forest } from '../../engine/forest';
 import { Stand } from '../../engine/visibility';
 import { slate } from '../../engine/strata';
+import { Derrick } from './derrick';
+import { Breakwater, OUTLET } from './breakwater';
+import { buildTailrace, channel, runoff, tailrace } from '../../engine/tailrace';
 import { Reflection } from '../../engine/reflection';
 import { Tide } from './tide';
 import { seaStacks } from './stacks';
@@ -165,6 +168,7 @@ export default class Overlook implements Level {
     reverb: { seconds: 6.5, wet: 0.55 },
     wow: 6,
     ambience: [
+      ...runoff(OUTLET),
       { kind: 'wind', gain: 0.1, pitch: 420 },
       { kind: 'sea', gain: 0.164, period: 10, level: ({ y }) => 1 / (1 + ((y - SEA) / 45) ** 2) },
       { kind: 'fire', gain: 0.168, rate: 5, source: { at: () => this.firePos, reach: 13 }, level: () => this.fireLit * (1 + 0.29 * this.heat) },
@@ -281,6 +285,8 @@ export default class Overlook implements Level {
   walk!: Walk;
   private solid = new Solid();
   private boatV!: Vehicle;
+  private seaWall!: Breakwater;
+  private crane!: Derrick;
   private haul: Haul;
   private isles = new Detail();
   private washes: Wash[];
@@ -334,7 +340,7 @@ export default class Overlook implements Level {
     const shared = engine.shared;
     this.tex = createTextures();
     this.mistLayer = { kind: 'coast', y: SEA + 8, tint: new Vector3(), clouds: this.tex.fogNoise };
-    this.glows = new GlowBatch(shared, 190);
+    this.glows = new GlowBatch(shared, 216);
     this.flames = new FlameBatch(shared, this.tex.waterNoise, 16);
     this.embers = new Particles(shared, 200, 'add', 3, 0.5);
     this.smoke = new Particles(shared, 40, 'alpha', 44, 1);
@@ -359,6 +365,12 @@ export default class Overlook implements Level {
     const stacks = seaStacks(this.root, engine.shared, this.solid, this.shade, this.slate);
     this.reflection.reflect(stacks);
     for (const rock of stacks) this.tide.trace(rock.geometry);
+    this.reflection.reflect(this.seaWall.reflect);
+    this.reflection.follow(this.crane.root);
+    for (const piece of this.seaWall.reflect) {
+      piece.updateWorldMatrix(true, false);
+      this.tide.trace(piece.geometry, piece.matrixWorld);
+    }
     this.tide.finish();
     this.buildArch();
     this.buildTower();
@@ -467,13 +479,15 @@ export default class Overlook implements Level {
     this.walk = {
       solid: this.solid,
       water: SEA,
+      updraft: (x, y, z) => this.seaWall.air(x, y, z),
       swell: (x, z) => this.seaAt(x, z),
       services: innerBays(this.extra.keep.levels).map(b => new ServiceLift(engine, this.root, this.tex.white, b)),
-      links: [span(BAY_LINE, false)],
+      links: [span(BAY_LINE, false), tailrace(OUTLET, true)],
       arrivals: { lift: stationStart(BAY_LINE, false) },
-      decks: [shed.deck],
+      decks: [shed.deck, ...this.crane.decks],
       before: (dt) => {
         this.lift?.update(dt);
+        this.crane.tick(dt);
         shed.update(dt);
         this.haul.update(dt, this.walk);
       },
@@ -490,7 +504,7 @@ export default class Overlook implements Level {
 
   /** What is underfoot (or under a wheel) at a spot: boards, plate, or one of the kinds of land. */
   private surfaceAt(x: number, z: number, y: number): Surface {
-    const built = this.extra.built(x, z, y) ?? (this.haul?.root.visible && underfoot(TOWER, x, z, y));
+    const built = channel(OUTLET, x, y, z) ?? this.extra.built(x, z, y) ?? (this.haul?.root.visible && underfoot(TOWER, x, z, y));
     if (built) return built;
     const g = heightAt(x, z);
     // standing well clear of the land, on something that is not boards: a boulder, a sea stack, an island, the arch
@@ -504,12 +518,14 @@ export default class Overlook implements Level {
 
   /** Somebody stepped into the scene, or back out of it. */
   explore(on: boolean) {
+    if (on && !this.lift) buildTailrace(this.engine, this.root, this.tex, this.solid, OUTLET, true);
     if (on && !this.lift) this.lift = new Ropeway(this.engine, this.root, this.tex, this.walk, this.interactables,
       BAY_LINE, false, (x, z) => this.solid.floor(x, z, heightAt(x, z) + 19));
     this.lift?.show(on);
     this.extra.explore(on);
     if (!on) {
       this.extra.dock.shed.reset();
+      this.crane.offshore();
       this.haul.reset();
       for (const wash of this.washes) wash.reset();
       this.pickup.reset();
@@ -785,7 +801,7 @@ export default class Overlook implements Level {
     // No second draw when on the hill or well outside the cove.
     this.reflection = new Reflection(this.engine, SEA, 292, 172, 24, (p, look) => {
       if (look.y > 0.83 || p.y > SEA + 41) return 0;
-      const d = Math.hypot(p.x - 73, p.z + 129);
+      const d = Math.min(Math.hypot(p.x - 73, p.z + 129), Math.hypot(p.x + 82, p.z + 309) * 1.55);
       return (1 - smooth(179, 242, d)) * (1 - smooth(18, 41, p.y - SEA));
     });
     this.waterMat = waterMaterial(shared, this.tex.waterNoise, {
@@ -801,7 +817,10 @@ export default class Overlook implements Level {
     // Keep the hand-placed pines and the precise silhouette that
     // frames the fire. Out on the hill use the same forest renderer
     // as the pass, with the needles bare.
-    const trees = this.pines = plantPines();
+    this.seaWall = new Breakwater(this.engine, this.root, this.tex, this.slate, this.solid, this.glows, this.interactables);
+    this.crane = new Derrick(this.engine, this.seaWall.root, this.tex, this.solid, this.interactables);
+    this.crane.offshore();
+    const trees = this.pines = plantPines().concat(this.seaWall.pines());
     trees.forEach((t, i) => {
       const near = i < FRAMING;
       if (!near) {
@@ -2048,6 +2067,7 @@ export default class Overlook implements Level {
     this.underPoints.visible = round > 0.8 && round < 359.2;
     // (tied up, the boat lies to the swell where she is; taken out, the engine sails her)
     this.tender.update(dt);
+    this.seaWall.update(dt);
     if (this.engine.exploring) {
       for (const wash of this.washes) wash.update(dt, this.engine.camera.position, (x, z) => this.seaAt(x, z), this.spindrift);
       this.spindrift.update(dt, time);

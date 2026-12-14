@@ -63,6 +63,8 @@ import { pluck } from '../../engine/steel';
 import { Timeline, easeOut } from '../../engine/timeline';
 import { type Below, buildBelow } from './below';
 import { Cat } from './cat';
+import { buildTailrace, channel, runoff, tailrace } from '../../engine/tailrace';
+import { CONDUIT } from './exchangePlan';
 import { Exchange } from './exchange';
 import { Low } from './low';
 import { railLanding } from './halt';
@@ -323,6 +325,7 @@ const RED: RGB = [1.0, 0.1, 0.07];
 
 /** what the place sounds like from inside the cloud: the wind lost, everything close, water dripping off the wires */
 const BELOW: Amb[] = [
+  ...runoff(CONDUIT),
   { kind: 'wind', gain: 0.035, pitch: 150, gust: 0.4 },
   { kind: 'drips', gain: 0.05, every: 3.2 },
   { kind: 'room', gain: 0.022, pitch: 147 },
@@ -698,14 +701,14 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     });
     this.walk = {
       solid: this.solid,
-      links: [galleryLink(EXCHANGE, false)],
+      links: [galleryLink(EXCHANGE, false), tailrace(CONDUIT, false)],
       updraft: (x, y, z) => this.exchange?.air(x, y, z) ?? 0,
       eye: 1.7,
       spawn: { pos: [0, 0.05, 0], yaw: 0 },
       arrivals: { sleeper: railLanding },
       services: [new ServiceLift(engine, this.root, this.tex.white, bay)],
       vehicles: [this.buggy, this.plane],
-      surface: (x, z, y) => this.exchange?.surface(x, y, z) ?? this.outfield.field.surface(x, z) ?? this.low.kind(x, z, y) ?? groundKind(x, z, y),
+      surface: (x, z, y) => channel(CONDUIT, x, y, z) ?? this.exchange?.surface(x, y, z) ?? this.outfield.field.surface(x, z) ?? this.low.kind(x, z, y) ?? groundKind(x, z, y),
       tick: (dt, pl, v) => this.walkTick(dt, pl, v),
     };
   }
@@ -2678,6 +2681,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     if (on) {
       if (!this.exchange) {
         gallery(e, this.root, this.tex, this.solid, EXCHANGE, false);
+        buildTailrace(e, this.root, this.tex, this.solid, CONDUIT, false);
         this.exchange = new Exchange(e, this.tex, this.solid, this.root, this.interactables);
       }
       // Somebody who fell asleep on the way here (the bunk on the Switchback's train) does not arrive on their

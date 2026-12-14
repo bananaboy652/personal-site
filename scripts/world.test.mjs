@@ -274,6 +274,118 @@ test('The exchange stairs, machine hall and both sides of the glass have continu
   assert.ok(p.x < X && p.x > X - 1.2, 'the wired glass is solid');
 });
 
+test('The arch, relief wheels and sloping shore can all be reached from the sea', async () => {
+  const { Group, Texture } = await import('three');
+  const { Solid } = await world('engine/solid');
+  const { createShared } = await world('engine/shaders');
+  const { Breakwater, QUAY } = await world('levels/overlook/breakwater');
+  const { SEA } = await world('levels/overlook/terrain');
+  const g = new Solid(), t = new Texture();
+  const e = { time: 0, shared: createShared(), audio: { tone() {}, noise() {} } };
+  const stops = [];
+  const station = new Breakwater(e, new Group(), { metal: t, concrete: t, white: t }, t, g, { add() {} }, stops);
+  const c = { ...keys(), f: 1, run: true };
+  for (const hz of [15, 60, 144]) {
+    const p = new Player();
+    const yaw = 180 - QUAY.yaw * 180 / Math.PI;
+    p.place(...QUAY.point(0, -2.95, -25), yaw);
+    for (let i = 0; i < hz * 2.85; i++) p.update(1 / hz, c, g, SEA);
+    assert.ok(QUAY.along(p.x, p.z) > -10 && Math.abs(QUAY.y - p.y) < 0.02);
+    // Run from the dock to the landing, turn, run up onto the wall.
+    p.place(...QUAY.point(80, 0, -10.21), yaw + 90);
+    for (let i = 0; i < hz * 6; i++) p.update(1 / hz, c, g, SEA);
+    assert.ok(QUAY.across(p.x, p.z) < 26 && p.onGround);
+    p.place(...QUAY.point(26, 0, -6.93), yaw + 90);
+    for (let i = 0; i < hz * 5 && QUAY.across(p.x, p.z) > 6.16; i++) p.update(1 / hz, c, g, SEA);
+    assert.ok(QUAY.across(p.x, p.z) < 6.17 && p.y - QUAY.y > 9.24 && p.onGround, String([p.y, QUAY.across(p.x, p.z)]));
+  }
+  for (const u of [-49.5, -22]) for (let s = -18; s < 26; s += 0.25) {
+    const [x, y, z] = QUAY.point(u, 1.7, s);
+    assert.ok(g.floor(x, z, y + 2.4) < SEA, String([u, s]));
+    assert.equal(g.push({ x, z }, y, 0.4), false, String([u, s]));
+  }
+  const pos = QUAY.point(25, 9.25, 3);
+  const normal = station.air(...pos);
+  stops.find(o => o.id === 'release').onClick();
+  assert.ok(normal > 14 && station.air(...pos) > normal * 1.5);
+});
+
+test('A fast pass in the suit follows the spillway between the two rooms, both ways', async () => {
+  const { Group, Texture } = await import('three');
+  const { Solid } = await world('engine/solid');
+  const { createShared } = await world('engine/shaders');
+  const { buildTailrace, tailrace } = await world('engine/tailrace');
+  const { CONDUIT } = await world('levels/relay/exchangePlan');
+  const { OUTLET } = await world('levels/overlook/breakwater');
+  const t = new Texture();
+  const ends = [OUTLET, CONDUIT].map((line, i) => {
+    const g = new Solid();
+    buildTailrace({ shared: createShared() }, new Group(), { metal: t, concrete: t, white: t }, g, line, !i);
+    for (const u of [-3.9, 0, 3.9]) for (let s = -46; s <= 46; s += 0.5) {
+      const [x, y, z] = line.point(u, u ? 0.18 : 0, s);
+      assert.ok(Math.abs(g.floor(x, z, y + 1) - y) < 0.001);
+      assert.equal(g.push({ x, z }, y, 0.35), false);
+    }
+    return { g, line, door: tailrace(line, !i) };
+  });
+  for (const hz of [15, 60, 144]) for (const dir of [-1, 1]) {
+    const p = new Player();
+    const c = { ...keys(), f: 1, deploy: 'wing' };
+    let end = ends[dir > 0 ? 0 : 1], n = 0;
+    p.place(...end.line.point(0.21, 1.8, -43 * dir), (dir > 0 ? 180 : 0) - end.line.yaw * 180 / Math.PI);
+    p.vx = dir * 43 * end.line.dx;
+    p.vz = dir * 43 * end.line.dz;
+    for (let j = 0; j < hz * 2.6; j++) {
+      const { x, y, z } = p;
+      p.update(1 / hz, c, end.g, null);
+      if (end.door.crossed(x, y, z, p)) {
+        const to = ends[1 - ends.indexOf(end)];
+        to.door.receive(p, end.door);
+        end = to;
+        n++;
+      }
+      assert.equal(p.flight.mode, 'wing');
+      assert.ok(Math.abs(end.line.across(p.x, p.z) - 0.21) < 0.005);
+      if (dir * end.line.along(p.x, p.z) > 42) break;
+    }
+    assert.equal(n, 1);
+    assert.ok(dir * end.line.along(p.x, p.z) > 42);
+    assert.ok(Math.hypot(p.vx, p.vz) > 36);
+  }
+});
+
+test('The crane takes a rider out across open water and sets the floor back onto the quay', async () => {
+  const { Group, PerspectiveCamera, Texture, Vector3 } = await import('three');
+  const { Solid } = await world('engine/solid');
+  const { createShared } = await world('engine/shaders');
+  const { Derrick } = await world('levels/overlook/derrick');
+  const e = { shared: createShared(), camera: new PerspectiveCamera(), hooked: () => false, audio: { tone() {}, noise() {} } };
+  const t = new Texture(), stops = [];
+  const crane = new Derrick(e, new Group(), { metal: t, white: t }, new Solid(), stops);
+  const [floor] = crane.decks;
+  assert.ok(floor.launch);
+  for (const hz of [15, 60, 144]) {
+    const p = new Player();
+    floor.refresh();
+    const home = floor.object.getWorldPosition(new Vector3()).toArray();
+    p.place(...home, 0);
+    stops[0].onClick();
+    let top = 0, slew = 0;
+    for (let j = 0; j < hz * 16; ++j) {
+      const { x, z } = p;
+      floor.hold(p);
+      crane.tick(1 / hz);
+      floor.refresh();
+      assert.ok(floor.carry(p));
+      assert.ok(Math.abs(floor.floor(p.x, p.z, p.y + 0.01) - p.y) < 0.001);
+      top = Math.max(top, p.y);
+      slew = Math.max(slew, hz * Math.hypot(p.x - x, p.z - z));
+    }
+    assert.ok(top > 26 && slew > 15 && slew < 16);
+    assert.ok(length(delta(home, [p.x, p.y, p.z])) < 0.001);
+  }
+});
+
 test('Both ends of the cable gallery have the same floor, recesses and sightline', async () => {
   const { Group, Texture } = await import('three');
   const { Solid } = await world('engine/solid');

@@ -1245,6 +1245,10 @@ export class Engine {
     return true;
   }
 
+  hooked(part: Object3D) {
+    return this.grapple.heldBy(part);
+  }
+
   turnLine(about: (x: number, z: number) => [number, number]) {
     this.grapple.turn(this.player, about);
   }
@@ -1620,13 +1624,16 @@ export class Engine {
     const ground = this.ground;
     let was = this.riding && ground.decks.includes(this.riding) ? this.riding : null;
     let vx = 0;
+    let vy = 0;
     let vz = 0;
     if (was && dt > 0) {
       const x = pl.x;
+      const y = pl.y;
       const z = pl.z;
       // (put somewhere else since the last frame, by a gate or anything else, they are not carried back)
       if (!was.carry(pl)) was = null;
       vx = (pl.x - x) / dt;
+      if (was?.launch) vy = (pl.y - y) / dt;
       vz = (pl.z - z) / dt;
     }
     if (pl.flying || c !== this.controls || this.free.on) this.dropLine();
@@ -1639,14 +1646,16 @@ export class Engine {
     this.grapple.after(pl, dt, this.audio);
     // which deck they are on now, if any: the floor under their feet (or under their jump) is its floor
     const gap = pl.y - ground.floor(pl.x, pl.z, pl.y + 0.3);
-    const now = ground.on && !pl.swimming && !pl.flying && !pl.flight.mode && gap < (pl.onGround ? 0.3 : 2.5) ? ground.on : null;
+    const aboard = pl.onGround ? gap < 0.3 : !ground.on?.launch && gap < 2.5;
+    const now = aboard && !pl.swimming && !pl.flying && !pl.flight.mode ? ground.on : null;
     if (now) now.hold(pl);
     else if (was && !pl.onGround && !pl.swimming) {
       // Keep even the night train's speed. A change of scene in the
       // middle of a tunnel, though, is no impulse at all.
-      const speed = Math.hypot(vx, vz);
+      const speed = Math.hypot(vx, vy, vz);
       const k = speed > 65 ? 0 : Math.min(1, 32 / Math.max(1e-6, speed));
       pl.vx += vx * k;
+      pl.vy += vy * k;
       pl.vz += vz * k;
     }
     this.riding = now;
