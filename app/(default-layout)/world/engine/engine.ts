@@ -1845,7 +1845,7 @@ export class Engine {
     // (what their feet sound like; a vehicle has its own voice)
     const w = this.level?.walk;
     if (this.explore.on && w && !this.explore.vehicle) this.steps.update(real, this.player, w, this.audio, this.riding?.surface, this.controls.jump);
-    this.fall.update(real, this.player, this.explore.on && !this.explore.vehicle && this.lying.t <= 0 && !this.carry, this.audio);
+    this.fall.update(real, this.player, this.explore.on && !this.explore.vehicle && this.lying.t <= 0 && !this.carry, this.audio, this.ground.solid);
     this.updateCamera(dt, real);
     const ex = this.explore;
     const eye = ex.on && !ex.vehicle && !this.carry && this.lying.t <= 0 && !this.player.flying && this.scope.t <= 0 && !this.free.on;

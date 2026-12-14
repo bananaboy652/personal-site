@@ -28,6 +28,8 @@ export class Momentum {
   recovery = 0;
   burst = 0;
   dashed = false;
+  /** How much speed the last dash actually supplied along its line. */
+  impulse = 0;
   vaulted = false;
   private queue = 0;
   private bank = 0;
@@ -135,7 +137,7 @@ export class Momentum {
       // Keep a fast approach. A reversal first cancels the old velocity
       // along this direction. Nothing clamps the speed across it.
       const send = Math.max(24.4, dot + 16 * (1 - smooth(21, 48, dot)));
-      const impulse = send - dot;
+      const impulse = this.impulse = send - dot;
       p.vx += impulse * x;
       p.vz += impulse * z;
       p.vy += impulse * y;

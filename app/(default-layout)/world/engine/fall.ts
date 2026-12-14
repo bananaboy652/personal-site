@@ -10,6 +10,7 @@ import type { AudioEngine } from './audio';
 import { clamp, smooth } from './math';
 import type { Rig } from './flight';
 import type { Player } from './player';
+import type { Footing } from './solid';
 
 /** Metres a second of falling before any of it begins (a jump comes down at about eight), and by which it is all there. */
 const FROM = 10.5;
@@ -57,6 +58,9 @@ export class Fall {
   private quiet = 0;
   private rig: Rig | null = null;
   private flutter = 0;
+  private clear = 0;
+  private probe = { x: 0, z: 0 };
+  private shoulder = [1.32];
 
   constructor() {
     const g = new BufferGeometry();
@@ -69,7 +73,7 @@ export class Fall {
   }
 
   /** Every frame. `on`: somebody is on foot (not driving, not being carried). */
-  update(dt: number, pl: Player, on: boolean, audio: AudioEngine) {
+  update(dt: number, pl: Player, on: boolean, audio: AudioEngine, ground?: Footing | null) {
     const falling = pl.onGround ? 0 : rushOf(pl.vy);
     // A little of the same air in a swing or dash. Landings on
     // foot, and jumping from a standstill, still get their silence.
@@ -79,6 +83,8 @@ export class Fall {
       : rig === 'chute' ? 0.31 * smooth(5, 37, wind) : 0.52 * smooth(15, 43, wind);
     const want = on && !pl.swimming && !pl.flying ? Math.max(falling, across) : 0;
     if (on && dt > 0) this.fabric(dt, pl, rig, audio);
+    if (rig === 'wing' && ground && audio.running && dt > 0 && wind > 20) this.pass(dt, pl, wind, ground, audio);
+    else if (!rig) this.clear = 0;
     this.rig = rig;
     // it gathers as the fall does, and stops dead at the ground
     this.rush = want > this.rush ? this.rush + (want - this.rush) * Math.min(1, dt * 10) : want;
@@ -155,6 +161,31 @@ export class Fall {
     const g = this.object.geometry;
     g.attributes.position.needsUpdate = true;
     g.attributes.color.needsUpdate = true;
+  }
+
+  /** A brief return of the wind from a soffit or a wall. Probe a
+   * fraction ahead so the loudest part reaches the ear as we pass.
+   * Another pulse needs a stretch of open air after the first. */
+  private pass(dt: number, pl: Player, speed: number, ground: Footing, a: AudioEngine) {
+    const x = pl.x + pl.vx * 0.051, y = pl.y + pl.vy * 0.051, z = pl.z + pl.vz * 0.051;
+    const roof = ground.floor(x, z, y + 12) - y;
+    const overhead = roof > pl.eye;
+    const q = this.probe;
+    q.x = x;
+    q.z = z;
+    if (!overhead && !ground.push(q, y, 3.2, this.shoulder)) {
+      this.clear += dt;
+      return;
+    }
+    const open = this.clear;
+    this.clear = 0;
+    if (open < 0.35) return;
+    const dx = x - q.x, dz = z - q.z;
+    const pan = overhead ? 0 : clamp((dz * pl.vx - dx * pl.vz) / (Math.max(0.1, Math.hypot(dx, dz)) * speed), -0.84, 0.84);
+    const v = smooth(20, 57, speed);
+    const k = (0.32 + v * 0.68) * (overhead ? 1 - roof / 24 : 0.45 + 0.55 * clamp(Math.hypot(dx, dz) / 3.2));
+    a.noise({ f: [680 + 770 * v, 173], dur: 0.29, q: 0.77, gain: 0.192 * k, pan, attack: 0.048, send: 0.18 });
+    a.noise({ f: [290, 64], dur: 0.41, q: 1.17, gain: 0.235 * k, pan: pan * 0.57, attack: 0.075, send: 0.33 });
   }
 
   /** The two risers take the load a fraction apart. Quieter, closer

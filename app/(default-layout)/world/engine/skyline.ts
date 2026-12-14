@@ -71,7 +71,9 @@ export class Skyline extends Link {
     mesh.position.set(line.x, line.y, line.z);
     mesh.rotation.y = yaw;
     mesh.visible = mesh.frustumCulled = false;
-    mesh.renderOrder = 11;
+    // Paint over the far tower and its halo, but keep the wind and
+    // snow whipping across the front of the opening all the way in.
+    mesh.renderOrder = 23;
     mesh.userData.noHook = true;
     parent.add(mesh);
   }

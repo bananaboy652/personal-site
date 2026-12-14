@@ -254,12 +254,14 @@ export class Line {
     }
     if (p.motion.dashed) {
       const pan = clamp(p.motion.tilt * 0.21, -0.62, 0.62);
-      // Two short steps up over the air being forced out of the way.
-      a.tone({ f: [162, 48], dur: 0.169, gain: 0.152, type: 'triangle', attack: 0.003, send: 0.23 });
-      a.noise({ f: [237, 2190], q: 0.92, dur: 0.14, gain: 0.123, attack: 0.018, pan, send: 0.19 });
-      a.noise({ f: [2240, 156], q: 0.41, at: 0.05, dur: 0.226, gain: 0.073, pan: -pan * 0.7 });
+      // A tiny correction to a fast glide should sound smaller than
+      // turning back into the wind or taking off from a standstill.
+      const k = p.flight.mode ? 0.13 + 0.87 * clamp(p.motion.impulse / 17) : 1;
+      a.tone({ f: [162, 48], dur: 0.169, gain: 0.152 * k, type: 'triangle', attack: 0.003, send: 0.23 });
+      a.noise({ f: [237, 2190], q: 0.92, dur: 0.14, gain: 0.123 * k, attack: 0.018, pan, send: 0.19 });
+      a.noise({ f: [2240, 156], q: 0.41, at: 0.05, dur: 0.226, gain: 0.073 * k, pan: -pan * 0.7 });
       for (const [at, f] of [[0, 369.99], [0.034, 554.37]]) {
-        a.tone({ f, dur: 0.046, type: 'square', at, lp: 1470, gain: 0.022, pan, send: 0.17 });
+        a.tone({ f, dur: 0.046, type: 'square', at, lp: 1470, gain: 0.022 * k, pan, send: 0.17 });
       }
     }
     if (p.motion.attached && p.motion.taut > 0.55) {

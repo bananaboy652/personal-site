@@ -214,6 +214,30 @@ test('A parachute can arrest a long fall and turn. The sea and a landing pack it
   }
 });
 
+test('A wing hears the nearby side once, then the bridge overhead after a stretch of clear air', async () => {
+  const { Solid } = await world('engine/solid');
+  const { Fall } = await world('engine/fall');
+  for (const side of [-1, 1]) {
+    const g = new Solid().slab(-5, -94, 5, -62, 16);
+    g.circle(side * 1.7, -33, 0.6, 0, 30);
+    const p = new Player(), air = new Fall(), returns = [];
+    p.place(0, 10, 0, 0);
+    p.flight.mode = 'wing';
+    p.vz = -56;
+    const sound = { noise: ({ pan }) => returns.push([p.z, pan]) };
+    for (let i = 0; i < 120; i++) {
+      p.z = -i;
+      air.pass(1 / 56, p, 56, g, sound);
+      assert.deepEqual([p.x, p.y, p.z, p.vz], [0, 10, -i, -56]);
+    }
+    assert.equal(returns.length, 4);
+    assert.ok(returns.slice(0, 2).every(([z, pan]) => z > -33 && pan * side > 0));
+    assert.ok(returns.slice(2).every(([z, pan]) => z < -55 && z > -63 && pan === 0));
+    assert.ok(Math.abs(returns[0][1]) > Math.abs(returns[1][1]));
+    air.dispose();
+  }
+});
+
 test('A canopy fills over the exhaust and clears the cloud. The jet disperses above it.', async () => {
   const { shafts, Y } = await world('levels/relay/exchangePlan');
   const g = { floor: () => Y, push: () => false };
