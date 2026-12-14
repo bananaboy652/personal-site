@@ -1207,6 +1207,7 @@ export function postMaterial() {
       uVignette: { value: 0.55 },
       uFade: { value: 0 },
       uAlong: { value: new Vector4() },
+      uDrift: { value: new Matrix3() },
       uMistRays: { value: new Matrix3() },
       uMistEye: { value: new Vector4() },
       uMistTint: { value: new Vector4(0, 0, 0, 0) },
@@ -1229,6 +1230,7 @@ export function postMaterial() {
       uniform float uVignette;
       uniform float uFade;
       uniform vec4 uAlong;
+      uniform mat3 uDrift;
       uniform mat3 uMistRays;
       uniform vec4 uMistEye;
       uniform vec4 uMistTint;
@@ -1322,8 +1324,16 @@ export function postMaterial() {
           float depth = abs(along) < 0.00001
             ? pow(max(0.0, 1.0 - a*a), 2.0) * (reach - 2.6)
             : (bank(b) - bank(a)) / along;
-          vec3 vapour = vec3(0.36, 0.44, 0.55) + uv.y * vec3(0.17, 0.19, 0.21);
-          c = mix(c, vapour, uCloud * (1.0 - exp(-max(0.0, depth) * 0.36)));
+          // Thin streamers blow across the suspension ropes. Preserve
+          // contrast on nearby steel, even in the middle of the bank.
+          vec2 pos = (uDrift * vec3(uv, 1.0)).xy * min(28.0, reach * 0.53)
+                   + vec2(uDrift[0].z, uDrift[1].z);
+          float billow = sin(pos.y * 0.28 + pos.x * 0.038 + sin(pos.x * 0.158))
+                       + 0.63 * sin(pos.y * 0.733 - pos.x * 0.108 + uDrift[2].z);
+          vec3 vapour = vec3(0.191, 0.256, 0.353) * (1.0 + 0.079 * billow)
+                      + uv.y * vec3(0.106, 0.126, 0.143);
+          float density = 0.026 + 0.089 * smoothstep(12.0, 56.0, depth) + 0.004 * billow;
+          c = mix(c, vapour, uCloud * (1.0 - exp(-max(0.0, depth) * density)));
         }
         c += uFlash;
         vec2 q = vUv - 0.5;

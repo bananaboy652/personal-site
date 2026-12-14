@@ -218,15 +218,36 @@ export class Builder {
   bake(lights: BakedLight[], from = 0) {
     const lit = this.lit ?? (this.lit = []);
     while (lit.length < this.pos.length) lit.push(0);
+    if (!lights.length) return this;
+    // In a town only a few of the hundreds of lamps can reach a given
+    // vertex. File them by footprint, keeping the summation order.
+    const cells = new Map<number, BakedLight[]>();
+    let span = 12;
+    if (lights.length > 9 && this.pos.length - from * 9 > 450) {
+      for (const l of lights) span = Math.max(span, l.range / 3);
+      for (const l of lights) {
+        const [x, , z] = l.pos, r = l.range;
+        for (let i = Math.floor((x - r) / span); i <= (x + r) / span; i++) {
+          for (let j = Math.floor((z - r) / span); j <= (z + r) / span; j++) {
+            const key = i * 1048576 + j;
+            const row = cells.get(key);
+            if (row) row.push(l);
+            else cells.set(key, [l]);
+          }
+        }
+      }
+    }
     for (let i = from * 9; i < this.pos.length; i += 3) {
       const [px, py, pz] = [this.pos[i], this.pos[i + 1], this.pos[i + 2]];
       const [nx, ny, nz] = [this.nor[i], this.nor[i + 1], this.nor[i + 2]];
-      for (const l of lights) {
+      const near = cells.size ? cells.get(Math.floor(px / span) * 1048576 + Math.floor(pz / span)) : lights;
+      if (!near) continue;
+      for (const l of near) {
         const dx = l.pos[0] - px;
         const dy = l.pos[1] - py;
         const dz = l.pos[2] - pz;
+        if (dx * dx + dy * dy + dz * dz >= l.range * l.range) continue;
         const len = Math.hypot(dx, dy, dz);
-        if (len >= l.range) continue;
         const att = 1 - len / l.range;
         const face = 0.3 + 0.7 * Math.max((nx * dx + ny * dy + nz * dz) / Math.max(len, 1e-3), 0);
         const k = att * att * face;

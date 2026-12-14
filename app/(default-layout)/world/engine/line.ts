@@ -169,6 +169,26 @@ export class Line {
     pin.z += dz;
   }
 
+  /** Fixed steel shared by two places is built in the same local
+   * coordinates. Keep the point in the steel, even during the cast. */
+  rejoin(p: Player, scene: Scene) {
+    const name = this.which?.name;
+    const next = name?.startsWith('crossing/') && scene.getObjectByName(name);
+    if (!next) {
+      this.which = null;
+      this.retract = this.out = 0;
+      this.object.visible = this.pulling = false;
+      p.motion.release();
+      return;
+    }
+    this.which = next;
+    next.localToWorld(this.point.copy(this.local));
+    if (p.motion.attached) {
+      const { x, y, z } = this.point;
+      Object.assign(p.motion.pin, { x, y, z, vx: 0, vy: 0, vz: 0 });
+    }
+  }
+
   private letGo(p: Player, a: AudioEngine) {
     if (this.pulling) {
       const v = Math.hypot(p.vx, p.vy, p.vz);

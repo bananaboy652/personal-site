@@ -30,7 +30,7 @@ import { applyAtmos, bearing, blend, dirFrom, pointLight } from '../../engine/at
 import type { AudioSpec } from '../../engine/audio';
 import { Builder, type V3 } from '../../engine/builder';
 import { BAY_LINE } from '../../engine/cable';
-import { Ropeway, stationStart } from '../../engine/ropeway';
+import { Ropeway, span, stationStart } from '../../engine/ropeway';
 import { Deck } from '../../engine/deck';
 import type { Engine, Interactable, IntroKind, Level, Shot, Walk } from '../../engine/engine';
 import { FlameBatch, GlowBatch, Particles } from '../../engine/fx';
@@ -469,6 +469,7 @@ export default class Overlook implements Level {
       water: SEA,
       swell: (x, z) => this.seaAt(x, z),
       services: innerBays(this.extra.keep.levels).map(b => new ServiceLift(engine, this.root, this.tex.white, b)),
+      links: [span(BAY_LINE, false)],
       arrivals: { lift: stationStart(BAY_LINE, false) },
       decks: [shed.deck],
       before: (dt) => {

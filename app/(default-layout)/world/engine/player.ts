@@ -141,6 +141,12 @@ export class Player {
     this.dip = this.dipV = this.sway = this.kick = this.lean = this.bob = 0;
   }
 
+  /** The fallback for an endless fall belongs to the new world. */
+  remember(at?: { pos: [number, number, number]; yaw: number }) {
+    const [x, y, z] = at?.pos ?? [0, 0, 0];
+    this.home = { x, y, z, yaw: at?.yaw ?? 0 };
+  }
+
   clearFlight() {
     this.flight.reset();
     this.breakHops();

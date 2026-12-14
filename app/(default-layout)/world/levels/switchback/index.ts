@@ -1,6 +1,6 @@
 import { contact } from '../../engine/contact';
 import { FLAP, drinkCan, empty, sip, vend } from './can';
-import { Ropeway, stationStart } from '../../engine/ropeway';
+import { Ropeway, span, stationStart } from '../../engine/ropeway';
 import { PASS_LINE } from '../../engine/cable';
 // THE SWITCHBACK
 // A mountain road at night, in snow, at the outside of a hairpin. A small
@@ -201,14 +201,27 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
  *  across, and what is built out there has to stand on them, not on the rule they were sampled from. */
 function drawnLand(land: Mesh, cx: number, cz: number, reach: number): (x: number, z: number) => number {
   const p = land.geometry.attributes.position.array as ArrayLike<number>;
-  const near: number[] = [];
+  // A contact patch in the gate yard only needs the triangles
+  // directly below it. Include a sliver of overlap at cell boundaries.
+  const cells = new Map<number, number[]>();
+  const tile = (a: number) => Math.floor(a / 8);
   for (let i = 0; i < p.length; i += 9) {
-    if (Math.max(p[i], p[i + 3], p[i + 6]) < cx - reach || Math.min(p[i], p[i + 3], p[i + 6]) > cx + reach) continue;
-    if (Math.max(p[i + 2], p[i + 5], p[i + 8]) < cz - reach || Math.min(p[i + 2], p[i + 5], p[i + 8]) > cz + reach) continue;
-    near.push(i);
+    const x0 = Math.min(p[i], p[i + 3], p[i + 6]), x1 = Math.max(p[i], p[i + 3], p[i + 6]);
+    const z0 = Math.min(p[i + 2], p[i + 5], p[i + 8]), z1 = Math.max(p[i + 2], p[i + 5], p[i + 8]);
+    if (x1 < cx - reach || x0 > cx + reach || z1 < cz - reach || z0 > cz + reach) continue;
+    for (let x = tile(x0 - 0.02); x <= tile(x1 + 0.02); x++) {
+      for (let z = tile(z0 - 0.02); z <= tile(z1 + 0.02); z++) {
+        const key = x * 65536 + z;
+        const near = cells.get(key);
+        if (near) near.push(i);
+        else cells.set(key, [i]);
+      }
+    }
   }
   return (x, z) => {
     let best = -Infinity;
+    const near = cells.get(tile(x) * 65536 + tile(z));
+    if (!near) return heightAt(x, z);
     for (const i of near) {
       const [ax, az, bx, bz, qx, qz] = [p[i], p[i + 2], p[i + 3], p[i + 5], p[i + 6], p[i + 8]];
       const d = (bz - qz) * (ax - qx) + (qx - bx) * (az - qz);
@@ -495,6 +508,7 @@ export default class Switchback extends BaseLevel<Hour> implements Level {
       solid: this.ground,
       footing: () => this.afield?.rail.footing,
       services: [new ServiceLift(e, this.root, this.tex.white, bay)],
+      links: [span(PASS_LINE, true)],
       arrivals: { lift: stationStart(PASS_LINE, true), sleeper: { pos: [railX, PLATFORM_Y + 0.03, railZ], yaw: 92, pitch: -4 } },
       eye: 1.86,
       vehicles: [this.drive.vehicle],

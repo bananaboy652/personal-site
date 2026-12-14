@@ -25,6 +25,7 @@ import { AudioEngine, type AudioSpec } from './audio';
 import { type Deck, Ground } from './deck';
 import { Hud, isHidden } from './hud';
 import { Knife } from './knife';
+import { CrossingLight, type Link, type Route } from './through';
 import { FlightView } from './flightView';
 import { clamp, lerp, rad, smooth } from './math';
 import type { Mirror } from './mirror';
@@ -93,7 +94,7 @@ export interface Interactable {
   onClick: () => void;
 }
 
-export type Passage = 'sleeper' | 'lift' | LandingName;
+export type Passage = 'sleeper' | 'lift' | LandingName | Route;
 export interface Landing {
   pos: [number, number, number];
   yaw: number;
@@ -120,6 +121,8 @@ export interface Walk {
   /** Where the far ends of the railway and the cable are. */
   arrivals?: Partial<Record<Passage, Landing>>;
   lift?: Ropeway;
+  /** Passes shared across the two landscapes, even on foot. */
+  links?: Link[];
   /** Paired goods lifts at the tower. */
   services?: ServiceLift[];
   /** things that can be driven */
@@ -390,6 +393,7 @@ export class Engine {
   held = false;
 
   private target: WebGLRenderTarget;
+  private crossingLight?: CrossingLight;
   private postScene = new Scene();
   private postCam = new Camera();
   private postMat: ShaderMaterial;
@@ -462,7 +466,8 @@ export class Engine {
 
   /** Let go of the departing level, including voices which have their own
    * audio nodes outside the scene graph. Keep the visitor for the crossing. */
-  releaseLevel() {
+  releaseLevel(through = false) {
+    this.crossingLight = through ? new CrossingLight(this.shared) : undefined;
     const level = this.level;
     this.level = null;
     this.hovered = null;
@@ -471,9 +476,9 @@ export class Engine {
   }
 
   /** Swap a level in. The one before, if any, should already be disposed. */
-  setLevel(level: Level, shot = this.shotName) {
+  setLevel(level: Level, shot = this.shotName, through = false) {
     clearLights(this.shared);
-    this.dropLine();
+    if (!through) this.dropLine();
     this.level = level;
     this.shotName = shot;
     this.hovered = null;
@@ -1178,7 +1183,7 @@ export class Engine {
   }
 
   /** Step into the world. Returns false if this world cannot be walked in. */
-  enterExplore(via?: Passage, crossing?: Crossing, transit?: Transfer): boolean {
+  enterExplore(via?: Passage, crossing?: Crossing, transit?: Transfer, from?: Link): boolean {
     const level = this.level;
     const w = level?.walk;
     const ex = this.explore;
@@ -1194,7 +1199,12 @@ export class Engine {
     const stop = car ? car.landing(transit) : via && w.arrivals?.[via];
     const start = stop || w.spawn;
     if (stop) this.asleep = false;
-    if (start) pl.place(...start.pos, start.yaw);
+    if (from) {
+      const to = w.links?.find(l => l.via === via);
+      if (!to) throw new Error('Missing far end of ' + from.via);
+      to.receive(pl, from);
+      pl.remember(w.spawn);
+    } else if (start) pl.place(...start.pos, start.yaw);
     else {
       // (Where the page's own view of this world is from, not wherever the camera happens to be: somebody
       // who has just come through a gate still has the camera where it was in the world they left, and
@@ -1203,11 +1213,11 @@ export class Engine {
       const g = w.solid.floor(c.x, c.z, c.y + 0.5);
       pl.place(c.x, g > -1e8 ? g : c.y - pl.eye, c.z, this.pose.yaw);
     }
-    pl.pitch = start?.pitch ?? clamp(this.pose.pitch, -25, 25);
+    if (!from) pl.pitch = start?.pitch ?? clamp(this.pose.pitch, -25, 25);
     Object.assign(ex, { on: true, vehicle: null, orbit: 0, seat: false, hint: this.knownControls.has('foot') ? 0 : 6.5, help: false, idle: 0 });
-    Object.assign(this.controls, { f: 0, r: 0, run: false, jump: false, up: 0 });
+    if (!from) Object.assign(this.controls, { f: 0, r: 0, run: false, jump: false, up: 0 });
     this.hovered = null;
-    if (stop) {
+    if (from || stop) {
       ex.t = 1;
       ex.hint = 0;
     }
@@ -1215,7 +1225,10 @@ export class Engine {
     level.explore?.(true);
     this.asleep = false;
     this.audio.setInside(true);
-    if (car) {
+    if (from) {
+      this.grapple.rejoin(pl, this.scene);
+      this.setFade(0);
+    } else if (car) {
       car.receive();
       this.setFade(1);
       void this.fadeTo(0, 0.236);
@@ -1540,6 +1553,7 @@ export class Engine {
     const c = this.hud.menu || this.scope.on || this.talk.open ? { f: 0, r: 0, run: false, jump: false, up: 0 } : this.controls;
     const pl = this.player;
     const water = w.water ?? null;
+    const x = pl.x, y = pl.y, z = pl.z;
     ex.hint = Math.max(0, ex.hint - dt);
     w.before?.(this.worldDt);
     for (const v of w.vehicles ?? []) {
@@ -1581,6 +1595,13 @@ export class Engine {
       this.dropLine();
     }
     w.tick?.(dt, pl, v);
+    if (w.links && dt > 0 && !v && !pl.flying && !this.free.on && !this.carry && this.lying.t <= 0) {
+      for (const link of w.links) {
+        if (w.lift?.crossing || !link.crossed(x, y, z, pl)) continue;
+        this.onTravel?.(link.to, link.via);
+        break;
+      }
+    }
     // the horn, if the level did not take it for something of its own
     if (c.horn) {
       c.horn = false;
@@ -1768,7 +1789,7 @@ export class Engine {
       }
     }
     u.uFade.value = f.v;
-    u.uCloud.value = ex.on && w?.lift ? w.lift.mist(this.camera, u.uAlong.value) : 0;
+    u.uCloud.value = ex.on && w?.lift ? w.lift.mist(this.camera, u.uAlong.value, u.uDrift.value) : 0;
     const mist = this.level?.mistLayer;
     if (mist && (mist.kind === 'coast' || Math.abs(this.camera.position.y - mist.y) < 48)) {
       this.camera.updateMatrixWorld();
@@ -1792,7 +1813,9 @@ export class Engine {
 
     const r = this.renderer;
     this.mirrors.forEach((m) => m.render(r, this.scene, this.camera, this.last / 1000));
+    this.crossingLight?.beforeDraw(real);
     this.paint();
+    if (this.crossingLight?.restore()) this.crossingLight = undefined;
     if (this.frames++ === 1) this.onFirstFrame?.();
   }
 

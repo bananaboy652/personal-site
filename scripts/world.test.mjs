@@ -355,6 +355,71 @@ test('Both approaches clear the underside of the carrier and agree on saddle hei
   }
 });
 
+test('The walkway joins both berths and crosses the pass in one unbroken run', async () => {
+  const { Group, MeshBasicMaterial } = await import('three');
+  const { Solid } = await world('engine/solid');
+  const { span: crossing } = await world('engine/ropeway');
+  const { catwalk, walkway } = await world('engine/tram');
+  const m = new MeshBasicMaterial();
+  const ends = [BAY_LINE, PASS_LINE].map((line, i) => {
+    const group = new Group();
+    group.position.set(line.x, line.y, line.z);
+    group.rotation.y = line.yaw;
+    const solid = new Solid();
+    catwalk(group, { wood: m, paint: m, lamp: m, stone: m }, solid, (_, s) => walkway(s) - 12);
+    return { solid, link: crossing(line, !!i), line };
+  });
+  const point = (line, s) => line.point(3.13, walkway(s), s);
+  const c = { ...keys(), f: 1, run: true };
+  for (const dir of [-1, 1]) {
+    const p = new Player();
+    let at = dir > 0 ? 0 : 1, hops = 0;
+    p.place(...point(ends[at].line, at ? RUN - 6 : 6), (at ? 0 : 180) - ends[at].line.yaw * 180 / Math.PI);
+    p.onGround = true;
+    for (let i = 0; i < 960; i++) {
+      const { link, solid, line } = ends[at];
+      const { x, y, z } = p;
+      p.update(1 / 30, c, solid, null);
+      const s = line.along(p.x, p.z);
+      assert.ok(Math.abs(line.across(p.x, p.z) - 3.13) < 0.01 && p.onGround);
+      assert.ok(Math.abs(p.y - line.y - walkway(s)) < 0.15);
+      if (link.crossed(x, y, z, p)) {
+        const speed = Math.hypot(p.vx, p.vz);
+        at = 1 - at;
+        hops++;
+        ends[at].link.receive(p, link);
+        assert.ok(Math.abs(speed - Math.hypot(p.vx, p.vz)) < 1e-8);
+        assert.ok(Math.abs(s - ends[at].line.along(p.x, p.z)) < 1e-8);
+      }
+      if (dir > 0 ? s > RUN - 6 : s < 6) break;
+    }
+    assert.equal(hops, 1);
+    const s = ends[at].line.along(p.x, p.z);
+    assert.ok(dir > 0 ? s > RUN - 6 : s < 6);
+  }
+  m.dispose();
+});
+
+test('Flight through the pass works at speed and does not take anyone flying past the side', async () => {
+  const { span: crossing } = await world('engine/ropeway');
+  const a = crossing(PASS_LINE, true), b = crossing(BAY_LINE, false);
+  const p = new Player();
+  for (const offset of [2, 67]) {
+    const before = a.line.point(offset, 10, 4);
+    p.place(...a.line.point(offset, 9.5, -4), 35);
+    p.pitch = -16;
+    p.flight.mode = 'wing';
+    p.vx = 35; p.vy = -9; p.vz = -25;
+    assert.equal(a.crossed(...before, p), offset === 2);
+    b.receive(p, a);
+    assert.equal(p.flight.mode, 'wing');
+    assert.ok(Math.abs(b.line.across(p.x, p.z) - offset) < 1e-6);
+    a.receive(p, b);
+    assert.ok(Math.abs(p.vx - 35) < 1e-6 && Math.abs(p.vz + 25) < 1e-6 && p.vy === -9);
+    assert.ok(Math.abs(p.yaw - 35) < 1e-6 && p.pitch === -16);
+  }
+});
+
 test('The brake holds mid-span and the car stops level with both sills', () => {
   for (const rate of [15, 60, 144]) {
     const car = new Winding(0);
@@ -1539,4 +1604,26 @@ test('Raising the arm late leaves the driver room to brake on the next pass', as
   assert.ok(tr.t < PIER_STOP);
   call.clear();
   assert.equal(call.station(tr.t), STOP_T);
+});
+
+test('Baking a yard of lamps agrees with lighting every face one lamp at a time', async () => {
+  const { Builder } = await world('engine/builder');
+  const lamps = Array.from({ length: 60 }, (_, i) => ({
+    pos: [(i % 6) * 8 - 21, i % 4, Math.floor(i / 6) * 12 - 48],
+    color: [0.8, 0.3 + i * 0.01, 0.25], range: 4 + i % 14,
+  }));
+  function make() {
+    const b = new Builder();
+    for (let x = -24; x <= 24; x += 6) {
+      for (let z = -60; z <= 60; z += 6) b.reset().translate(x, -1, z).box(2, 1, 2, [1, 1, 1]);
+    }
+    return b;
+  }
+  const one = make();
+  for (const l of lamps) one.bake([l], 21);
+  const a = one.build(), b = make().bake(lamps, 21).build();
+  assert.ok(a.attributes.light.array.some(n => n > 0));
+  assert.deepEqual(b.attributes.light.array, a.attributes.light.array);
+  a.dispose();
+  b.dispose();
 });

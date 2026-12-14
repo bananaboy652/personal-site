@@ -182,11 +182,11 @@ export class Runtime {
 
   /** `mood` is one the address asked for: the opening ends in the mood the world rests in, so if another
    *  of its moods was asked for, the opening is left out and the world simply shows that one. */
-  private mount(def: WorldDef, mod: Awaited<ReturnType<WorldDef['load']>>, kind: IntroKind, mood?: string) {
+  private mount(def: WorldDef, mod: Awaited<ReturnType<WorldDef['load']>>, kind: IntroKind, mood?: string, through = false) {
     const level = new mod.default(this.engine);
     this.level = level;
     this.world = def.id;
-    this.engine.setLevel(level);
+    this.engine.setLevel(level, undefined, through);
     this.frame();
     if (mood && mood !== level.mood && level.moods?.some(([name]) => name === mood)) kind = 'none';
     level.intro(kind);
@@ -200,8 +200,14 @@ export class Runtime {
   go(id: string, via?: Passage) {
     const def = WORLDS.find((w) => w.id === id);
     if (!def) return;
+    if (this.travelling && via) return;
     this.passage = via ? { id, via } : undefined;
-    if (this.onNavigate && def.path !== window.location.pathname) this.onNavigate(def.path);
+    // A crossing already has the destination module on approach.
+    // Keep moving without waiting for the portfolio below to load.
+    if (via && this.level?.walk?.links?.some(l => l.via === via)) {
+      void this.travel(def.id);
+      if (this.onNavigate && def.path !== window.location.pathname) this.onNavigate(def.path);
+    } else if (this.onNavigate && def.path !== window.location.pathname) this.onNavigate(def.path);
     else void this.travel(def.id);
   }
 
@@ -240,23 +246,24 @@ export class Runtime {
     const mod = await def.load();
     if (this.disposed) return;
     const walking = e.exploring;
+    const from = walking ? this.level?.walk?.links?.find(l => l.via === via && l.to === def.id) : undefined;
     const crossing = walking && via === 'lift' ? this.level?.walk?.lift?.passage() : undefined;
     const car = walking && via ? this.level?.walk?.services?.find(l => l.bay.via === via) : undefined;
-    if (!crossing) {
+    if (!crossing && !from) {
       if (!car) e.audio.ui('travel');
       await e.fadeTo(1, this.lost ? 0 : car ? 0.361 : 0.9);
       if (this.disposed) return;
     }
     const transit = car?.passage();
     this.level = null;
-    e.releaseLevel();
+    e.releaseLevel(!!(from || crossing));
     // Escape during the fade has already handed the mouse and screen
     // back to the page. Do not put the visitor back on foot unasked.
     const again = walking && this.exploring;
     const kind: IntroKind = !e.settings.motion ? 'none' : again ? 'quick' : 'full';
-    this.mount(def, mod, crossing ? 'none' : kind);
-    if (!crossing && !car) e.audio.ui('arrive');
-    if (again && this.exploring && !this.lost) e.enterExplore(via, crossing, transit);
+    this.mount(def, mod, crossing || from ? 'none' : kind, undefined, !!from);
+    if (!from && !crossing && !car) e.audio.ui('arrive');
+    if (again && this.exploring && !this.lost) e.enterExplore(via, crossing, transit, from);
   }
 
   /** Play the current world's opening again, from the top. */
