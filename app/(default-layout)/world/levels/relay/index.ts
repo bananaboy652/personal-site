@@ -42,6 +42,7 @@
 // tor. And Will, on his back in the grass beside it, looking at the sky: lie
 // down next to him and the blue hour goes on into night, with all its stars
 // (night.ts).
+import { type Approach, assemble, build, finish } from '../../engine/approach';
 import { BufferGeometry, Float32BufferAttribute, Group, LineSegments, Matrix4, Mesh, type Object3D, type ShaderMaterial, Vector3 } from 'three';
 import { GEAR } from '../../engine/airframe';
 import { type Atmos, applyAtmos, blend, pointLight, spotLight } from '../../engine/atmos';
@@ -101,7 +102,7 @@ import {
   PLANE_AT, PLANE_HEADING, SHELTER, SOCK, SOCK_H, WIND_TO, fingerpost, pathStones, stripDress, stripGround, stripLamps, stripMarkers, stripPaint, stripPath,
   stripPools, stripYard, tiedDown, windsock,
 } from './strip';
-import { relayTextures } from './textures';
+import { type RelayTextures, relayTextures } from './textures';
 
 /* ---- the hour -------------------------------------------------------------- */
 
@@ -466,9 +467,9 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   /** the service road, from the yard's gate to the bottom, for anything that wants to follow it */
   readonly road = ROAD;
 
-  private rt = relayTextures();
-  private sky: Sky;
-  private night: Night;
+  private rt!: RelayTextures;
+  private sky!: Sky;
+  private night!: Night;
   /** how far the night has come on for somebody lying down, 0..1 (and what it was last frame) */
   private nightK = 0;
   private nightWas = 0;
@@ -478,10 +479,10 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   private belowFor = 0;
   /** seconds until the grass next moves by the ear of somebody lying in it */
   private rustleT = 4;
-  private land = new Land();
+  private land!: Land;
   private detail = new Detail();
-  private tower: FarTower;
-  private outfield: Outfield;
+  private tower!: FarTower;
+  private outfield!: Outfield;
   private gate!: Gate;
   private radio!: Radio;
   private r = rng(707);
@@ -499,7 +500,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   // materials
   private groundMat!: ShaderMaterial;
   private shade = this.own(new Shade(-267, -149, 512, 448));
-  mistLayer: NonNullable<Level['mistLayer']>;
+  mistLayer!: NonNullable<Level['mistLayer']>;
   private cloudMat!: ShaderMaterial;
   private stays = new Stays();
   private wireMat!: ShaderMaterial;
@@ -624,13 +625,20 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   private gateFill!: ShaderMaterial;
   private hadLamp = false;
 
-  constructor(engine: Engine) {
+  constructor(engine: Engine, approach?: Approach) {
     super(engine, 300);
+    assemble(approach, this.prepare(engine, approach));
+  }
+
+  private *prepare(engine: Engine, approach?: Approach) {
     const shared = engine.shared;
+    this.rt = yield* relayTextures();
     for (const t of Object.values(this.rt)) this.own(t);
+    this.land = new Land();
 
     // (night.ts keeps the engine's plain scatter of stars, which comes first, and leaves its band out: see there)
     const plain = 1300;
+    yield;
     this.sky = new Sky(shared, this.tex, { stars: plain, band: 1000, clouds: 9, cloudBand: [1.6, 7.5], seed: 31 });
     this.mistLayer = { kind: 'hill', y: CLOUD - 1.2, tint: new Vector3(), clouds: this.rt.scud };
     this.sky.drift = 0.0006;
@@ -640,6 +648,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.night.setLamp(MAST[0] - BESIDE[0], YARD + BEACON_Y + 0.2, MAST[1] - BESIDE[1]);
 
     // the hill
+    yield;
     this.groundMat = psxMaterial(shared, { roadShade: true, shade: this.shade, map: this.tex.ground, vertexColors: true, texFade: [60, 240] });
     const terrain = new Mesh(this.land.geometry(), this.groundMat);
     terrain.frustumCulled = false;
@@ -648,6 +657,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.terrain = terrain;
 
     this.buildCloud();
+    yield;
     this.buildFar();
 
     const before = this.root.children.length;
@@ -657,9 +667,12 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.tower.awake = 1;
     for (const h of [0.25, 0.6, 1, 1.5, 2.2, 3]) this.towerMarks.push(new Vector3(TOWER[0], TOWER_BASE + 420 * 0.82 * h, TOWER[1]));
 
-    this.buildStation();
+    yield;
+    yield* this.buildStation();
     this.buildLamp();
+    yield;
     this.buildOnFoot();
+    yield;
     this.buildLantern();
     this.cast = {
       will: { at: [WILL[0], this.land.ground(WILL[0], WILL[1]), WILL[1]], yaw: 0, pose: 'starfish', beside: [BESIDE[0], this.land.ground(BESIDE[0], BESIDE[1]), BESIDE[1]] },
@@ -692,7 +705,9 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       this.cat.stroke,
       ...this.footThings(),
     );
-    this.setAtmos(HOURS.bluehour);
+    if (approach) approach.applyLight = () => this.setAtmos(HOURS.bluehour);
+    else this.setAtmos(HOURS.bluehour);
+    yield;
     const bay = outerBay('moor', TOWER, 0.82, TOWER_BASE, -0.691);
     this.outfield = new Outfield({
       e: engine, bay, parent: this.root, tower: TOWER, solid: this.solid, plane: () => this.plane,
@@ -711,6 +726,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
       surface: (x, z, y) => channel(CONDUIT, x, y, z) ?? this.exchange?.surface(x, y, z) ?? this.outfield.field.surface(x, z) ?? this.low.kind(x, z, y) ?? groundKind(x, z, y),
       tick: (dt, pl, v) => this.walkTick(dt, pl, v),
     };
+    if (approach) yield* this.joinExchange();
   }
 
   /** Scrolling down the page, the night goes on: every star out, the town
@@ -1232,7 +1248,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
   }
 
   /** The mast, the yard, the hut, the wall, the road: everything the page's camera can see. */
-  private buildStation() {
+  private *buildStation() {
     const e = this.engine;
     const shared = e.shared;
     this.makeMats();
@@ -1249,6 +1265,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     const faces = new Builder();
     mastFaces(faces);
     this.latticeMesh = this.mesh(faces, psxMaterial(shared, { map: this.rt.latticeFar, vertexColors: true, cut: true, twoSided: true }));
+    yield;
     hutShell(b);
     this.lampAt = lampPost(b, mx - 6.2, YARD, mz + 8.6, 0.5);
     inspectionPath(b, ground);
@@ -1256,6 +1273,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     bicycle(b, BIKE[0], YARD - 0.02, BIKE[1], 0);
     const door = oldWall(b, ground);
     const [x0, z0, x1, z1] = FENCE;
+    yield;
     rocks(b, ground, (x, z) => (x > x0 - 4 && x < x1 + 4 && z > z0 - 4 && z < z1 + 4) || nearRoad(x, z).d < 6 || nearPath(x, z) < 2 || Math.hypot(x, z) < 11);
     // a survey pillar on the tor, and a little way down from it a bench to sit and look from, with somebody's radio left on it
     trigPoint(b, 2.4, ground(2.4, 2.2), 2.2);
@@ -1266,17 +1284,21 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     // a hull that is never drawn, so that no cable or louvre is a wall by itself.
     const works = makeBuilders();
     const hull = makeHull();
+    yield;
     yardWorks(works, hull, ground);
     mastWalls(hull.wall);
 
     // the road: gravel as far as the cattle grid, tarmac under the cloud, and a verge either side
     const tar = new Builder();
     const verge = new Builder();
+    yield;
     hillRoad(b, tar, verge, ground);
+    yield;
     const bank = scarps(ground, this.shade);
     const face = this.mesh(bank, psxMaterial(shared, { map: this.own(slate()), vertexColors: true, texFade: [68, 224] }));
     if (face) this.solid.add(face);
     // the airstrip behind the yard: mown turf laid along the back of the nose, and what marks it out
+    yield;
     stripGround(verge);
     stripMarkers(b);
     pathStones(b, ground);
@@ -1287,6 +1309,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
 
     // Bent grass, then drifts of heather that follow the gullies. A
     // clump is low and wide. Leave a bare place in the lee of the rocks.
+    yield;
     const tufts = new Builder();
     const r = rng(1213);
     const keep = (x: number, z: number) => !(x > x0 - 1 && x < x1 + 1 && z > z0 - 1 && z < z1 + 1)
@@ -1323,6 +1346,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
         if (y > CLOUD + 8) clump(X, y, Z, 0.41 + r() * 0.45, bloom && r() > 0.13);
       }
     }
+    yield;
     const grass = this.mesh(tufts, psxMaterial(shared, { map: this.rt.bents, vertexColors: true, cut: true, twoSided: true, wind: [0.06, 1.02, 1], windUv: true }));
     if (grass) grass.userData.noHook = true;
     for (let first = STRETCH; first < ROAD.length; first += STRETCH) {
@@ -1343,6 +1367,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     }
 
     // the footpath from the tor down to the road: trodden earth, a stride wide
+    yield;
     const trod = new Builder();
     const way: [number, number][] = [];
     for (let i = 0; i < PATH.length - 1; i++) {
@@ -1369,6 +1394,7 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     this.mesh(trod, this.mats.gravel);
 
     const wires: number[] = [];
+    yield;
     powerLine(b, ground, wires);
     // the guys: three sets, four ways, each set made off to one block
     this.stays.build(b, ground, wires);
@@ -1403,9 +1429,12 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     const stack = this.mesh(cr, psxMaterial(shared, { map: this.rt.cargo, vertexColors: true }));
     if (stack) this.solid.add(stack);
 
+    yield;
     this.bakeAll(b, this.root, ['conc', 'wall', 'inner', 'felt', 'wood', 'stone', 'gravel', 'link', 'rock']);
+    yield;
     this.bakeAll(works, this.root);
     // (what cannot be walked through, and what can be stood on, of all that: collided with, never drawn)
+    yield;
     const walls = new Mesh(hull.wall.build());
     this.solid.add(walls, { floor: false });
     walls.geometry.dispose();
@@ -2676,14 +2705,20 @@ export default class TheRelay extends BaseLevel<Hour> implements Level {
     if (!v) this.exchange?.walk(pl);
   }
 
+  private *joinExchange() {
+    const e = this.engine;
+    yield;
+    gallery(e, this.root, this.tex, this.solid, EXCHANGE, false);
+    yield;
+    buildTailrace(e, this.root, this.tex, this.solid, CONDUIT, false);
+    yield;
+    this.exchange = yield* build(parts => new Exchange(e, this.tex, this.solid, this.root, this.interactables, parts));
+  }
+
   explore(on: boolean) {
     const e = this.engine;
     if (on) {
-      if (!this.exchange) {
-        gallery(e, this.root, this.tex, this.solid, EXCHANGE, false);
-        buildTailrace(e, this.root, this.tex, this.solid, CONDUIT, false);
-        this.exchange = new Exchange(e, this.tex, this.solid, this.root, this.interactables);
-      }
+      if (!this.exchange) finish(this.joinExchange());
       // Somebody who fell asleep on the way here (the bunk on the Switchback's train) does not arrive on their
       // feet on the tor: they wake where anybody would have lain down, in the grass beside Will, flat on
       // their back with the whole night out over them, and get up when they move. Their eyes come open slowly.

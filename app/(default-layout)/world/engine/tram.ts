@@ -545,7 +545,7 @@ export function walkway(s: number) {
   return DECK[i] * (1 - f) + f * DECK[i + 1] - 4 * DIP[i] * f * (1 - f);
 }
 
-export function catwalk(root: Group, mats: Finish, solid: Solid, ground: GroundAt) {
+export function* catwalk(root: Group, mats: Finish, solid: Solid, ground: GroundAt) {
   const batch = new Batch(), { wood, stone, lamp, lights } = batch;
   const paint = new Builder();
   const deck = new Builder();
@@ -564,6 +564,7 @@ export function catwalk(root: Group, mats: Finish, solid: Solid, ground: GroundA
   };
 
   for (let k = 0; k < PIERS.length; k++) {
+    yield;
     const z = PIERS[k], y = DECK[k];
     const end = k === 0 || k === 4;
     for (const d of SIDES) {
@@ -620,12 +621,14 @@ export function catwalk(root: Group, mats: Finish, solid: Solid, ground: GroundA
       if (j % 7 === 2) marker(j % 2 ? -1 : 1, h, s);
     }
   }
+  yield;
   const mesh = new Mesh(deck.bake(lights).build(), mats.paint);
   mesh.name = 'crossing/walk';
   root.add(mesh);
   solid.add(mesh, { wall: false });
   // Only the rails and supports are walls. The walking surface above
   // has no risers to catch a toe or a fast low pass.
+  yield;
   const m = new Mesh(paint.bake(lights).build(), mats.paint);
   m.name = 'crossing/rail';
   root.add(m);

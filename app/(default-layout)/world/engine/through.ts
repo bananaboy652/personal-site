@@ -6,30 +6,39 @@ import { smooth } from './math';
 import type { Uniforms } from './shaders';
 import type { Survey } from './cable';
 import type { Player } from './player';
-import { worldOf } from './worlds';
 
 export type Route = 'span' | 'tailrace' | 'gallery';
 
 export class Link {
-  private warmed = false;
-
   constructor(
     readonly via: Route, readonly to: string, readonly line: Survey,
     private out: 1 | -1, private width: number, private low: number, private high: number,
   ) {}
 
-  /** Sweep to catch fast passes. Only warm the other side on approach
-   * during play. A reader scrolling the site never pays for a trip. */
+  /** Distance on a plausible approach, including a flight at an
+   * angle to the line. Leave the far bank alone on the page or when
+   * heading out of a crossing which has just brought us here. */
+  approach(p: Player, vx = p.vx, vz = p.vz) {
+    const l = this.line;
+    const ahead = -l.along(p.x, p.z) * this.out;
+    const forward = this.out * (l.dx * vx + l.dz * vz);
+    const speed = Math.hypot(vx, vz);
+    const side = Math.abs(l.across(p.x, p.z));
+    const y = p.y - l.y;
+    if (ahead < 0 || ahead > Math.min(227, 58 + 5.2 * speed)
+        || forward < Math.max(0.19, speed * 0.48)
+        || side > this.width + 5 + ahead * 0.28
+        || y < this.low - 9 - ahead * 0.25 || y > this.high + 10 + ahead * 0.48) return Infinity;
+    return ahead + side;
+  }
+
+  /** Sweep the segment of this frame to catch fast passes. */
   crossed(x: number, y: number, z: number, p: Player) {
     const l = this.line;
     const a = l.along(x, z) * this.out;
     const b = l.along(p.x, p.z) * this.out;
-    if (b < -116 || a >= 0 || b <= a) return false;
+    if (a >= 0 || b <= a) return false;
     const u = l.across(p.x, p.z);
-    if (!this.warmed && Math.abs(u) < this.width + 54 && p.y > l.y + this.low - 32 && p.y < l.y + this.high + 55) {
-      this.warmed = true;
-      void worldOf(this.to).load().catch(() => { this.warmed = false; });
-    }
     if (b < 0 || b - a > 32) return false;
     const t = -a / (b - a);
     const across = u * t + l.across(x, z) * (1 - t);

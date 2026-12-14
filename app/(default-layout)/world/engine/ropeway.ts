@@ -2,6 +2,7 @@
 // hanging cord starts it, another holds the brake. There is no seat or
 // special player mode: staying aboard is up to the traveller.
 import { Group, type Matrix3, type PerspectiveCamera, Vector3, type Vector4 } from 'three';
+import { type Parts, assemble } from './approach';
 import { RISE, RUN, SADDLES, Survey, Winding, floorAt } from './cable';
 import type { Engine, Interactable, Landing, Walk } from './engine';
 import { play } from './foley';
@@ -47,22 +48,28 @@ export interface Crossing {
 export class Ropeway {
   private root = new Group();
   private paint = enamel();
-  private car: ReturnType<typeof carrier>;
+  private car!: ReturnType<typeof carrier>;
   private bells = new Vector3();
-  private lights: GlowBatch;
-  private lamp: number;
-  private wheels: Group[];
-  private home: number;
+  private lights!: GlowBatch;
+  private lamp!: number;
+  private wheels!: Group[];
+  private home!: number;
   private drum = 0;
   private wait = 0;
   private call: number | null = null;
   private brake = 0;
   private chime = 0;
   private sailing = false;
-  private winding: Winding;
+  private winding!: Winding;
 
   constructor(private e: Engine, parent: Group, tex: Textures, walk: Walk, things: Interactable[],
-    private survey: Survey, high: boolean, land: (x: number, z: number) => number) {
+    private survey: Survey, high: boolean, land: (x: number, z: number) => number, parts?: Parts) {
+    assemble(parts, this.layout(parent, tex, walk, things, high, land));
+  }
+
+  private *layout(parent: Group, tex: Textures, walk: Walk, things: Interactable[],
+    high: boolean, land: (x: number, z: number) => number) {
+    const { e, survey } = this;
     const line = this.root;
     const home = this.home = high ? RUN : 0;
     const w = this.winding = new Winding(home);
@@ -79,7 +86,8 @@ export class Ropeway {
       return land(x, z) - survey.y;
     };
     cables(e, line, mats, walk.solid, ground);
-    for (const [x, y, z] of catwalk(line, mats, walk.solid, ground)) {
+    yield;
+    for (const [x, y, z] of yield* catwalk(line, mats, walk.solid, ground)) {
       this.lights.add(...survey.point(x, y, z), 1.48, [0.53, 0.26, 0.067]);
     }
     const surface = walk.surface;
@@ -89,6 +97,7 @@ export class Ropeway {
         && Math.abs(y - survey.y - walkway(s)) < 0.27) return 'metal';
       return surface?.(x, z, y) ?? 'dirt';
     };
+    yield;
     this.wheels = [0, RUN].map((s) => {
       const h = s ? RISE : 0;
       const wheel = terminal(line, mats, walk.solid, ground, !!s);
@@ -109,6 +118,7 @@ export class Ropeway {
       });
       return wheel;
     });
+    yield;
     walk.lift = this;
     this.car = carrier(line, finishes(e, tex, this.paint));
     this.lamp = this.lights.add(0, 0, 0, 0.99, [0.45, 0.32, 0.21]);

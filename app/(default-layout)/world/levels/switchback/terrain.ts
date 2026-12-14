@@ -8,6 +8,7 @@
 // steeply, then eases into a broad apron that the same road zigzags down, all
 // the way to a town on a frozen river beyond the bend. Across the valley
 // stand ranges, and through a gap in them, the tower.
+import { finish } from '../../engine/approach';
 import { BufferGeometry, Float32BufferAttribute } from 'three';
 import { PASS_LINE } from '../../engine/cable';
 import { formation, way } from './alignment';
@@ -254,6 +255,10 @@ export function biome(x: number, z: number, slope: number, r: number): RGB {
 /** Rings of vertices spreading from where you stand: detail underfoot, big
  *  simple shapes on the horizon. */
 export function buildTerrain(): BufferGeometry {
+  return finish(terrainStrips());
+}
+
+export function* terrainStrips(): Generator<void, BufferGeometry> {
   const NA = 192;
   const radii: number[] = [];
   for (let r = 1; r < 9600; r *= 1.085) radii.push(r);
@@ -263,6 +268,7 @@ export function buildTerrain(): BufferGeometry {
   const pz = new Float32Array(NR * NA);
   const col: RGB[] = new Array(NR * NA);
   for (let i = 0; i < NR; i++) {
+    if (i % 5 === 0) yield;
     for (let a = 0; a < NA; a++) {
       const ang = ((a + (hash2(i, a, 3) - 0.5) * 0.6) / NA) * TAU;
       const r = radii[i] * (1 + (hash2(i, a, 4) - 0.5) * 0.05);
@@ -287,6 +293,7 @@ export function buildTerrain(): BufferGeometry {
     }
   }
   for (let i = 0; i < NR; i++) {
+    if (i % 5 === 0) yield;
     for (let a = 0; a < NA; a++) {
       const k = i * NA + a;
       const x = px[k];
@@ -328,6 +335,7 @@ export function buildTerrain(): BufferGeometry {
     put(a);
   }
   for (let i = 0; i < NR - 1; i++) {
+    if (i % 5 === 0) yield;
     for (let a = 0; a < NA; a++) {
       const b = (a + 1) % NA;
       const v00 = i * NA + a;

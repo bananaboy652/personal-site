@@ -351,7 +351,7 @@ function shuttered() {
   });
 }
 
-export function createTextures() {
+function originals() {
   return {
     white: white(),
     ground: ground(),
@@ -372,4 +372,23 @@ export function createTextures() {
     tuft: tuft(),
   };
 }
-export type Textures = ReturnType<typeof createTextures>;
+export type Textures = ReturnType<typeof originals>;
+
+// Keep the immutable pixels between visits. Each scene still has its
+// own handles and can release all its GPU resources when we leave.
+let plates: Textures | undefined;
+export function createTextures(): Textures {
+  const { clouds, ...tiles } = plates ??= originals();
+  const copy = { ...tiles, clouds: clouds.map(t => t.clone()) };
+  for (const name of Object.keys(tiles) as (keyof typeof tiles)[]) copy[name] = tiles[name].clone();
+  return copy;
+}
+
+export function* paintTiles<K extends string>(sources: Record<K, () => DataTexture>) {
+  const tiles = {} as Record<K, DataTexture>;
+  for (const name of Object.keys(sources) as K[]) {
+    tiles[name] = sources[name]();
+    yield;
+  }
+  return tiles;
+}

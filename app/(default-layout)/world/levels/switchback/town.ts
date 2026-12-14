@@ -228,7 +228,7 @@ function cut(pts: [number, number][], a0: number, a1: number, k = 0): [number, n
   return [mk(a0), ...pts.filter((p) => p[k] > a0 + 0.5 && p[k] < a1 - 0.5), mk(a1)];
 }
 
-export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
+export function* buildTown(kit: Kit, sparks: Spark[], k: Batch): Generator<void, Town> {
   const { dark, wood, stone, snow, bits, hull, ghost, ground } = kit;
   const lamps: TownLamp[] = [];
   const lights: BakedLight[] = [];
@@ -410,6 +410,7 @@ export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
   /* ---- everybody else: a house under every light of the far view ---- */
 
   interface Plot { s: Spark; t: number; n: number; x: number; z: number; w: number; d: number; h: number; yaw: number }
+  yield;
   const plots: Plot[] = [];
   /** lights that are not a window in a house of their own */
   const loose: Spark[] = [];
@@ -489,6 +490,7 @@ export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
   };
 
   for (const p of plots) {
+    yield;
     // (a plot that a street could not get round gives way to it: its light is that street's lamp)
     if (ways.some((w) => nearest(w.pts, p.x, p.z).d < w.half + Math.max(p.w, p.d) * 0.5 + 0.3 && w.pts.some((q) => Math.abs(tOf(q.x, q.z) - p.t) < p.w / 2 + w.half + 0.4 && Math.abs(nOf(q.x, q.z) - p.n) < p.d / 2 + w.half + 0.4))) {
       loose.push(p.s);
@@ -535,6 +537,7 @@ export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
     poles.push(p.top);
     return p;
   };
+  yield;
   for (const w of streets) {
     let gone = 26;
     let side = 1;
@@ -580,6 +583,7 @@ export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
   };
   const rr = rng(663);
   for (let i = 0; i < 156; i++) {
+    if (i % 12 === 0) yield;
     const t = MAIN_T + (rr() + rr() - 1) * 168;
     const n = 549 + rr() * 162;
     if (!free(t, n, 1.7)) continue;
@@ -613,6 +617,7 @@ export function buildTown(kit: Kit, sparks: Spark[], k: Batch): Town {
 
   /* ---- the bridge: up, over the ice on its piers, and down onto the station's forecourt ---- */
 
+  yield;
   const [b0, b1, b2, b3] = BRIDGE;
   const half = 3.4;
   const deck = (n0: number, y0: number, n1: number, y1: number) => {

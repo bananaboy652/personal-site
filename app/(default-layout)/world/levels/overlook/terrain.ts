@@ -4,6 +4,7 @@
 // You stand in a notch at the top of a cliff. To the right a spur of rock
 // carries the camp; to the left a wooded shoulder. Below, a valley floor runs
 // down to the water; beyond that, open sea, islands, and far ranges.
+import { finish } from '../../engine/approach';
 import { BAY_LINE } from '../../engine/cable';
 import { BufferGeometry, Float32BufferAttribute } from 'three';
 import { type RGB, TAU, fbm, hash2, hex, lerp, mixRGB, noise2, ridged, rng, smooth } from '../../engine/math';
@@ -314,6 +315,10 @@ export function landColour(x: number, z: number, campFire: [number, number]): RG
 /** The terrain mesh: rings of vertices spreading from the viewpoint, so there
  *  is detail underfoot and big simple shapes on the horizon. */
 export function buildTerrain(campFire: [number, number]): BufferGeometry {
+  return finish(terrainStrips(campFire));
+}
+
+export function* terrainStrips(campFire: [number, number]): Generator<void, BufferGeometry> {
   const NA = 192;
   const radii: number[] = [];
   for (let r = 1; r < 5800; r *= 1.085) radii.push(r);
@@ -323,6 +328,7 @@ export function buildTerrain(campFire: [number, number]): BufferGeometry {
   const pz = new Float32Array(NR * NA);
   const col: RGB[] = new Array(NR * NA);
   for (let i = 0; i < NR; i++) {
+    if (i % 5 === 0) yield;
     for (let a = 0; a < NA; a++) {
       const ang = ((a + (hash2(i, a, 3) - 0.5) * 0.6) / NA) * TAU;
       const r = radii[i] * (1 + (hash2(i, a, 4) - 0.5) * 0.05);
@@ -333,6 +339,7 @@ export function buildTerrain(campFire: [number, number]): BufferGeometry {
     }
   }
   for (let i = 0; i < NR; i++) {
+    if (i % 5 === 0) yield;
     for (let a = 0; a < NA; a++) {
       const k = i * NA + a;
       const x = px[k];
@@ -376,6 +383,7 @@ export function buildTerrain(campFire: [number, number]): BufferGeometry {
     put(a);
   }
   for (let i = 0; i < NR - 1; i++) {
+    if (i % 5 === 0) yield;
     for (let a = 0; a < NA; a++) {
       const b = (a + 1) % NA;
       const v00 = i * NA + a;

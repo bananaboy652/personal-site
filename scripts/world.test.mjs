@@ -564,6 +564,7 @@ test('The walkway joins both berths and crosses the pass in one unbroken run', a
   const { Group, MeshBasicMaterial } = await import('three');
   const { Solid } = await world('engine/solid');
   const { span: crossing } = await world('engine/ropeway');
+  const { finish } = await world('engine/approach');
   const { catwalk, walkway } = await world('engine/tram');
   const m = new MeshBasicMaterial();
   const ends = [BAY_LINE, PASS_LINE].map((line, i) => {
@@ -571,7 +572,7 @@ test('The walkway joins both berths and crosses the pass in one unbroken run', a
     group.position.set(line.x, line.y, line.z);
     group.rotation.y = line.yaw;
     const solid = new Solid();
-    catwalk(group, { wood: m, paint: m, lamp: m, stone: m }, solid, (_, s) => walkway(s) - 12);
+    finish(catwalk(group, { wood: m, paint: m, lamp: m, stone: m }, solid, (_, s) => walkway(s) - 12));
     return { solid, link: crossing(line, !!i), line };
   });
   const point = (line, s) => line.point(3.13, walkway(s), s);
@@ -1935,4 +1936,68 @@ test('Both walks around the carp pond are passable. The moon seat looks through 
   for (let i = 0; i < 180; i++) p.update(1 / 60, { f: 1, r: 0, jump: false, run: false, up: 0 }, ground, null);
   assert.ok(Math.hypot(x - p.x, z - p.z) > 6);
   garden.pond.dispose();
+});
+
+test('A walk, a dive and the motion of the car can prepare the other side. Turning away cannot.', async () => {
+  const { span: crossing } = await world('engine/ropeway');
+  const p = new Player();
+  for (const [site, upper, sign] of [[PASS_LINE, true, -1], [BAY_LINE, false, 1]]) {
+    const link = crossing(site, upper);
+    const { dx, dz } = link.line;
+    const distance = (v) => link.approach(p, dx * sign * v, dz * sign * v);
+    p.place(...link.line.point(0.5, 0, -72 * sign), 0);
+    assert.ok(Number.isFinite(distance(6)));
+    assert.ok(Number.isFinite(distance(10.5)));
+    assert.equal(distance(-22), Infinity);
+    assert.equal(distance(0), Infinity);
+    p.place(...link.line.point(5.2, 31, -157 * sign), 0);
+    assert.ok(Number.isFinite(distance(45)));
+    assert.equal(distance(6), Infinity);
+    assert.equal(link.approach(p, dz * 40, -dx * 40), Infinity);
+  }
+});
+
+test('The next world stays out of the picture until arrival, including on an early crossing', async () => {
+  const { Approach, assemble, build } = await world('engine/approach');
+  const { Group, Scene } = await import('three');
+  for (const prepare of [false, true]) {
+    const scene = new Scene(), mirrors = new Set(), calls = [];
+    const engine = {
+      get scene() { return this.preparing?.scene ?? scene; },
+      get mirrors() { return this.preparing?.mirrors ?? mirrors; },
+    };
+    class Shore {
+      constructor(e, parts) {
+        calls.push('shore');
+        e.scene.add(this.root = new Group());
+        e.mirrors.add(this);
+        parts.applyLight = () => calls.push('light');
+        assemble(parts, this.prepare());
+      }
+      *prepare() {
+        calls.push('water');
+        yield;
+        this.hut = yield* build(parts => {
+          assemble(parts, (function* () { calls.push('walls'); yield; calls.push('roof'); })());
+          return new Group();
+        });
+        this.root.add(this.hut);
+      }
+    }
+    const mod = { default: Shore };
+    const pending = new Approach({ load: async () => mod });
+    await Promise.resolve();
+    if (prepare) for (let i = 0; i < 10; i++) pending.tick(engine);
+    assert.equal(scene.children.length, 0);
+    assert.equal(mirrors.size, 0);
+    assert.equal(engine.preparing, undefined);
+    assert.ok(!calls.includes('light'));
+    if (prepare) assert.equal(pending.scene.children.length, 1);
+    const shore = pending.enter(engine, mod);
+    assert.equal(scene.children[0], shore.root);
+    assert.equal(shore.hut.parent, shore.root);
+    assert.equal(mirrors.has(shore), true);
+    assert.deepEqual(calls, ['shore', 'water', 'walls', 'roof', 'light']);
+    assert.equal(engine.preparing, undefined);
+  }
 });

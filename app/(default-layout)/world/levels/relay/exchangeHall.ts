@@ -183,10 +183,11 @@ function building(h: Room) {
   for (let i = 0; i < 28; i++) box(paint, 24.62, 5.08 - (i + 1) * (5.08 / 28) - 0.16, -1.02 - i * 0.36, 1.94, 0.16, 0.36, lead, olive);
 }
 
-function frames(h: Room) {
+function* frames(h: Room) {
   const r = rng(335);
   const { metal: main, details: b, lamps } = h;
   for (const side of [-1, 1]) for (let i = 0; i < 3; i++) {
+    yield;
     const x = side * (7.4 + i * 6.6);
     h.fitting(x + side * 2.1, 4.86, -11.2, i === 1 ? honey : blue, 11);
     for (const z of [-16, -8]) {
@@ -331,17 +332,21 @@ function aisle(h: Room) {
   box(stone, 0, -3, END + 0.35, 41.6, 9.4, 0.7, cement);
 }
 
-export function buildExchange(e: Engine, tex: Textures, solid: Solid, root: Group) {
+export function* buildExchange(e: Engine, tex: Textures, solid: Solid, root: Group) {
   const site = new Group();
   root.add(site);
   site.position.set(X, Y, Z);
   const machine = new Room();
   building(machine);
-  frames(machine);
+  yield* frames(machine);
+  yield;
   for (let i = 0; i < 2; i++) chimney(machine, i);
+  yield;
   machine.finish(e, tex, solid, site);
+  yield;
   const returnWay = new Room();
   aisle(returnWay);
+  yield;
   returnWay.finish(e, tex, solid, site);
   return site;
 }

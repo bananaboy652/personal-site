@@ -10,6 +10,7 @@
 //
 // It is built as a level, not a backdrop: real geometry on a real height
 // function, lights and things you can act on registered with the engine.
+import { type Approach, assemble, build, finish } from '../../engine/approach';
 import {
   BufferAttribute,
   BufferGeometry,
@@ -75,7 +76,7 @@ import { TOWER, TOWER_BASE, TOWER_H, buildCollar, buildShaft, innerBays, keepLev
 import { MOODS, MOOD_ORDER, type Mood } from './moods';
 import { Pickup } from './pickup';
 import { boughTexture, buildPine } from './pines';
-import { MOTOR_PATH, UPPER_PATH, PATH, ROAD, ROPE_WAY, ROPE_WAY0, SEA, TOP_WAY, type Tree, brinkZ, brinkZ0, buildSea, buildTerrain, groundAt, heightAt, plantPines, seaCorners } from './terrain';
+import { MOTOR_PATH, UPPER_PATH, PATH, ROAD, ROPE_WAY, ROPE_WAY0, SEA, TOP_WAY, type Tree, brinkZ, brinkZ0, buildSea, terrainStrips, groundAt, heightAt, plantPines, seaCorners } from './terrain';
 import { clearWays, laid, layWay, offWay, rounded } from './ways';
 
 // The fire stands a good two metres back from the edge of the cliff (it used to sit right on the lip).
@@ -189,16 +190,16 @@ export default class Overlook implements Level {
     ['Something surfaces', () => (this.whaleIn = 0)],
   ];
 
-  private tex: Textures;
+  private tex!: Textures;
   private root = new Group();
-  private sky: Sky;
-  private glows: GlowBatch;
-  private flames: FlameBatch;
-  private embers: Particles;
-  private smoke: Particles;
-  private motes: Particles;
-  private streaks: Particles;
-  private spindrift: Particles;
+  private sky!: Sky;
+  private glows!: GlowBatch;
+  private flames!: FlameBatch;
+  private embers!: Particles;
+  private smoke!: Particles;
+  private motes!: Particles;
+  private streaks!: Particles;
+  private spindrift!: Particles;
   private radio!: Radio;
   private gate!: Gate;
   private r = rng(77);
@@ -214,7 +215,7 @@ export default class Overlook implements Level {
   private tide = new Tide();
   private reflection!: Reflection;
   private waterMat!: ShaderMaterial;
-  mistLayer: NonNullable<Level['mistLayer']>;
+  mistLayer!: NonNullable<Level['mistLayer']>;
   private beamMat!: ShaderMaterial;
   /** the tower's plating, and how dark it has gone (1 as the weather lights it, next to nothing for somebody inside it) */
   private towerMat!: ShaderMaterial;
@@ -287,10 +288,10 @@ export default class Overlook implements Level {
   private boatV!: Vehicle;
   private seaWall!: Breakwater;
   private crane!: Derrick;
-  private haul: Haul;
+  private haul!: Haul;
   private isles = new Detail();
-  private washes: Wash[];
-  private tender: ReturnType<typeof tender>;
+  private washes!: Wash[];
+  private tender!: ReturnType<typeof tender>;
   private boatBoards!: Mesh;
   /** the boat's lantern: its glow, where it hangs in the boat's own space, and its place in the order the lamps come on */
   private boatLamp = 0;
@@ -336,7 +337,11 @@ export default class Overlook implements Level {
   private slate = slate();
   private shade = new Shade(-270, -238, 458, 551);
 
-  constructor(private engine: Engine) {
+  constructor(private engine: Engine, approach?: Approach) {
+    assemble(approach, this.prepare(engine, approach));
+  }
+
+  private *prepare(engine: Engine, approach?: Approach) {
     const shared = engine.shared;
     this.tex = createTextures();
     this.mistLayer = { kind: 'coast', y: SEA + 8, tint: new Vector3(), clouds: this.tex.fogNoise };
@@ -350,6 +355,7 @@ export default class Overlook implements Level {
     this.root.add(this.spindrift.points);
     this.firePos.set(FIRE[0], heightAt(FIRE[0], FIRE[1]), FIRE[1]);
 
+    yield;
     this.sky = new Sky(shared, this.tex, {
       figure: { stars: FIGURE, links: [[0, 1], [1, 2], [2, 3], [3, 4], [4, 1], [2, 5]] },
       aurora: true,
@@ -358,10 +364,15 @@ export default class Overlook implements Level {
     this.figLocal = FIGURE.map(([az, el]) => dirFrom(az, el));
     this.buildUnderStars();
     this.root.add(this.sky.group);
-    this.buildLand();
+    yield;
+    yield* this.buildLand();
+    yield;
     this.buildCamp();
+    yield;
     this.buildValley();
+    yield;
     hillTrail(this.root, engine.shared, this.solid, this.shade, this.tex, this.slate, this.fern);
+    yield;
     const stacks = seaStacks(this.root, engine.shared, this.solid, this.shade, this.slate);
     this.reflection.reflect(stacks);
     for (const rock of stacks) this.tide.trace(rock.geometry);
@@ -372,6 +383,7 @@ export default class Overlook implements Level {
       this.tide.trace(piece.geometry, piece.matrixWorld);
     }
     this.tide.finish();
+    yield;
     this.buildArch();
     this.buildTower();
     this.buildBirds();
@@ -392,8 +404,10 @@ export default class Overlook implements Level {
       { id: 'tower', label: 'Hail the tower', dir: this.towerDir, angle: rad(2.6), onClick: () => this.hailTower() },
     );
     this.interactables.push(this.boatV.interactable);
-    this.applyMood(this.now);
-    this.extra = new Explore({
+    if (approach) approach.applyLight = () => this.applyMood(this.now);
+    else this.applyMood(this.now);
+    yield;
+    this.extra = yield* build(parts => new Explore({
       engine,
       root: this.root,
       tex: this.tex,
@@ -430,7 +444,7 @@ export default class Overlook implements Level {
         this.lap.length = 0;
         this.setMood(name, 0);
       },
-    });
+    }, parts));
     const lanternAt = new Vector3(LANTERN[0] + 0.4, heightAt(LANTERN[0], LANTERN[1]) + 1.8, LANTERN[1] + 0.25);
     this.interactables.push(...this.extra.interactables, {
       id: 'lantern',
@@ -473,6 +487,7 @@ export default class Overlook implements Level {
     this.reflection.follow(shed.root);
     this.reflection.reflect(this.extra.dock.piles);
     this.reflection.follow(this.extra.dock.plane.o.object);
+    yield;
     this.afield = new Afield({ engine, root: this.root, tex: this.tex, solid: this.solid, fire: FIRE, arch: ARCH, tower: TOWER, quay: this.extra.quay, pierEnd: this.pierEnd, clear: [[PICKUP[0], PICKUP[1], 3.4], [6.9, -11.7, 3.2], [WILL[0], WILL[1], 1.8]], rocks: this.boulders, shoreWay: this.extra.dock.route });
     this.haul = new Haul(engine, this.tex, this.interactables);
     this.root.add(this.haul.root);
@@ -500,6 +515,10 @@ export default class Overlook implements Level {
         if (vehicle && engine.controls.horn && !engine.hud.menu && !engine.talk.open) this.signal();
       },
     };
+    if (approach) {
+      yield;
+      yield* this.joinPass();
+    }
   }
 
   /** What is underfoot (or under a wheel) at a spot: boards, plate, or one of the kinds of land. */
@@ -516,11 +535,15 @@ export default class Overlook implements Level {
     return groundAt(x, z, FIRE);
   }
 
-  /** Somebody stepped into the scene, or back out of it. */
+  private *joinPass() {
+    buildTailrace(this.engine, this.root, this.tex, this.solid, OUTLET, true);
+    yield;
+    this.lift = yield* build(parts => new Ropeway(this.engine, this.root, this.tex, this.walk, this.interactables,
+      BAY_LINE, false, (x, z) => this.solid.floor(x, z, heightAt(x, z) + 19), parts));
+  }
+
   explore(on: boolean) {
-    if (on && !this.lift) buildTailrace(this.engine, this.root, this.tex, this.solid, OUTLET, true);
-    if (on && !this.lift) this.lift = new Ropeway(this.engine, this.root, this.tex, this.walk, this.interactables,
-      BAY_LINE, false, (x, z) => this.solid.floor(x, z, heightAt(x, z) + 19));
+    if (on && !this.lift) finish(this.joinPass());
     this.lift?.show(on);
     this.extra.explore(on);
     if (!on) {
@@ -789,13 +812,14 @@ export default class Overlook implements Level {
 
   /* ---- construction ---- */
 
-  private buildLand() {
+  private *buildLand() {
     const shared = this.engine.shared;
-    const terrain = new Mesh(buildTerrain(FIRE), psxMaterial(shared, { map: this.tex.ground, shade: this.shade, roadShade: true, vertexColors: true, texFade: [70, 300] }));
+    const terrain = new Mesh(yield* terrainStrips(FIRE), psxMaterial(shared, { map: this.tex.ground, shade: this.shade, roadShade: true, vertexColors: true, texFade: [70, 300] }));
     terrain.frustumCulled = false;
     this.root.add(terrain);
     this.solid.add(terrain);
 
+    yield;
     this.tide.trace(terrain.geometry);
     // Close to the water, let the land interrupt the reflected sky.
     // No second draw when on the hill or well outside the cove.
@@ -817,9 +841,12 @@ export default class Overlook implements Level {
     // Keep the hand-placed pines and the precise silhouette that
     // frames the fire. Out on the hill use the same forest renderer
     // as the pass, with the needles bare.
-    this.seaWall = new Breakwater(this.engine, this.root, this.tex, this.slate, this.solid, this.glows, this.interactables);
+    yield;
+    this.seaWall = yield* build(parts => new Breakwater(this.engine, this.root, this.tex, this.slate, this.solid, this.glows, this.interactables, parts));
+    yield;
     this.crane = new Derrick(this.engine, this.seaWall.root, this.tex, this.solid, this.interactables);
     this.crane.offshore();
+    yield;
     const trees = this.pines = plantPines().concat(this.seaWall.pines());
     trees.forEach((t, i) => {
       const near = i < FRAMING;

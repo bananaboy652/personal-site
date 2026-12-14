@@ -1,5 +1,6 @@
 // The worlds there are, and the page each one lives behind. Each is loaded
-// only when somebody goes there. A world's gate leads on to the next one round.
+// on a visit or while approaching a crossing. A world's gate leads on to the next one round.
+import type { Approach } from './approach';
 import type { Engine, Level } from './engine';
 
 export interface WorldDef {
@@ -9,7 +10,7 @@ export interface WorldDef {
   rune: number;
   /** the page of the site this world is the background of */
   path: string;
-  load: () => Promise<{ default: new (engine: Engine) => Level }>;
+  load: () => Promise<{ default: new (engine: Engine, approach?: Approach) => Level }>;
 }
 
 export const WORLDS: WorldDef[] = [

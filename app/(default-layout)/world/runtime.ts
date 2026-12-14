@@ -183,7 +183,7 @@ export class Runtime {
   /** `mood` is one the address asked for: the opening ends in the mood the world rests in, so if another
    *  of its moods was asked for, the opening is left out and the world simply shows that one. */
   private mount(def: WorldDef, mod: Awaited<ReturnType<WorldDef['load']>>, kind: IntroKind, mood?: string, through = false) {
-    const level = new mod.default(this.engine);
+    const level = this.engine.arrive(def.id, mod);
     this.level = level;
     this.world = def.id;
     this.engine.setLevel(level, undefined, through);

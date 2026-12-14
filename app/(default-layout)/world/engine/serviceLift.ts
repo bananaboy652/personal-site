@@ -114,6 +114,10 @@ export class ServiceLift {
     this.tell.visible = this.phase === 'closing' || this.phase === 'away' || this.wait > 0;
   }
 
+  get boarding() {
+    return this.phase === 'closing' || this.phase === 'away' || (this.phase === 'empty' && this.open > 0);
+  }
+
   tick(dt: number, decks: Deck[]) {
     const e = this.e, p = e.player;
     const [x, y, z] = this.bay.at;

@@ -5,7 +5,8 @@ import type { DataTexture } from 'three';
 import { fontAtlas } from '../../engine/font';
 import { type RGB, clamp, fbm, hash2, hex, noise2 } from '../../engine/math';
 import { charts } from '../../engine/spruce';
-import { makeTexture, ramp } from '../../engine/textures';
+import { finish } from '../../engine/approach';
+import { makeTexture, paintTiles, ramp } from '../../engine/textures';
 
 type Pixel = [number, number, number, number?];
 const pal = (...c: string[]) => c.map(hex);
@@ -276,7 +277,15 @@ function panes() {
   });
 }
 
+export function* paintLocal() {
+  const local = yield* paintTiles({
+    snow, slate, siding, enamel, foot, grit, panel, vending, mirror, chevron, concrete,
+    rail, house, lacquer, cloth, shoji, shutter, panes, font: fontAtlas,
+  });
+  return { ...local, ...charts(true) };
+}
+
 export function createLocalTextures() {
-  return { snow: snow(), slate: slate(), siding: siding(), enamel: enamel(), foot: foot(), grit: grit(), ...charts(true), panel: panel(), vending: vending(), mirror: mirror(), chevron: chevron(), concrete: concrete(), rail: rail(), house: house(), lacquer: lacquer(), cloth: cloth(), shoji: shoji(), shutter: shutter(), panes: panes(), font: fontAtlas() };
+  return finish(paintLocal());
 }
 export type LocalTextures = { [K in keyof ReturnType<typeof createLocalTextures>]: DataTexture };

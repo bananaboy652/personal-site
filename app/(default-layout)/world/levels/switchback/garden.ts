@@ -1,6 +1,7 @@
 // The two terraces of the spring. The road goes to the lower one (bath.ts).
 // On foot the way takes you round the pond, past the room on its bank and
 // out to the old lantern way. The stones continue down to the bath below.
+import { type Parts, assemble } from '../../engine/approach';
 import { Vector3 } from 'three';
 import { Builder } from '../../engine/builder';
 import { Detail } from '../../engine/detail';
@@ -100,7 +101,7 @@ function edgeGarden(k: Batch) {
   }
 }
 
-function pond(c: Ctx, k: Batch) {
+function* pond(c: Ctx, k: Batch) {
   const pool = new Pond(c.engine, new Vector3(WATER.x, WATER.y + 0.178, WATER.z), c.tex);
   const b = new Builder();
   const r = rng(4232);
@@ -130,6 +131,7 @@ function pond(c: Ctx, k: Batch) {
       k.on(j < 6 ? 'panel' : 'snow').reset().quad(a[j], d[j], d[j + 1], a[j + 1], [0, 0, 0.67, 0.43], from, from, to, to);
     }
   }
+  yield;
   const falls = new Cascade(c, k, pool, b, rim.slice(24, 29).map(a => a[4]));
   pool.lay(b.build(), c.root);
   return { pool, falls };
@@ -138,16 +140,20 @@ function pond(c: Ctx, k: Batch) {
 export class Garden {
   readonly interactables: Interactable[] = [];
   private detail = new Detail();
-  readonly pond;
-  private bamboo: Bamboo;
-  private falls: Cascade;
-  private powder: Powder;
-  private fish: Shoal;
+  pond!: Pond;
+  private bamboo!: Bamboo;
+  private falls!: Cascade;
+  private powder!: Powder;
+  private fish!: Shoal;
   private splash = 0;
 
-  private lowerSteps;
+  private lowerSteps!: ReturnType<typeof bathSteps>;
 
-  constructor(private c: Ctx, bathY: number) {
+  constructor(private c: Ctx, bathY: number, parts?: Parts) {
+    assemble(parts, this.prepare(c, bathY));
+  }
+
+  private *prepare(c: Ctx, bathY: number) {
     c.roofs.add([HOUSE.x, HOUSE.y + 1.68, HOUSE.z], [13.05, 3.64, 8.17], HOUSE.yaw);
     const { engine: e, root, ground, tex, local } = c;
     const mats = makeMats(e.shared, tex, local);
@@ -155,11 +161,15 @@ export class Garden {
     this.lowerSteps = bathSteps(bathY);
     stairs(c, k, upperSteps);
     stairs(c, k, this.lowerSteps);
+    yield;
     veranda(k, HOUSE);
-    const { pool, falls } = pond(c, k);
+    yield;
+    const { pool, falls } = yield* pond(c, k);
     this.pond = pool;
     this.falls = falls;
+    yield;
     edgeGarden(k);
+    yield;
     this.powder = new Powder(c);
     this.interactables.push(moonGarden(c, k));
     this.fish = new Shoal(c, WATER, this.pond, k);
@@ -175,9 +185,11 @@ export class Garden {
     lantern(k);
     const p = LAMP.pt(0, 0.93, 0);
     c.glows.add(p.x, p.y, p.z, 0.47, [0.8, 0.57, 0.36]);
+    yield;
     pine(k, place(-2.21, 89.04, -0.26), 1.02, 963, true);
     pine(k, place(10.24, 73.04, 1.02), 0.62, 319);
     pine(k, place(-12.47, 89.56, -1.13), 0.49, 428);
+    yield;
     const r = rng(2096);
     const path = (p: [number, number][]) => stepping(k, p, r);
     path([[3.36, 61.31], [1.7, 64], [-1, 72], [-7.7, 76.06], [-10.92, 78]]);
@@ -191,7 +203,7 @@ export class Garden {
       [3.93, 90.9, 1.34, 1.04, 0.91], [0.28, 90.2, 1.31, 0.72, 1.31], [-8, 78.2, 1.87, 1.21, 1.16],
       [8.7, 82.2, 1.42, 1.13, 1.35], [9.63, 82.77, 1.11, 0.6, 1.06], [11.9, 81.32, 0.61, 0.71, 0.62],
     ]) snowRock(k, place(x, z, r()), w, h, d, Math.floor(r() * 273));
-    this.pond.reflect(k.finish(root, ground));
+    this.pond.reflect(yield* k.layers(root, ground));
 
     this.detail.add({
       at: [WATER.x, WATER.y, WATER.z], within: 54,

@@ -2,6 +2,7 @@
 // comes in through the two arches, squeezes air out through the reliefs
 // and runs back out down the middle. Everything is measured from the
 // opening, with x towards shore and z into the hill.
+import { type Parts, assemble } from '../../engine/approach';
 import { Group, Mesh, type Texture, Vector3 } from 'three';
 import { type BakedLight, Builder, type V3 } from '../../engine/builder';
 import { Survey } from '../../engine/cable';
@@ -112,7 +113,7 @@ const vent = (u: number, z: number, rise: number, phase: number): Vent => {
 export class Breakwater {
   readonly root = new Group();
   readonly reflect: Mesh[] = [];
-  private mist: Particles;
+  private mist!: Particles;
   private jets = [vent(25, 3, 92, 0), vent(-35, 3, 121, 3.19)];
   private r = rng(136);
   private bleeder = new Group();
@@ -120,7 +121,12 @@ export class Breakwater {
   private pos = new Vector3(...QUAY.point(-6.65, 1.16, -5.66));
 
   constructor(private e: Engine, root: Group, private tex: Textures, stone: Texture, private solid: Solid,
-    glows: GlowBatch, stops: Interactable[]) {
+    glows: GlowBatch, stops: Interactable[], parts?: Parts) {
+    assemble(parts, this.prepare(root, stone, glows, stops));
+  }
+
+  private *prepare(root: Group, stone: Texture, glows: GlowBatch, stops: Interactable[]) {
+    const { e, solid } = this;
     const m = new Mesh(reef().build(), psxMaterial(e.shared, { map: stone, vertexColors: true, texFade: [79, 284] }));
     root.add(m);
     solid.add(m);
@@ -130,7 +136,8 @@ export class Breakwater {
     root.add(this.root);
     this.mist = new Particles(e.shared, 183, 'alpha', 37, 1);
     root.add(this.mist.points);
-    this.works(glows);
+    yield;
+    yield* this.works(glows);
 
     stops.push({ id: 'release', label: 'Blow the reliefs', center: this.pos, walkOnly: true, marker: false,
       reach: 4.7, radius: 0.81, hidden: () => this.held > 0, onClick: () => {
@@ -157,7 +164,7 @@ export class Breakwater {
     return trees;
   }
 
-  private works(glows: GlowBatch) {
+  private *works(glows: GlowBatch) {
     const b = new Builder(), d = new Builder(), lit = new Builder();
     const pool: BakedLight[] = [];
     const glow = (x: number, y: number, z: number, c: RGB, s: number) => {
@@ -257,6 +264,7 @@ export class Breakwater {
       box(lit, x, 3.32, -5.46, 0.32, 0.34, 0.32, honey);
       glow(x, 3.47, -5.51, honey, 1.08);
     }
+    yield;
     this.gangway(b, d, lit, glow);
     this.reliefs(d, lit, glow);
     for (const [part, map] of [[b, this.tex.concrete], [d, this.tex.metal], [lit, this.tex.white]] as const) {

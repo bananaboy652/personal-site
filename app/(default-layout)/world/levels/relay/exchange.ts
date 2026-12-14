@@ -1,3 +1,4 @@
+import { type Parts, assemble } from '../../engine/approach';
 import { Group, Mesh, Vector3 } from 'three';
 import { Builder } from '../../engine/builder';
 import type { Engine, Interactable } from '../../engine/engine';
@@ -100,9 +101,9 @@ class Echo {
 }
 
 export class Exchange {
-  private root: Group;
-  private dust: Particles;
-  private echo: Echo;
+  private root!: Group;
+  private dust!: Particles;
+  private echo!: Echo;
   private blades: Mesh[] = [];
   private switches: Mesh[] = [];
   private emit = [0, 0];
@@ -112,8 +113,13 @@ export class Exchange {
   private random = rng(7194);
   private contact = -1;
 
-  constructor(private e: Engine, tex: Textures, solid: Solid, root: Group, things: Interactable[]) {
-    const site = this.root = buildExchange(e, tex, solid, root);
+  constructor(private e: Engine, tex: Textures, solid: Solid, root: Group, things: Interactable[], parts?: Parts) {
+    assemble(parts, this.prepare(tex, solid, root, things));
+  }
+
+  private *prepare(tex: Textures, solid: Solid, root: Group, things: Interactable[]) {
+    const e = this.e;
+    const site = this.root = yield* buildExchange(e, tex, solid, root);
     this.echo = new Echo(e, site, tex);
     this.dust = new Particles(e.shared, 320, 'alpha', 7);
     this.dust.points.visible = false;

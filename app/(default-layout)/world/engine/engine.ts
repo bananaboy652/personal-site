@@ -25,6 +25,8 @@ import { AudioEngine, type AudioSpec } from './audio';
 import { type Deck, Ground } from './deck';
 import { Hud, isHidden } from './hud';
 import { Knife } from './knife';
+import { Approach, type LevelModule } from './approach';
+import { worldOf } from './worlds';
 import { CrossingLight, type Link, type Route } from './through';
 import { FlightView } from './flightView';
 import { clamp, lerp, rad, smooth } from './math';
@@ -317,7 +319,13 @@ export interface Where {
 
 export class Engine {
   readonly renderer: WebGLRenderer;
-  readonly scene = new Scene();
+  private readonly liveScene = new Scene();
+  private readonly activeMirrors = new Set<Pick<Mirror, 'render'>>();
+  preparing?: Approach;
+  private incoming?: Approach;
+  private receding = 0;
+  get scene() { return this.preparing?.scene ?? this.liveScene; }
+  get mirrors() { return this.preparing?.mirrors ?? this.activeMirrors; }
   readonly camera = new PerspectiveCamera(50, 1, 0.3, 14000);
   readonly shared = createShared();
   readonly settings: Settings;
@@ -354,8 +362,6 @@ export class Engine {
   onSound: (() => void) | null = null;
   /** the frame has changed size (whoever lays the page's panels over it should measure again) */
   onResize: (() => void) | null = null;
-  /** mirrors that work (see mirror.ts): each adds itself, and is drawn into before the frame is */
-  readonly mirrors = new Set<Pick<Mirror, 'render'>>();
   /** whoever is walking about */
   readonly player = new Player();
   private steps = new Steps();
@@ -477,6 +483,14 @@ export class Engine {
     level?.dispose();
   }
 
+  /** Discard an unused approach if somebody went another way. */
+  arrive(id: string, mod: LevelModule) {
+    const approach = this.incoming;
+    this.incoming = undefined;
+    if (approach?.destination.id === id) return approach.enter(this, mod);
+    return new mod.default(this);
+  }
+
   /** Swap a level in. The one before, if any, should already be disposed. */
   setLevel(level: Level, shot = this.shotName, through = false) {
     clearLights(this.shared);
@@ -517,6 +531,7 @@ export class Engine {
 
   dispose() {
     this.disposed = true;
+    this.incoming = undefined;
     this.stop();
     this.observer.disconnect();
     document.removeEventListener('visibilitychange', this.onVisibility);
@@ -1279,6 +1294,7 @@ export class Engine {
 
   /** Step back out to the page: the scene is put back as it was framed. */
   exitExplore() {
+    this.incoming = undefined;
     const ex = this.explore;
     if (!ex.on) return;
     this.board(null);
@@ -1601,12 +1617,31 @@ export class Engine {
       this.dropLine();
     }
     w.tick?.(dt, pl, v);
-    if (w.links && dt > 0 && !v && !pl.flying && !this.free.on && !this.carry && this.lying.t <= 0) {
-      for (const link of w.links) {
-        if (w.lift?.crossing || !link.crossed(x, y, z, pl)) continue;
-        this.onTravel?.(link.to, link.via);
-        break;
+    if (dt > 0) {
+      let next: string | undefined;
+      if (!v && !pl.flying && !this.free.on && !this.carry && this.lying.t <= 0) {
+        // Count the motion of the platform underfoot, too. A still
+        // passenger has no velocity relative to the cabin.
+        const dx = (pl.x - x) / dt, dz = (pl.z - z) / dt;
+        let closest = Infinity;
+        for (const link of w.links ?? []) {
+          if (!w.lift?.crossing && link.crossed(x, y, z, pl)) {
+            next = link.to;
+            this.onTravel?.(next, link.via);
+            break;
+          }
+          const d = link.approach(pl, dx, dz);
+          if (d < closest) {
+            closest = d;
+            next = link.to;
+          }
+        }
+        next ??= w.services?.find(car => car.boarding)?.bay.to;
       }
+      if (next) {
+        if (this.incoming?.destination.id !== next) this.incoming = new Approach(worldOf(next));
+        this.receding = 0;
+      } else if ((this.receding += dt) > 5) this.incoming = undefined;
     }
     // the horn, if the level did not take it for something of its own
     if (c.horn) {
@@ -1827,6 +1862,7 @@ export class Engine {
     this.crossingLight?.beforeDraw(real);
     this.paint();
     if (this.crossingLight?.restore()) this.crossingLight = undefined;
+    if (real > 0 && ex.on && !ex.vehicle && this.receding < 0.75) this.incoming?.tick(this);
     if (this.frames++ === 1) this.onFirstFrame?.();
   }
 
